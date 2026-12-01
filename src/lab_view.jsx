@@ -94,8 +94,8 @@ function LabTransitionTest({ state }) {
   </div>;
 }
 
-function LabView({ state, update, onClose }) {
-  const [sub, setSub] = useState('pruefen');
+function LabView({ state, update, onClose, gotoContent, start }) {
+  const [sub, setSub] = useState(start === 'pruefen' ? 'pruefen' : 'gen');
   const [prio, setPrio] = useState(1);
   const [st, setSt] = useState('offen');
   const [q, setQ] = useState('');
@@ -113,11 +113,17 @@ function LabView({ state, update, onClose }) {
     <section data-lab>
       <header className="head"><Btn small onClick={onClose}>← Zurück</Btn><span className="meta">{fa} von {na} freigegeben</span></header>
       <h1 style={{ fontSize: 26, marginBottom: 0 }}>JOGA. LAB.</h1>
-      <div className="hint" style={{ marginTop: 2 }}>Was drehen wir heute? Schritt 1: Bewegungsdaten prüfen. Der Generator folgt, sobald die Prio-1-Bewegungen freigegeben sind.</div>
+      <div className="hint" style={{ marginTop: 2 }}>Was drehen wir heute?</div>
       <div className="row wrap" style={{ marginTop: 8 }}>
+        <Tag on={sub === 'gen'} onClick={() => setSub('gen')}>GENERIEREN</Tag>
+        <Tag on={sub === 'ideen'} onClick={() => setSub('ideen')}>MEINE IDEEN ({(state.labIdeas || []).length})</Tag>
         <Tag on={sub === 'pruefen'} onClick={() => setSub('pruefen')}>BEWEGUNGEN PRÜFEN</Tag>
         <Tag on={sub === 'trans'} onClick={() => setSub('trans')}>ÜBERGANG TESTEN</Tag>
+        <Tag on={sub === 'kosten'} onClick={() => setSub('kosten')}>KOSTEN</Tag>
       </div>
+      {sub === 'gen' && <LabGenerate state={state} update={update} gotoContent={gotoContent} start={start} />}
+      {sub === 'ideen' && <LabIdeas state={state} update={update} gotoContent={gotoContent} />}
+      {sub === 'kosten' && <LabCosts state={state} />}
       {sub === 'trans' && <LabTransitionTest state={state} />}
       {sub === 'pruefen' && <>
         <div className="sheet" style={{ padding: 10 }}>

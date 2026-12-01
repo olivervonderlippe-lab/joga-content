@@ -5733,7 +5733,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
         <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: '.02em' }}>JOGA. LAB.</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Was drehen wir heute?</div>
         {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => LAB.eff(m.id, rv).review === 'frei').length;
-          return <div className="row wrap" style={{ marginTop: 8 }}><Btn small kind="primary" onClick={gotoLab}>Bewegungen prüfen ({fr}/{p1.length})</Btn><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Surprise me folgt nach der Prüfung.</span></div>; })()}
+          return <div className="row wrap" style={{ marginTop: 8 }} data-lab-entry><Btn kind="primary" onClick={() => gotoLab('surprise')}>SURPRISE ME</Btn><Btn small onClick={() => gotoLab('gen')}>Gezielt generieren</Btn><Btn small onClick={() => gotoLab('pruefen')}>Bewegungen prüfen ({fr}/{p1.length})</Btn></div>; })()}
       </div>
       <div className="sheet" data-heute-prod style={{ padding: 10, marginBottom: 10 }}><b>Produktion heute</b><ProdDay state={state} update={update} gotoContent={gotoContent} d={today} items={cycleItems(state)} compact /></div>
       {sec('A', 'Heute posten', A.length ? A.length + ' Piece' + (A.length > 1 ? 's' : '') : null, A.length === 0 ? <div className="meta" data-empty>Heute ist nichts zum Posten geplant.</div> : A.map(p => (
@@ -6721,7 +6721,7 @@ function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
   const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
-  const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht
+  const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'gen' | 'pruefen'
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',
     prodSec: 'uebersicht', prodView: 'liste', pf: { world: 'Alle', fn: 'Alle', prodType: 'Alle', platform: 'Alle', format: 'Alle', status: 'Alle', series: 'Alle' }, anaSeries: 'Alle',
@@ -6770,11 +6770,11 @@ function App() {
         </span>
       </div>
       <main>
-        {lab ? <LabView state={state} update={update} onClose={() => setLab(false)} />
+        {lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
           : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
           : detailOpen ? <ContentDetail key={openContent} id={openContent} state={state} update={update} onClose={() => setOpenContent(null)} gotoContent={gotoContent} />
           : <>
-            {tab === 'heute' && <HeuteView state={state} update={update} gotoContent={gotoContent} gotoBriefing={gotoBriefing} gotoLab={() => setLab(true)} />}
+            {tab === 'heute' && <HeuteView state={state} update={update} gotoContent={gotoContent} gotoBriefing={gotoBriefing} gotoLab={(m) => setLab(m || 'gen')} />}
             {tab === 'content' && <ContentView state={state} update={update} gotoContent={gotoContent} />}
             {tab === 'plan' && <PlanView state={state} gotoContent={gotoContent} ui={ui} setUi={setUi} />}
             {tab === 'produktion' && <ProduktionView state={state} update={update} ui={ui} setUi={setUi} gotoContent={gotoContent} gotoHooks={(c) => { setHookCtx(c); setLib('hooks'); }} />}
