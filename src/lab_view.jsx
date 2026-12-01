@@ -6,29 +6,42 @@ const LAB_FMT = { F: 'Mini Flow', M: 'Daily Moves', S: 'Daily Stretch' };
 const LAB_AREA = { h: 'Hand', k: 'Knie', s: 'Schulter', r: 'Rücken' };
 const LAB_STATUS_COL = { erlaubt: '#3a9d5d', 'mit Zwischenschritt': '#3a9d5d', prüfbedürftig: '#c9a227', 'nicht zulässig': '#d0502f' };
 
+const labDose = d => d ? (d.min === d.max ? d.min : d.min + '–' + d.max) + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–';
 function labFieldText(m, k) {
-  if (k === 'start' || k === 'end') return LAB.POS[m[k]] || m[k];
+  if (k === 'pos') return LAB.POS[m.pos] || m.pos;
+  if (k === 'inp' || k === 'out') return m[k].map(p => LAB.POS[p] || p).join(', ');
+  if (k === 'count') return m.count === 'offen' ? 'offen: insgesamt oder je Seite?' : m.count;
+  if (k === 'doses') return Object.keys(LAB.FMT).filter(f => m.doses[f]).map(f => LAB.FMT[f].replace('Daily ', '') + ' ' + labDose(m.doses[f])).join(' · ') || '–';
+  if (k === 'refDose') return labDose(m.refDose) + ' (Referenz 001)';
+  if (k === 'pub') return m.pub ? '„' + m.pub + '“' : 'keiner';
   if (k === 'art') return LAB_ART[m.art];
   if (k === 'side') return LAB_SIDE[m.side];
-  if (k === 'dose') return (m.dose[1] === m.dose[2] ? m.dose[1] : m.dose[1] + '–' + m.dose[2]) + (m.dose[0] === 'w' ? ' Wdh.' : ' Sek.') + (m.art === 'dyn' && m.spr ? ' · ' + m.spr + ' Sek./Wdh.' : '');
   if (k === 'load') return Object.keys(LAB_AREA).map(a => LAB_AREA[a] + ' ' + m.load[a]).join(' · ');
-  if (k === 'lvl') return ['', 'einfach', 'mittel', 'advanced'][m.lvl];
+  if (k === 'lvl') { const L = ['', 'einfach', 'mittel', 'advanced']; return L[m.lvl] + (m.lvlMax && m.lvlMax !== m.lvl ? ' bis ' + L[m.lvlMax] : ''); }
   if (k === 'equip') return m.equip.length ? m.equip.join(', ') : 'ohne';
   if (k === 'fmt') return m.fmt.map(x => LAB_FMT[x]).join(', ');
   return '';
 }
-const LAB_FIELDS = [['start', 'Start'], ['end', 'Ende'], ['art', 'Art'], ['side', 'Seite'], ['dose', 'Dosierung'], ['load', 'Belastung 0–5'], ['lvl', 'Level'], ['equip', 'Equipment'], ['fmt', 'Formate']];
+const LAB_FIELDS = [['pos', 'Haltung'], ['inp', 'Einstieg aus'], ['out', 'Ausstieg in'], ['art', 'Art'], ['side', 'Seite'], ['count', 'Zählweise'], ['doses', 'Dosierung'], ['refDose', 'Referenz'], ['load', 'Belastung 0–5'], ['lvl', 'Level'], ['equip', 'Equipment'], ['fmt', 'Formate'], ['pub', 'Overlay-Vorschlag']];
+const labFieldShown = (m, k) => k === 'count' ? !!m.count : k === 'refDose' ? !!m.refDose : true;
 
 function LabFieldEdit({ m, k, onSave, onCancel }) {
-  const [v, setV] = useState(JSON.parse(JSON.stringify(m[k])));
+  const [v, setV] = useState(m[k] == null ? m[k] : JSON.parse(JSON.stringify(m[k])));
   const sel = (opts, val, on) => <select value={val} onChange={e => on(e.target.value)} style={{ width: 'auto' }}>{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
   let input = null;
-  if (k === 'start' || k === 'end') input = sel(Object.entries(LAB.POS), v, setV);
+  const posToggle = <span className="row wrap" style={{ margin: 0 }}>{Object.entries(LAB.POS).map(([a, b]) => <Tag key={a} on={(v || []).includes(a)} onClick={() => setV(v.includes(a) ? v.filter(x => x !== a) : [...v, a])}>{b}</Tag>)}</span>;
+  if (k === 'pos') input = sel(Object.entries(LAB.POS), v, setV);
+  else if (k === 'inp' || k === 'out') input = posToggle;
+  else if (k === 'count') input = sel([['gesamt', 'insgesamt'], ['je Seite', 'je Seite'], ['Zyklen', 'volle Zyklen (hin und zurück = 1)'], ['offen', 'offen']], v, setV);
+  else if (k === 'pub') input = <input value={v || ''} onChange={e => setV(e.target.value)} placeholder="optional, z. B. Arsch hoch" />;
+  else if (k === 'refDose') input = <div className="meta">Referenzwerte sind bestätigt und werden hier nicht geändert.</div>;
+  else if (k === 'doses') input = <div>{Object.entries(LAB.FMT).map(([f, l]) => { const d = v[f]; return <div key={f} className="row" style={{ margin: '4px 0', gap: 6, alignItems: 'center' }}>
+    <span className="meta" style={{ width: 92 }}>{l}</span>
+    {d ? <>{sel([['s', 'Sek.'], ['w', 'Wdh.']], d.t, x => setV({ ...v, [f]: { ...d, t: x } }))}<input type="number" value={d.min} onChange={e => setV({ ...v, [f]: { ...d, min: Number(e.target.value) } })} style={{ width: 56 }} />–<input type="number" value={d.max} onChange={e => setV({ ...v, [f]: { ...d, max: Number(e.target.value) } })} style={{ width: 56 }} /><button className="x" onClick={() => setV({ ...v, [f]: null })}>×</button></>
+      : <Btn small onClick={() => setV({ ...v, [f]: { t: 's', min: 20, max: 30 } })}>+ hinzufügen</Btn>}</div>; })}</div>;
   else if (k === 'art') input = sel(Object.entries(LAB_ART), v, setV);
   else if (k === 'side') input = sel(Object.entries(LAB_SIDE), v, setV);
   else if (k === 'lvl') input = sel([[1, 'einfach'], [2, 'mittel'], [3, 'advanced']], v, x => setV(Number(x)));
-  else if (k === 'dose') input = <span className="row" style={{ margin: 0, gap: 6 }}>{sel([['w', 'Wdh.'], ['s', 'Sek.']], v[0], x => setV([x, v[1], v[2]]))}
-    <input type="number" value={v[1]} onChange={e => setV([v[0], Number(e.target.value), v[2]])} style={{ width: 64 }} />–<input type="number" value={v[2]} onChange={e => setV([v[0], v[1], Number(e.target.value)])} style={{ width: 64 }} /></span>;
   else if (k === 'load') input = <span className="row wrap" style={{ margin: 0, gap: 6 }}>{Object.keys(LAB_AREA).map(a => <label key={a} className="meta">{LAB_AREA[a]} {sel([0, 1, 2, 3, 4, 5].map(n => [n, n]), v[a], x => setV({ ...v, [a]: Number(x) }))}</label>)}</span>;
   else if (k === 'equip') input = <input value={v.join(', ')} onChange={e => setV(e.target.value.split(',').map(x => x.trim()).filter(Boolean))} placeholder="z. B. Wand, Stuhl" />;
   else if (k === 'fmt') input = <span className="row wrap" style={{ margin: 0 }}>{Object.entries(LAB_FMT).map(([a, b]) => <Tag key={a} on={v.includes(a)} onClick={() => setV(v.includes(a) ? v.filter(x => x !== a) : [...v, a])}>{b}</Tag>)}</span>;
@@ -44,12 +57,12 @@ function LabMoveCard({ m, setReview }) {
     <div data-lab-move={m.id} className="card slim" style={{ marginTop: 8, borderColor: border, opacity: m.review === 'abgelehnt' ? 0.6 : 1 }}>
       <div className="row between" style={{ margin: 0, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
-          <div className="hook">{m.name}{m.pub && <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · im Bild: „{m.pub}“</span>}</div>
-          <div className="meta">{m.fam} · {srcLabel} · Prio {m.prio}{m.review === 'frei' ? ' · freigegeben' : m.review === 'abgelehnt' ? ' · abgelehnt' : ''}</div>
+          <div className="hook">{m.name}</div>
+          <div className="meta">{m.fam} · {srcLabel} · Prio {m.prio}{m.review === 'frei' ? ' · freigegeben' : m.review === 'abgelehnt' ? ' · abgelehnt' : ''}{m.v > 1 && m.review === 'offen' ? ' · überarbeitet' : ''}</div>
         </div>
       </div>
       <div className="row wrap" style={{ margin: '6px 0 0', gap: 5 }}>
-        {LAB_FIELDS.map(([k, l]) => <button key={k} data-lab-field={k} onClick={() => setEdit(edit === k ? null : k)} style={{ fontSize: 11.5, padding: '3px 7px', borderRadius: 6, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid ' + LAB_PROV_COL[m.prov[k] || 'abgeleitet'], cursor: 'pointer', textAlign: 'left' }}>
+        {LAB_FIELDS.filter(([k]) => labFieldShown(m, k)).map(([k, l]) => <button key={k} data-lab-field={k} onClick={() => setEdit(edit === k ? null : k)} style={{ fontSize: 11.5, padding: '3px 7px', borderRadius: 6, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid ' + LAB_PROV_COL[(k === 'count' && m.count === 'offen') ? 'offen' : (m.prov[k] || 'abgeleitet')], cursor: 'pointer', textAlign: 'left' }}>
           <span style={{ color: 'var(--muted)' }}>{l}: </span>{labFieldText(m, k)}</button>)}
       </div>
       {edit && <LabFieldEdit m={m} k={edit} onCancel={() => setEdit(null)} onSave={v => { setReview(m.id, r => ({ ...r, fields: { ...(r.fields || {}), [edit]: v } })); setEdit(null); }} />}
@@ -57,7 +70,7 @@ function LabMoveCard({ m, setReview }) {
         {m.note && m.note !== m.desc ? <span style={{ color: 'var(--text)' }}>{m.note} </span> : null}{more ? <>{m.desc && <div>{m.desc}</div>}{(m.cues || []).map((c, i) => <div key={i}>– {c}</div>)}</> : (m.desc || (m.cues || []).length) ? <span style={{ color: 'var(--accent)' }}>Beschreibung ›</span> : null}
       </div>}
       <div className="row" style={{ marginTop: 8 }}>
-        <Btn small kind={m.review === 'frei' ? 'primary' : undefined} onClick={() => setReview(m.id, r => ({ ...r, status: 'frei' }))}>✓ Freigeben</Btn>
+        <Btn small kind={m.review === 'frei' ? 'primary' : undefined} onClick={() => setReview(m.id, r => ({ ...r, status: 'frei', v: m.v || 1 }))}>✓ Freigeben</Btn>
         <Btn small onClick={() => setReview(m.id, r => ({ ...r, status: 'abgelehnt' }))}>✗ Ablehnen</Btn>
         {m.review !== 'offen' && <Btn small onClick={() => setReview(m.id, r => ({ ...r, status: 'offen' }))}>Zurücksetzen</Btn>}
       </div>
@@ -70,13 +83,14 @@ function LabTransitionTest({ state }) {
   const rv = state.labReview || {};
   const ma = LAB.eff(a, rv), mb = LAB.eff(b, rv);
   const t = ma && mb ? LAB.transition(ma, mb, { level: 3 }) : null;
+  // Haltung a → Weg → Haltung b anzeigen
   const opts = LAB.MOVES.filter(m => m.prio <= 2).slice().sort((x, y) => x.name.localeCompare(y.name, 'de'));
-  const sel = (v, on) => <select value={v} onChange={e => on(e.target.value)}>{opts.map(m => <option key={m.id} value={m.id}>{m.name} ({LAB.POS[m.start]})</option>)}</select>;
+  const sel = (v, on) => <select value={v} onChange={e => on(e.target.value)}>{opts.map(m => <option key={m.id} value={m.id}>{m.name} ({LAB.POS[m.pos]})</option>)}</select>;
   return <div className="sheet" data-lab-trans>
     <h2>Übergang testen</h2>
     <div className="hint">Zwei Bewegungen wählen. Die Regeln prüfen Position, Ausrichtung, Seite und Level.</div>
     <Field label="Von">{sel(a, setA)}</Field><Field label="Nach">{sel(b, setB)}</Field>
-    {t && <div className="card slim" style={{ borderColor: LAB_STATUS_COL[t.status] }}><b style={{ color: LAB_STATUS_COL[t.status] }}>{t.status}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{LAB.POS[ma.end]} → {LAB.POS[mb.start]}{t.text.length ? ' · ' + t.text.join(' · ') : ''}</div></div>}
+    {t && <div className="card slim" style={{ borderColor: LAB_STATUS_COL[t.status] }}><b style={{ color: LAB_STATUS_COL[t.status] }}>{t.status}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{[ma.pos, ...(t.route || []), mb.pos].filter((p, i, l) => i === 0 || p !== l[i - 1]).map(p => LAB.POS[p]).join(' → ')}{t.text.length ? ' · ' + t.text.join(' · ') : ''}</div></div>}
   </div>;
 }
 
@@ -93,7 +107,7 @@ function LabView({ state, update, onClose }) {
   const list = all.filter(m => (prio === 0 || m.prio === prio) && (st === 'alle' || m.review === st) && (!ql || (m.name + ' ' + m.fam + ' ' + (m.pub || '')).toLowerCase().includes(ql)));
   const clean = list.filter(m => m.review === 'offen' && !LAB.isOpen(m) && !Object.values(m.prov).includes('abgeleitet'));
   const cleanDerived = list.filter(m => m.review === 'offen' && !LAB.isOpen(m));
-  const bulk = (arr) => { if (!arr.length || !confirm(arr.length + ' Bewegungen freigeben?')) return; update(s => { const r = { ...(s.labReview || {}) }; arr.forEach(m => { r[m.id] = { ...(r[m.id] || {}), status: 'frei', at: todayISO() }; }); return { ...s, labReview: r }; }); };
+  const bulk = (arr) => { if (!arr.length || !confirm(arr.length + ' Bewegungen freigeben?')) return; update(s => { const r = { ...(s.labReview || {}) }; arr.forEach(m => { r[m.id] = { ...(r[m.id] || {}), status: 'frei', v: m.v || 1, at: todayISO() }; }); return { ...s, labReview: r }; }); };
   const [f1, n1] = count(1), [f2, n2] = count(2), [fa, na] = count(0);
   return (
     <section data-lab>
