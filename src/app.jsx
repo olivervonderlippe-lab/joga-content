@@ -4999,10 +4999,11 @@ function migrateState(s) {
     out.content = [...out.content, ...seasonalSeed().filter(c => !have.has(c.id))];
     out.seasonalSeedV1 = true;
   }
-  // JOGA LAB: Olivers erste fachliche Prüfung (01.12.2026), 25 Prio-1-Bewegungen freigegeben. Nur wo noch keine eigene Entscheidung vorliegt.
+  // JOGA LAB: Olivers erste fachliche Prüfung (01.12.2026), 25 Prio-1-Bewegungen freigegeben. Übernommen werden nur Datensätze,
+  // die seitdem unverändert sind (Version 1) und für die noch keine eigene Entscheidung in der App vorliegt. Geänderte liegen erneut zur Prüfung vor.
   if (!out.labPre25V1) {
     const r = { ...(out.labReview || {}) };
-    ["r001-1", "r001-2", "r001-3", "r001-4", "r001-5", "ya1", "ya2", "ya6", "ya7", "ya11", "ya12", "ya14", "st1", "st2", "st4", "st7", "st8", "st9", "kr5", "kr10", "af2", "al1", "al3", "al6", "st3"].forEach(id => { const m = LAB.BY_ID[id]; if (m && !r[id]) r[id] = { status: 'frei', v: m.v || 1, at: '2026-12-01', via: 'Prüfung 01.12.' }; });
+    ["r001-1", "r001-2", "r001-3", "r001-4", "r001-5", "ya1", "ya2", "ya6", "ya7", "ya11", "ya12", "ya14", "st1", "st2", "st4", "st7", "st8", "st9", "kr5", "kr10", "af2", "al1", "al3", "al6", "st3"].forEach(id => { const m = LAB.BY_ID[id]; if (m && (m.v || 1) === 1 && !r[id]) r[id] = { status: 'frei', v: m.v || 1, at: '2026-12-01', via: 'Prüfung 01.12.' }; });
     out.labReview = r; out.labPre25V1 = true;
   }
   if (!out.statementLibV1) {
