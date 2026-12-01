@@ -4999,6 +4999,12 @@ function migrateState(s) {
     out.content = [...out.content, ...seasonalSeed().filter(c => !have.has(c.id))];
     out.seasonalSeedV1 = true;
   }
+  // JOGA LAB: Olivers erste fachliche Prüfung (01.12.2026), 25 Prio-1-Bewegungen freigegeben. Nur wo noch keine eigene Entscheidung vorliegt.
+  if (!out.labPre25V1) {
+    const r = { ...(out.labReview || {}) };
+    ["r001-1", "r001-2", "r001-3", "r001-4", "r001-5", "ya1", "ya2", "ya6", "ya7", "ya11", "ya12", "ya14", "st1", "st2", "st4", "st7", "st8", "st9", "kr5", "kr10", "af2", "al1", "al3", "al6", "st3"].forEach(id => { const m = LAB.BY_ID[id]; if (m && !r[id]) r[id] = { status: 'frei', v: m.v || 1, at: '2026-12-01', via: 'Prüfung 01.12.' }; });
+    out.labReview = r; out.labPre25V1 = true;
+  }
   if (!out.statementLibV1) {
     const have = new Set(out.content.map(c => c.id));
     out.content = [...out.content, ...statementSeed().filter(c => !have.has(c.id))];
@@ -5725,7 +5731,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
       <div className="sheet" data-heute-lab style={{ padding: 12, marginBottom: 10, borderColor: 'var(--accent)' }}>
         <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: '.02em' }}>JOGA. LAB.</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Was drehen wir heute?</div>
-        {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => (rv[m.id] || {}).status === 'frei').length;
+        {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => LAB.eff(m.id, rv).review === 'frei').length;
           return <div className="row wrap" style={{ marginTop: 8 }}><Btn small kind="primary" onClick={gotoLab}>Bewegungen prüfen ({fr}/{p1.length})</Btn><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Surprise me folgt nach der Prüfung.</span></div>; })()}
       </div>
       <div className="sheet" data-heute-prod style={{ padding: 10, marginBottom: 10 }}><b>Produktion heute</b><ProdDay state={state} update={update} gotoContent={gotoContent} d={today} items={cycleItems(state)} compact /></div>
