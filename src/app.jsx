@@ -5668,7 +5668,7 @@ function SpruchDesTages({ state, update }) {
   );
 }
 
-function HeuteView({ state, update, gotoContent, gotoBriefing }) {
+function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
   const [skip, setSkip] = useState([]);
   const [seed, setSeed] = useState(0);
   const [rolls, setRolls] = useState({});
@@ -5692,6 +5692,12 @@ function HeuteView({ state, update, gotoContent, gotoBriefing }) {
   return (
     <section>
       <header className="head"><h1>Heute</h1><span className="meta" data-today>{wdName(today)} {fmtD(today)}{today.slice(0, 4)}</span></header>
+      <div className="sheet" data-heute-lab style={{ padding: 12, marginBottom: 10, borderColor: 'var(--accent)' }}>
+        <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: '.02em' }}>JOGA. LAB.</div>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Was drehen wir heute?</div>
+        {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => (rv[m.id] || {}).status === 'frei').length;
+          return <div className="row wrap" style={{ marginTop: 8 }}><Btn small kind="primary" onClick={gotoLab}>Bewegungen prüfen ({fr}/{p1.length})</Btn><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Surprise me folgt nach der Prüfung.</span></div>; })()}
+      </div>
       <div className="sheet" data-heute-prod style={{ padding: 10, marginBottom: 10 }}><b>Produktion heute</b><ProdDay state={state} update={update} gotoContent={gotoContent} d={today} items={cycleItems(state)} compact /></div>
       {sec('A', 'Heute posten', A.length ? A.length + ' Piece' + (A.length > 1 ? 's' : '') : null, A.length === 0 ? <div className="meta" data-empty>Heute ist nichts zum Posten geplant.</div> : A.map(p => (
         <div key={p.id} data-card className="card slim" style={{ marginTop: 8 }}>
@@ -6652,6 +6658,7 @@ function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
   const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
+  const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',
     prodSec: 'uebersicht', prodView: 'liste', pf: { world: 'Alle', fn: 'Alle', prodType: 'Alle', platform: 'Alle', format: 'Alle', status: 'Alle', series: 'Alle' }, anaSeries: 'Alle',
@@ -6700,10 +6707,11 @@ function App() {
         </span>
       </div>
       <main>
-        {lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
+        {lab ? <LabView state={state} update={update} onClose={() => setLab(false)} />
+          : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
           : detailOpen ? <ContentDetail key={openContent} id={openContent} state={state} update={update} onClose={() => setOpenContent(null)} gotoContent={gotoContent} />
           : <>
-            {tab === 'heute' && <HeuteView state={state} update={update} gotoContent={gotoContent} gotoBriefing={gotoBriefing} />}
+            {tab === 'heute' && <HeuteView state={state} update={update} gotoContent={gotoContent} gotoBriefing={gotoBriefing} gotoLab={() => setLab(true)} />}
             {tab === 'content' && <ContentView state={state} update={update} gotoContent={gotoContent} />}
             {tab === 'plan' && <PlanView state={state} gotoContent={gotoContent} ui={ui} setUi={setUi} />}
             {tab === 'produktion' && <ProduktionView state={state} update={update} ui={ui} setUi={setUi} gotoContent={gotoContent} gotoHooks={(c) => { setHookCtx(c); setLib('hooks'); }} />}
@@ -6711,7 +6719,7 @@ function App() {
             {tab === 'analyse' && <AnalyseView state={state} update={update} ui={ui} setUi={setUi} gotoContent={gotoContent} />}
           </>}
       </main>
-      <nav className="tabs" data-main-nav>{tabs.map(([k, l]) => <button key={k} data-nav={k} className={tab === k ? 'on' : ''} style={{ fontSize: 10.5, padding: '12px 2px 10px', letterSpacing: '.02em' }} onClick={() => setTab(k)}>{l}</button>)}</nav>
+      <nav className="tabs" data-main-nav>{tabs.map(([k, l]) => <button key={k} data-nav={k} className={tab === k ? 'on' : ''} style={{ fontSize: 10.5, padding: '12px 2px 10px', letterSpacing: '.02em' }} onClick={() => { setTab(k); setLab(false); }}>{l}</button>)}</nav>
     </div>
   );
 }
