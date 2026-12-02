@@ -126,14 +126,14 @@ const LAB_LIB = (() => {
       steps: [
         { ref: 'ya15', note: 'Stand' }, { ref: 'v3-upsalute', note: 'Einatmen, Arme hoch' }, { ref: 'v3-fold', note: 'Ausatmen, Vorbeuge' }, { ref: 'v3-halflift', note: 'Einatmen, halb hoch' },
         { ref: 'lab-highplank', note: 'Ausatmen, Schritt zurück in den Plank' }, { ref: 'v3-chaturanga', variant: 'knie', note: 'ab zum Boden, Knie dürfen ab' }, { ref: 'v3-cobra', note: 'Einatmen, Kobra' },
-        { ref: 'ya1', note: 'Hund, fünf Atemzüge (Dosis in Atemzügen folgt)' }, { ref: 'v3-halflift', note: 'Schritt nach vorn, halb hoch' }, { ref: 'v3-fold', note: 'Vorbeuge' }, { ref: 'v3-upsalute', note: 'aufrichten' }],
+        { ref: 'ya1', breaths: 5, rhythm: 'normal', note: 'Hund, fünf Atemzüge' }, { ref: 'v3-halflift', note: 'Schritt nach vorn, halb hoch' }, { ref: 'v3-fold', note: 'Vorbeuge' }, { ref: 'v3-upsalute', note: 'aufrichten' }],
       sideLogic: 'bilateral', rounds: 3, principles: ['WAVE', 'RISE & FALL', 'REWIND', 'CLASSIC'], formats: ['F', 'M'], excerptable: true,
       note: 'Leichtere Variante laut Quelle (Knie ab, Kobra, Schritt). Härtere Variante: „Sonnengruß A (härter)“.',
       source: [{ ref: W + ': Flow Kern, Sonnengruß A (3 Runden à ca. 70 Sek.)', text: 'Arme hoch, Vorbeuge, halb hoch, Schritt oder Sprung zurück, Plank, Chaturanga oder Knie ab, Kobra, Hund, Schritt nach vorn, halb hoch, Vorbeuge, aufrichten.' }] },
     { id: 'k-sun-a-plus', pkg: 'P3', parent: 'k-sun-a', name: 'Sonnengruß A (härter)', jogaName: 'Sonnengruß A', family: 'Vinyasa Flow', roles: ['D'],
       steps: [
         { ref: 'ya15' }, { ref: 'v3-upsalute' }, { ref: 'v3-fold' }, { ref: 'v3-halflift' }, { ref: 'lab-highplank', note: 'Sprung zurück' }, { ref: 'v3-chaturanga', variant: 'voll' }, { ref: 'r001-8', note: 'Upward Dog' },
-        { ref: 'ya1', note: 'fünf Atemzüge' }, { ref: 'v3-halflift', note: 'Sprung nach vorn, halb hoch' }, { ref: 'v3-fold' }, { ref: 'v3-upsalute', note: 'aufrichten' }],
+        { ref: 'ya1', breaths: 5, rhythm: 'normal', note: 'fünf Atemzüge' }, { ref: 'v3-halflift', note: 'Sprung nach vorn, halb hoch' }, { ref: 'v3-fold' }, { ref: 'v3-upsalute', note: 'aufrichten' }],
       sideLogic: 'bilateral', rounds: 3, principles: ['WAVE', 'RISE & FALL', 'REWIND', 'CLASSIC'], formats: ['F', 'M'], excerptable: true,
       source: [{ ref: W + ': Sonnengruß A', text: 'Härter: Chaturanga, Upward Dog, Sprung' }] },
     { id: 'k-sun-b', pkg: 'P3', name: 'Sonnengruß B mit Rising Lunge', jogaName: 'Sonnengruß B', aliases: ['Sun Salutation B'], family: 'Vinyasa Flow', roles: ['D'],
@@ -142,9 +142,45 @@ const LAB_LIB = (() => {
         { ref: 'r001-8', note: 'Full Open Line' }, { ref: 'ya1', note: 'Inverted V' }, { ref: 'ya3', side: 'R', note: 'Rising Lunge rechts' }, { combo: 'k-flowlink', note: 'Flow Link (Ground/Flight nicht festgelegt)' },
         { ref: 'ya3', side: 'L', note: 'Rising Lunge links' }, { combo: 'k-flowlink', note: 'Flow Link' }],
       sideLogic: 'mirror', rounds: 2, principles: ['WAVE', 'MIRROR', 'RISE & FALL'], formats: ['F', 'M'], excerptable: true,
-      openNotes: ['Low Line: Chaturanga voll oder Knie ab ist in der Quelle nicht festgelegt.', 'Flow Link: Ground oder Flight ist nicht festgelegt; hier Ground eingesetzt, bitte bestätigen.', 'Ende im Down Dog (Inverted V), nicht im Stand.'],
+      openNotes: ['Originalquelle: Low Line (Chaturanga voll oder Knie ab) und Flow Link (Ground oder Flight) sind nicht festgelegt. Ausführbar über die Varianten „Ground“ und „Flight“; deren Zuordnung zum Original ist abgeleitet.', 'Ende im Down Dog (Inverted V), nicht im Stand.'],
       source: [{ ref: J + ': Power Athletic, Block SONNENGRUSS B (2×)', text: 'Power Squat → Fold → Strong Line → Low Line → Full Open Line → Inverted V → Rising Lunge rechts → Flow Link → Rising Lunge links → Flow Link.' }, { ref: J, text: '„Der Rising Lunge trägt euch tiefer in die Beinarbeit — Becken nach vorne.“' }] },
+    // Ausführungsvarianten von Sonnengruß B (Olivers Entscheidung): Ground über die Knie + Cobra, Flight über Chaturanga + Upward Dog.
+    { id: 'k-sun-b-ground', pkg: 'P3', parent: 'k-sun-b', name: 'Sonnengruß B – Ground', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'], derivedFrom: 'Zuordnung zum Original abgeleitet (Quelle legt Ground/Flight nicht fest)',
+      steps: [
+        { ref: 'v3-chair', note: 'Power Squat' }, { ref: 'v3-fold', note: 'Fold' }, { ref: 'lab-highplank', note: 'Strong Line' }, { ref: 'v3-chaturanga', variant: 'knie', note: 'Low Line, Knie ab' },
+        { ref: 'v3-cobra', note: 'Low Open Line' }, { ref: 'ya1', note: 'Inverted V' }, { ref: 'ya3', side: 'R', note: 'Rising Lunge rechts' }, { combo: 'k-flowlink', note: 'Flow Link Ground' },
+        { ref: 'ya3', side: 'L', note: 'Rising Lunge links' }, { combo: 'k-flowlink', note: 'Flow Link Ground' }],
+      sideLogic: 'mirror', rounds: 2, principles: ['WAVE', 'MIRROR', 'RISE & FALL'], formats: ['F', 'M'], excerptable: true,
+      openNotes: ['„Geeignete Cobra-Variante“: eingesetzt ist Cobra; alternativ Baby-Kobra (leichter). Bitte festlegen.'],
+      source: [{ ref: J + ': Power Athletic, Block SONNENGRUSS B (2×)', text: 'Power Squat → Fold → Strong Line → Low Line → Full Open Line → Inverted V → Rising Lunge rechts → Flow Link → Rising Lunge links → Flow Link.' }, { ref: W + ': Sonnengruß A', text: 'Leichter: Knie ab, Kobra statt Upward Dog' }] },
+    { id: 'k-sun-b-flight', pkg: 'P3', parent: 'k-sun-b', name: 'Sonnengruß B – Flight', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'], derivedFrom: 'Zuordnung zum Original abgeleitet (Quelle legt Ground/Flight nicht fest)',
+      steps: [
+        { ref: 'v3-chair', note: 'Power Squat' }, { ref: 'v3-fold', note: 'Fold' }, { ref: 'lab-highplank', note: 'Strong Line' }, { ref: 'v3-chaturanga', variant: 'voll', note: 'Low Line' },
+        { ref: 'r001-8', note: 'Full Open Line' }, { ref: 'ya1', note: 'Inverted V' }, { ref: 'ya3', side: 'R', note: 'Rising Lunge rechts' }, { combo: 'k-flowlink-flight', note: 'Flow Link Flight' },
+        { ref: 'ya3', side: 'L', note: 'Rising Lunge links' }, { combo: 'k-flowlink-flight', note: 'Flow Link Flight' }],
+      sideLogic: 'mirror', rounds: 2, principles: ['WAVE', 'MIRROR', 'RISE & FALL'], formats: ['F', 'M'], excerptable: true,
+      source: [{ ref: J + ': Power Athletic, Block SONNENGRUSS B (2×)', text: 'Strong Line → Low Line → Full Open Line → Inverted V' }, { ref: W + ': Sonnengruß A', text: 'Härter: Chaturanga, Upward Dog, Sprung' }] },
+    // Vorgemerkt (Referenzvideo), prüfbedürftig, nicht ausführbar, solange Bausteine fehlen
+    { id: 'k-pendel', pkg: 'REF', candidate: true, name: 'Horse-Lunge-Airplane-Pendel', family: 'Standing Flow', families: ['Lunge Flow', 'Squat Flow'], roles: ['D'],
+      steps: [
+        { missing: 'Horse Stance (noch nicht in der Bibliothek; Quelle Journeys „Horse Hold“, Paket P6)' }, { ref: 'v3-deeplunge', side: 'R', note: 'hinteres Knie am Boden oder angehoben – im Video nicht eindeutig' },
+        { ref: 'ya24', side: 'R', note: 'Airplane' }, { ref: 'v3-deeplunge', side: 'R', note: 'zurück in den Ausfallschritt' },
+        { missing: 'Horse Stance (Mitte)' }, { ref: 'v3-deeplunge', side: 'L' }, { ref: 'ya24', side: 'L', note: 'Airplane' }, { ref: 'v3-deeplunge', side: 'L' }, { missing: 'Horse Stance (Mitte)' }],
+      sideLogic: 'mirror', rounds: null, principles: ['MIRROR', 'HUB', 'RISE & FALL', 'BUILD'], formats: ['F'], excerptable: true,
+      openNotes: ['Reihenfolge innerhalb einer Runde, Anzahl Runden und Kniehaltung im Ausfallschritt sind im Video nicht eindeutig.', 'Übergänge außerhalb des Bildes (Boden → Horse Stance) werden nicht rekonstruiert.'],
+      source: [{ ref: 'Referenzvideo „Longevity Flow“ 2:14–2:48 (Standbilder)', text: 'Horse Stance (Mitte) → Ausfallschritt → Airplane → Ausfallschritt → Horse Stance → andere Seite; mindestens drei Airplanes, beide Seiten.' }] },
   ];
+  combos.forEach(c => { c.v = c.v || 1; }); // Version je Kombination: Freigabe gilt nur für die freigegebene Version
+
+  // Choreografische Prinzipien (Katalog für P1-d). HUB = Olivers Muster aus dem Longevity Flow.
+  const principles = {
+    CIRCLE: 'kreisförmige Bewegungsentwicklung', WAVE: 'Bewegungswellen', MIRROR: 'gespiegelte Bewegungssequenzen', BUILD: 'schrittweiser Aufbau',
+    'RISE & FALL': 'Wechsel der Bewegungsebenen', SPIRAL: 'Rotationen und diagonale Richtungen', REWIND: 'Rückführung über die umgekehrte Folge',
+    'EXPAND & CONTRACT': 'Öffnen und Schließen', 'ROCK & ROLL': 'rhythmische Gewichtsverlagerungen und Rollbewegungen', 'FREE FLOW': 'freie, organische Verbindungen', CLASSIC: 'klassische Yoga-Sequenzen',
+    HUB: 'Gemeinsame Mitte: eine Ausgangs- oder Zwischenposition verbindet zwei gespiegelte Sequenzen (z. B. Horse Stance, Deep Squat, Beast, Down Dog, neutraler Sitz), sofern die Übergänge fachlich sinnvoll sind',
+  };
+  // Atemzyklus (Ein- + Ausatmung) als Planungswert in Sekunden. Änderbar in der App (labSettings.breath). Nur für Zeitplanung.
+  const breath = { dynamisch: 4, normal: 6, ruhig: 8, standard: 'normal' };
 
   // ---------- Familien und Seitenbezug für bestehende Bewegungen (abgeleitet, nur Anzeige und spätere Pakete) ----------
   const FAM_MAP = {
@@ -165,5 +201,5 @@ const LAB_LIB = (() => {
   const subOf = (m) => m.family === 'Animal Flow' ? (m.pos === 'KR' ? 'Crab' : /ape/i.test(m.name) ? 'Ape' : 'Beast') : m.family === 'Flowing Arts' ? (/^tc/.test(m.id) ? 'Tai Chi' : 'Qigong') : /^JOGA /.test(m.fam) ? 'JOGA Alltag' : '';
   const sideRefOf = (m) => m.side === 'bi' ? null : ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA'].includes(m.pos) ? 'vorderes Bein' : m.pos === 'EB' ? 'Standbein' : ['SPH', 'SPU'].includes(m.pos) ? 'Stützseite' : 'arbeitende Seite';
 
-  return { positions, support, edges, moves, aliases, combos, familyOf, subOf, sideRefOf };
+  return { positions, support, edges, moves, aliases, combos, principles, breath, familyOf, subOf, sideRefOf };
 })();

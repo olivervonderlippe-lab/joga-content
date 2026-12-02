@@ -143,12 +143,12 @@ function labContentProblems(r, p, dur, statements) {
   return probs;
 }
 // Prüfstand für Bewegungen (labReview) und Übergänge (labEdgeReview, eigener Schlüssel im App-Zustand)
-const labRv = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {} });
+const labRv = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {}, __breath: (state.labSettings || {}).breath || {} });
 // Name mit Seite und Dosis (Seite nur bei einseitig ausgeführten Schritten)
 // Seite mit eindeutigem Bezug (Bibliothek V3, sideRef): „rechtes Bein vorn“ statt nur „rechts“
 const LAB_SIDE_REF = { 'vorderes Bein': (w) => w + 'es Bein vorn', Standbein: (w) => 'auf dem ' + w + 'en Bein', 'Stützseite': (w, s) => 'Stütze ' + s };
 const labSideName = (x, m) => { if (!x.side) return ''; const s = LAB.SIDE_NAME[x.side], w = x.side === 'R' ? 'recht' : 'link'; const f = m && LAB_SIDE_REF[m.sideRef]; return ' · ' + (f ? f(w, s) : s); };
-const labDoseOf = (m, p, x) => LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose), {}, x.side);
+const labDoseOf = (m, p, x) => x.breaths ? x.breaths + ' Atemzüge' + (x.rhythm && x.rhythm !== 'normal' ? ' (' + x.rhythm + ')' : '') : LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose), {}, x.side);
 const LAB_SIDE_IN = { rechts: 'R', links: 'L' };
 const labStatements = (state) => state.content.filter(c => c.format === 'Statement' && (c.hook || c.title)).map(c => c.hook || c.title).slice(0, 40);
 // KI-Aufruf mit Kostenerfassung je Phase. run = eine Generierung (für "Kosten pro Idee").
@@ -234,10 +234,19 @@ async function labCompleteTexts(idea, state, usage, run) {
   return { ...keep, ...r, moves: r.moves, title: r.title || keep.title, textsMissing: null, fallback: false, completedFrom: keep.fallback ? 'Notfall-Vorschlag' : 'Bewegungsfolge ohne Texte' };
 }
 
-function labValidateIdea(idea, state) {
+// Zeitstand einer Idee: wird beim Erzeugen und bei jeder bewussten Bearbeitung gespeichert. Ältere Ideen ohne Zeitstand
+// zeigen die berechneten Werte mit Hinweis. Ein neueres Zeitmodell ändert gespeicherte Werte nur über „Zeiten aktualisieren“.
+const LAB_TIME_MODEL = 3;
+function labSnap(v) { return v ? { model: LAB_TIME_MODEL, at: new Date().toISOString(), exerciseSec: v.exerciseSec, videoSec: v.videoSec, moveSec: v.moveSec, sideSec: v.sideSec, transSec: v.transSec, introSec: v.introSec, clipSec: v.clipSec, statementSec: v.statementSec, timeline: v.timeline } : null; }
+function labValidateLive(idea, state) {
   const p = idea.params;
   if (p.format === 'MS') return null;
   return LAB.validate(idea.result.moves, labOpt(p, idea.result), labRv(state));
+}
+// Prüfung mit gespeichertem Zeitstand (Zeiten aus dem Snapshot, Hinweise aktuell)
+function labValidateIdea(idea, state) {
+  const v = labValidateLive(idea, state), sn = idea.result.timeSnap;
+  return v && sn && sn.timeline && sn.timeline.length === idea.result.moves.length ? { ...v, ...sn } : v;
 }
 
 // Übernahme in den Produktionsplan: ein Content-Piece mit Shotlist. Kein zweites Piece für dieselbe Idee.
@@ -279,8 +288,13 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
   const [shoot, setShoot] = useState(false);
   const [swap, setSwap] = useState(null);
   const r = idea.result, p = idea.params, rv = labRv(state);
-  const v = labValidateIdea(idea, state);
-  const setR = (patch) => setIdea({ ...idea, result: { ...r, ...patch } });
+  const vLive = labValidateLive(idea, state);
+  // Gespeicherter Zeitstand hat Vorrang vor der Neuberechnung (keine stillschweigende Änderung)
+  const snap = r.timeSnap && vLive && r.timeSnap.timeline && r.timeSnap.timeline.length === r.moves.length ? r.timeSnap : null;
+  const v = vLive && snap ? { ...vLive, ...snap } : vLive;
+  const snapDiff = snap && vLive && (snap.exerciseSec !== vLive.exerciseSec || snap.videoSec !== vLive.videoSec);
+  // Bewusste Bearbeitung: Zeitstand nach aktuellem Modell neu speichern
+  const setR = (patch) => { const nr = { ...r, ...patch }; if (patch.moves && idea.params.format !== 'MS') nr.timeSnap = labSnap(LAB.validate(patch.moves, labOpt(idea.params, nr), rv)); setIdea({ ...idea, result: nr }); };
   const setMoves = (moves) => setR({ moves });
   const logUsage = (entries) => update(s => ({ ...s, labUsage: [...entries, ...(s.labUsage || [])].slice(0, 500) }));
   const [completeErr, setCompleteErr] = useState(null);
@@ -343,6 +357,8 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
         <span className="tag on" data-lab-video>Video ca. {labMin(v.videoSec)}{p.videoSec ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on" data-lab-ex>Übung ca. {labMin(v.exerciseSec)}{!p.realtime && p.exerciseSec ? ' (Ziel ' + labMin(p.exerciseSec) + ')' : ''}</span>
         <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span><span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>
       </div>}
+      {vLive && !r.timeSnap && <div className="meta" data-lab-legacytime style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Für diese ältere Idee wurden keine Zeiten gespeichert. Angezeigt wird die Berechnung nach aktuellem Zeitmodell. <button className="btn btn-sm" onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Diese Zeiten festhalten</button></div>}
+      {snapDiff && <div className="meta" data-lab-snapdiff style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Gespeicherter Zeitstand ({(r.timeSnap.at || '').slice(0, 10)}). Nach aktuellem Zeitmodell wären es {vLive.exerciseSec} Sek. Übung / {vLive.videoSec} Sek. Video. <button className="btn btn-sm" data-lab-snapupdate onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Zeiten aktualisieren</button></div>}
       {v && <div className="meta" data-lab-timecalc style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
         Übung {v.exerciseSec} Sek. = Bewegung {v.moveSec} + Seitenwechsel {v.sideSec} + Übergänge {v.transSec}.{' '}
         {p.realtime ? 'Video = Übung' + (v.statementSec ? ' + Statement ' + v.statementSec : '') + ' = ' + v.videoSec + ' Sek.' : 'Video = Ausschnitte ' + v.clipSec + ' + Einstieg ' + v.introSec + (v.statementSec ? ' + Statement ' + v.statementSec : '') + ' = ' + v.videoSec + ' Sek. Die Dosierung im Bild gilt für die ganze Übung.'}
@@ -442,6 +458,7 @@ function LabGenerate({ state, update, gotoContent, start }) {
     try {
       const { result, textError } = await labGenerate(p, state, usage, run);
       update(s => ({ ...s, labUsage: [...usage, ...(s.labUsage || [])].slice(0, 500), labLog: textError ? [labLogEntry(textError), ...(s.labLog || [])].slice(0, 30) : (s.labLog || []) }));
+      if (p.format !== 'MS' && result.moves && result.moves.length) result.timeSnap = labSnap(LAB.validate(result.moves, labOpt(p, result), labRv(state)));
       setIdea({ id: run, created: new Date().toISOString(), params: p, result, saved: false, practical: 'nicht getestet', ki: true, genMs: Date.now() - t0 });
     } catch (e) {
       const rec = e.rec || { stage: 'intern', error: e.message, type: 'labIdee' };

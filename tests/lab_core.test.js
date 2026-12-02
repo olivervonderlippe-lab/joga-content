@@ -243,4 +243,28 @@ t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freiga
   L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
   L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, 'offen'); assert.ok(c.source && c.source.length); });
 });
+
+// ---------- Rückmeldung zu PR #27 ----------
+t('Atemzüge: Atemzyklus 4/6/8 Sek. (Standard 6), App-Einstellung hat Vorrang', () => {
+  assert.deepStrictEqual([L.breathSec('dynamisch'), L.breathSec('normal'), L.breathSec('ruhig'), L.breathSec()], [4, 6, 8, 6]);
+  const a = L.validateCombo('k-sun-a', {}, {}); const dd = a.items.findIndex(x => x.breaths); assert.strictEqual(a.timeline[dd].move, 30);
+  const b = L.validateCombo('k-sun-a', { __breath: { normal: 8 } }, {}); assert.strictEqual(b.timeline[dd].move, 40);
+});
+t('Sonnengruß B: Ground und Flight eindeutig verschieden (Variante, Cobra/Upward Dog, Level, Belastung); Original bleibt gekennzeichnet', () => {
+  const g = L.validateCombo('k-sun-b-ground', {}, {}), f = L.validateCombo('k-sun-b-flight', {}, {});
+  const ids = (v) => v.items.map(x => x.id + (x.variant ? '#' + x.variant : ''));
+  assert.ok(ids(g).includes('v3-chaturanga#knie') && ids(g).includes('v3-cobra') && !ids(g).includes('r001-8'));
+  assert.ok(ids(f).includes('v3-chaturanga#voll') && ids(f).includes('r001-8') && !ids(f).includes('v3-cobra'));
+  assert.ok(f.lvl > g.lvl);
+  assert.ok(L.BY_COMBO['k-sun-b-ground'].derivedFrom && L.BY_COMBO['k-sun-b'].openNotes.some(x => /Originalquelle/.test(x)));
+});
+t('Kombination: Freigabe gilt nur für die freigegebene Version', () => {
+  const c = L.BY_COMBO['k-sun-a']; const old = c.v; c.v = 2;
+  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 1 } }).comboReview, 'offen');
+  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 2 } }).comboReview, 'frei'); c.v = old;
+});
+t('Vorgemerktes Pendel: unvollständig, fehlende Bausteine nicht ausführbar', () => {
+  const v = L.validateCombo('k-pendel', {}, {}); assert.strictEqual(v.label, 'UNVOLLSTÄNDIG'); assert.ok(v.open.length >= 3); assert.ok(L.BY_COMBO['k-pendel'].candidate);
+  assert.ok(L.LIB.principles.HUB);
+});
 console.log(n, 'Tests bestanden');

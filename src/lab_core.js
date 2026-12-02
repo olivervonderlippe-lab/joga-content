@@ -371,6 +371,9 @@ function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !
 // move (Bewegung, beide Seiten) + side (Seitenwechsel) + trans (Übergang davor) = total.
 // Übungsdauer = Summe total. Echtzeit-Video = Übungsdauer + direkt gesprochenes Statement.
 // Video mit Ausschnitten = Summe der Clips + Einstieg (2 Sek.) + Statement.
+const BREATH = LIB ? LIB.breath : { dynamisch: 4, normal: 6, ruhig: 8, standard: 'normal' };
+// Atemzyklus in Sekunden: App-Einstellung (review.__breath bzw. opt.breath) vor Standardwerten
+function breathSec(rhythm, opt, review) { const b = { ...BREATH, ...((review || {}).__breath || {}), ...((opt || {}).breath || {}) }; return b[rhythm || b.standard] || b[b.standard] || 6; }
 function timeline(items, opt, review, trans) {
   opt = opt || {}; const fmt = opt.format || 'S';
   return items.map((it, i) => {
@@ -379,7 +382,8 @@ function timeline(items, opt, review, trans) {
     // Seitenwechsel getrennt ausweisen: in der Bewegung (beide Seiten in einem Schritt) und zwischen zwei Schritten (Wechsel rechts/links).
     // Ein Übergang mit Seitenwechsel zählt vollständig als Seitenwechsel, nicht zusätzlich als Übergang.
     const sw = tr && tr.sideSwitch ? ts : 0, t = ts - sw;
-    const mv = moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side) + sw;
+    // Dosis in Atemzügen: Atemzüge × Atemzyklus (dynamisch/normal/ruhig, Planungswerte), je Seite doppelt, wenn beide Seiten in einem Schritt
+    const mv = it.breaths ? it.breaths * breathSec(it.rhythm, opt, review) * (m.side === 'js' && !it.side ? 2 : 1) : moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side) + sw;
     return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
   });
 }
@@ -398,9 +402,9 @@ function durations(items, opt, review, trans) {
 function comboItems(c, depth) {
   const items = [], open = [];
   (c.steps || []).forEach(st => {
-    if (st.open) { open.push(st.open); return; }
+    if (st.open || st.missing) { open.push(st.open || st.missing); return; }
     if (st.combo) { const sub = BY_COMBO[st.combo]; if (!sub || (depth || 0) > 3) { open.push(st.combo); return; } const r = comboItems(sub, (depth || 0) + 1); r.items.forEach(x => items.push({ ...x, side: x.side || st.side, fromCombo: st.combo })); r.open.forEach(o => open.push(o)); return; }
-    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), note: st.note || '' });
+    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), note: st.note || '' });
   });
   return { items, open };
 }
@@ -412,7 +416,10 @@ function validateCombo(id, review, libReview, fmt) {
   const v = validate(items, opt, review);
   const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
   const r = (libReview || {})['combo:' + id];
-  return { ...v, items, open, start: first ? first.pos : null, end: last ? endPos(last) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: (r && r.status) || 'offen' };
+  const stale = r && r.status === 'frei' && (r.v || 1) < (c.v || 1);
+  // Fehlende oder undefinierte Bausteine: Ablauf ist unvollständig und damit nicht ausführbar
+  if (open.length) { v.status = 'prüfbedürftig'; v.label = 'UNVOLLSTÄNDIG'; }
+  return { ...v, items, open, comboStale: !!stale, start: first ? first.pos : null, end: last ? endPos(last) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: stale ? 'offen' : ((r && r.status) || 'offen') };
 }
 // Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
 function corridor(target, realtime) { const tol = realtime ? Math.max(4, target * 0.08) : Math.max(15, target * 0.15); return [target - tol, target + tol]; }
@@ -420,7 +427,7 @@ function corridor(target, realtime) { const tol = realtime ? Math.max(4, target 
 // Reicht das nicht, werden Bewegungen entfernt (nie unter minMoves). Liefert Hinweise für die Anzeige.
 function fitToTarget(items, opt, review) {
   opt = opt || {}; const fmt = opt.format || 'S', target = opt.targetSec, notes = [];
-  const dOf = (it) => { const m = effItem(it, review); return m && doseFor(m, fmt, opt); };
+  const dOf = (it) => { if (it.breaths) return null; const m = effItem(it, review); return m && doseFor(m, fmt, opt); };
   let list = items.map(it => { const d = dOf(it); return d ? { ...it, dose: naturalDose(d, it.dose != null ? it.dose : (d.min + d.max) / 2) } : it; });
   if (!target) return { items: list, notes };
   const [lo, hi] = corridor(target, opt.realtime);
@@ -507,5 +514,5 @@ function doseText(m, fmt, val, opt, side) {
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
