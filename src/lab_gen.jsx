@@ -48,7 +48,7 @@ const labCost = (e) => (e.in * LAB_PRICE.in + e.out * LAB_PRICE.out + e.cr * LAB
 function labCandidates(p, rv) {
   const opt = { format: p.format, excl: p.excl, equip: p.equip, level: p.level };
   const noForce = p.level < 3 ? ['Balance', 'Umkehrhaltungen', 'Armbalancen'] : [];
-  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
+  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.review !== 'korrektur' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
     && LAB.excluded(m, opt).length === 0 && (!p.onlyApproved || m.review === 'frei')
     // Bibliothek V3: neue Bewegungen erst nach fachlicher Freigabe; Bewegungen mit Pflicht-Variante erst, wenn der Generator Varianten wählen kann (P1-d)
     && !(m.lib === 3 && m.review !== 'frei') && !m.variantRequired);
@@ -146,9 +146,10 @@ function labContentProblems(r, p, dur, statements) {
 const labRv = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {}, __breath: (state.labSettings || {}).breath || {} });
 // Name mit Seite und Dosis (Seite nur bei einseitig ausgeführten Schritten)
 // Seite mit eindeutigem Bezug (Bibliothek V3, sideRef): „rechtes Bein vorn“ statt nur „rechts“
-const LAB_SIDE_REF = { 'vorderes Bein': (w) => w + 'es Bein vorn', Standbein: (w) => 'auf dem ' + w + 'en Bein', 'Stützseite': (w, s) => 'Stütze ' + s };
+const LAB_SIDE_REF = { 'vorderes Bein': (w) => w + 'es Bein vorn', Standbein: (w) => 'auf dem ' + w + 'en Bein', 'Stützseite': (w, s) => 'Stütze ' + s,
+  'bewegtes Bein': (w) => w + 'es Bein bewegt sich', 'Bewegungsrichtung': (w, s) => 'nach ' + s, 'gedehnte Seite': (w) => w + 'e Seite gedehnt' };
 const labSideName = (x, m) => { if (!x.side) return ''; const s = LAB.SIDE_NAME[x.side], w = x.side === 'R' ? 'recht' : 'link'; const f = m && LAB_SIDE_REF[m.sideRef]; return ' · ' + (f ? f(w, s) : s); };
-const labDoseOf = (m, p, x) => x.breaths ? x.breaths + ' Atemzüge' + (x.rhythm && x.rhythm !== 'normal' ? ' (' + x.rhythm + ')' : '') : LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose), {}, x.side);
+const labDoseOf = (m, p, x) => x.phase ? (x.phase === 'ein' ? 'Einatmen' : 'Ausatmen') : x.breaths ? x.breaths + ' Atemzüge' + (x.rhythm && x.rhythm !== 'normal' ? ' (' + x.rhythm + ')' : '') : LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose), {}, x.side);
 const LAB_SIDE_IN = { rechts: 'R', links: 'L' };
 const labStatements = (state) => state.content.filter(c => c.format === 'Statement' && (c.hook || c.title)).map(c => c.hook || c.title).slice(0, 40);
 // KI-Aufruf mit Kostenerfassung je Phase. run = eine Generierung (für "Kosten pro Idee").

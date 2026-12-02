@@ -183,9 +183,11 @@ t('Overlay bei einseitigem Schritt nennt die Seite statt „je Seite“', () => 
 
 // ---------- Bibliothek V3 ----------
 const L0 = (() => { eval(fs.readFileSync(path.join(__dirname, '../src/lab_core.js'), 'utf8').replace('const LIB = typeof LAB_LIB', 'const LIB = null && typeof LAB_LIB') + ';global.__L0=LAB;'); return global.__L0; })();
-t('V3 rückwärtskompatibel: alle bisherigen Bewegungen unverändert (Ausführung, Version v, Positionen, Dosis, Belastung)', () => {
+t('V3 rückwärtskompatibel: alle bisherigen Bewegungen unverändert, außer den ausdrücklich korrigierten (02.12.) – diese mit höherer Version', () => {
   assert.strictEqual(L0.MOVES.length, 235);
-  L0.MOVES.forEach(a => { const b = L.BY_ID[a.id]; assert.ok(b, a.id); ['v', 'name', 'pos', 'inp', 'out', 'art', 'side', 'count', 'lvl', 'prio', 'fmt'].forEach(k => assert.deepStrictEqual(b[k], a[k], a.id + '.' + k)); assert.deepStrictEqual(b.doses, a.doses, a.id); assert.deepStrictEqual(b.load, a.load, a.id); });
+  const patched = L.LIB.patches.map(p => p.id);
+  patched.forEach(id => assert.ok(L.BY_ID[id].v > L0.BY_ID[id].v, id + ': Version erhöht'));
+  L0.MOVES.filter(a => !patched.includes(a.id)).forEach(a => { const b = L.BY_ID[a.id]; assert.ok(b, a.id); ['v', 'name', 'pos', 'inp', 'out', 'art', 'side', 'count', 'lvl', 'prio', 'fmt'].forEach(k => assert.deepStrictEqual(b[k], a[k], a.id + '.' + k)); assert.deepStrictEqual(b.doses, a.doses, a.id); assert.deepStrictEqual(b.load, a.load, a.id); });
 });
 t('V3 rückwärtskompatibel: Prüfstände bleiben gültig (Freigabe mit v bleibt frei, Alias setzt nichts zurück)', () => {
   const review = { ya1: { status: 'frei', v: L0.BY_ID.ya1.v }, 'lab-highplank': { status: 'frei', v: L0.BY_ID['lab-highplank'].v } };
@@ -207,8 +209,9 @@ t('Ebene C: Kantenrichtungen sind Verbindungselemente mit Art und Dauer; Dauer a
 });
 function e2(id) { return L.eff(id, {}); }
 t('Verbindungselement: kompatible Position → keine zusätzliche Übergangszeit; Positionswechsel nötig → zählt weiter', () => {
-  let v = L.validate([{ id: 'lab-highplank' }, { id: 'v3-chaturanga', variant: 'knie' }, { id: 'v3-cobra' }], { format: 'F', realtime: true }, {});
-  assert.strictEqual(v.timeline[1].trans, 0); assert.strictEqual(v.timeline[2].trans, 0);
+  let v = L.validate([{ id: 'lab-highplank' }, { id: 'v3-chaturanga', variant: 'voll' }, { id: 'r001-8' }], { format: 'F', realtime: true }, {});
+  assert.strictEqual(v.timeline[1].trans, 0, 'Plank → Chaturanga voll: gleiche Position, Verbindungselement');
+  assert.strictEqual(v.trans[1].steps.length, 1, 'Chaturanga voll → Upward Dog direkt, ein Schritt, kein Umweg über die Bauchlage');
   v = L.validate([{ id: 'ya1' }, { id: 'v3-chaturanga', variant: 'knie' }], { format: 'F', realtime: true }, {});
   assert.ok(v.timeline[1].trans > 0, 'Down Dog → Plank muss gezählt werden');
 });
@@ -237,7 +240,7 @@ t('Kombinationen: Sonnengruß A Stand → Stand, Flow Link als Verbindungselemen
   const a = L.validateCombo('k-sun-a', {}, {}); assert.strictEqual(a.start, 'ST'); assert.strictEqual(a.end, 'ST'); assert.notStrictEqual(a.label, 'UNGEEIGNET');
   const fl = L.BY_COMBO['k-flowlink']; assert.ok(fl.roles.includes('C')); const f = L.validateCombo('k-flowlink', {}, {}); assert.strictEqual(f.start, 'PL'); assert.strictEqual(f.end, 'DD');
   const b = L.validateCombo('k-sun-b', {}, {}); assert.ok(b.issues.some(x => /Variante nicht festgelegt/.test(x.text))); assert.ok(L.BY_COMBO['k-sun-b'].openNotes.length >= 2);
-  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei' } }).comboReview, 'frei');
+  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 2 } }).comboReview, 'frei');
 });
 t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freigabe', () => {
   L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
@@ -245,9 +248,9 @@ t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freiga
 });
 
 // ---------- Rückmeldung zu PR #27 ----------
-t('Atemzüge: Atemzyklus 4/6/8 Sek. (Standard 6), App-Einstellung hat Vorrang', () => {
-  assert.deepStrictEqual([L.breathSec('dynamisch'), L.breathSec('normal'), L.breathSec('ruhig'), L.breathSec()], [4, 6, 8, 6]);
-  const a = L.validateCombo('k-sun-a', {}, {}); const dd = a.items.findIndex(x => x.breaths); assert.strictEqual(a.timeline[dd].move, 30);
+t('Atemzüge: Atemzyklus 4/5/8 Sek. (Standard 5 seit 02.12.), App-Einstellung hat Vorrang', () => {
+  assert.deepStrictEqual([L.breathSec('dynamisch'), L.breathSec('normal'), L.breathSec('ruhig'), L.breathSec()], [4, 5, 8, 5]);
+  const a = L.validateCombo('k-sun-a', {}, {}); const dd = a.items.findIndex(x => x.breaths); assert.strictEqual(a.timeline[dd].move, 25);
   const b = L.validateCombo('k-sun-a', { __breath: { normal: 8 } }, {}); assert.strictEqual(b.timeline[dd].move, 40);
 });
 t('Sonnengruß B: Ground und Flight eindeutig verschieden (Variante, Cobra/Upward Dog, Level, Belastung); Original bleibt gekennzeichnet', () => {
@@ -266,5 +269,100 @@ t('Kombination: Freigabe gilt nur für die freigegebene Version', () => {
 t('Vorgemerktes Pendel: unvollständig, fehlende Bausteine nicht ausführbar', () => {
   const v = L.validateCombo('k-pendel', {}, {}); assert.strictEqual(v.label, 'UNVOLLSTÄNDIG'); assert.ok(v.open.length >= 3); assert.ok(L.BY_COMBO['k-pendel'].candidate);
   assert.ok(L.LIB.principles.HUB);
+});
+
+// ---------- Fachliche Prüfung 02.12. ----------
+t('Technische Körperzustände: unterscheidbar innerhalb derselben Positionsfamilie', () => {
+  const pairs = [['af2', 'BE-L'], ['v3-fold', 'v3-halflift'], ['ya15', 'v3-chair'], ['ya4', 'v3-reverse'], ['ya4', 'v3-sideangle'], ['v3-reverse', 'v3-sideangle'], ['lab-babykobra', 'v3-cobra'], ['r001-3', 'ya7'], ['st1', 'st4']];
+  pairs.forEach(([a, b]) => { const sa = L.BY_ID[a].state, sb = L.BY_ID[b] ? L.BY_ID[b].state : b; assert.notStrictEqual(sa, sb, a + ' / ' + b); assert.strictEqual(L.statePos(sa), L.statePos(sb), a + ' / ' + b + ' gleiche Familie'); });
+  assert.notStrictEqual(L.STATES.BE.weight, L.STATES['BE-L'].weight, 'Beast / Loaded Beast: Gewichtsverteilung verschieden');
+  assert.notStrictEqual(L.BY_ID.af3.pos, L.BY_ID['lab-reverse-table'].pos, 'Crab und Reverse Tabletop bereits eigene Positionen');
+  assert.strictEqual(L.BY_ID.st4.state, 'LL-C'); assert.strictEqual(L.BY_ID.af5.endState, 'BE-L');
+  assert.strictEqual(L.libCheck().filter(x => x.rule === 'zustand').length, 0);
+});
+t('Variantenabhängige Ein- und Ausstiege: Chaturanga, Deep Lunge, Side Angle', () => {
+  const k = L.effItem({ id: 'v3-chaturanga', variant: 'knie' }, {}), f = L.effItem({ id: 'v3-chaturanga', variant: 'voll' }, {});
+  assert.strictEqual(k.pos, 'KP'); assert.strictEqual(k.endState, 'KP-T'); assert.strictEqual(f.endState, 'PL-T'); assert.ok(!/Brust und Kinn/.test(k.desc));
+  assert.strictEqual(L.endPos(f), 'PL', 'Chaturanga voll endet im tiefen Stütz, nicht in Bauchlage');
+  const tk = L.transition(L.eff('lab-highplank', {}), k, {}); assert.deepStrictEqual(tk.route, ['PL', 'KP']);
+  const tc = L.transition(k, L.eff('v3-cobra', {}), {}); assert.deepStrictEqual(tc.route, ['KP', 'BA']);
+  const kbk = L.eff('v3-kbk', {}); assert.strictEqual(L.endPos(kbk), 'BA'); assert.notStrictEqual(kbk.id, 'v3-chaturanga');
+  assert.strictEqual(L.effItem({ id: 'v3-deeplunge', variant: 'knie' }, {}).state, 'LL'); assert.strictEqual(L.effItem({ id: 'v3-deeplunge', variant: 'hoch' }, {}).state, 'LU');
+});
+t('Liegende Rotation gestreckt: Varianten A (ein Bein) und B (beide Beine) mit eigenem Seitenbezug, Werten und Prüfstand', () => {
+  const m = L.BY_ID['r001-6']; assert.ok(m.variantRequired); const [a, b] = ['einbein', 'beidbein'].map(k => L.effItem({ id: 'r001-6', variant: k }, {}));
+  assert.strictEqual(a.sideRef, 'bewegtes Bein'); assert.strictEqual(b.sideRef, 'Bewegungsrichtung');
+  assert.notDeepStrictEqual(a.load, b.load); assert.notStrictEqual(a.lvl, b.lvl); assert.ok(m.openQ);
+  assert.strictEqual(L.effItem({ id: 'r001-6', variant: 'einbein' }, { 'r001-6#einbein': { status: 'frei' } }).variantReview, 'frei');
+  assert.strictEqual(L.effItem({ id: 'r001-6', variant: 'beidbein' }, { 'r001-6#einbein': { status: 'frei' } }).variantReview, 'offen', 'Freigabe einer Variante gibt die andere nicht frei');
+});
+t('Side Angle: beide Varianten eigenständig, eigene Zustände; Handposition erfasst', () => {
+  const u = L.effItem({ id: 'v3-sideangle', variant: 'unterarm' }, {}), h = L.effItem({ id: 'v3-sideangle', variant: 'hand' }, {});
+  assert.strictEqual(u.state, 'W2-SA'); assert.strictEqual(h.state, 'W2-SAH'); assert.ok(h.lvl > u.lvl); assert.ok(L.BY_ID['v3-sideangle'].variants.find(v => v.key === 'hand').handPos.innen);
+});
+t('Deep Lunge: beide Varianten erhalten, keine als Standard (Pflichtwahl)', () => {
+  const m = L.BY_ID['v3-deeplunge']; assert.ok(m.variantRequired); assert.deepStrictEqual(m.variants.map(v => v.key), ['knie', 'hoch']);
+});
+t('Atemzeit: 5 Sek. je Zyklus, Ein-/Ausatmung = 2,5 Sek.; 1/3/5/10 Atemzüge = 5/15/25/50 Sek.', () => {
+  [1, 3, 5, 10].forEach(n => assert.strictEqual(L.timeline([{ id: 'ya1', breaths: n }], { format: 'F' }, {})[0].move, n * 5));
+  const a = L.validateCombo('k-sun-a', {}, {}); const ph = a.timeline.filter((z, i) => a.items[i].phase);
+  assert.ok(ph.length >= 8); ph.forEach(z => assert.strictEqual(z.move, 2.5));
+  const b = L.validateCombo('k-sun-a', { __breath: { normal: 6 } }, {}); assert.strictEqual(b.timeline.find((z, i) => b.items[i].phase).move, 3);
+});
+t('Keine doppelte Zeit: Atemphase enthält den Positionsschritt, Verbindungselement ohne Extra-Übergang, Summe stimmt', () => {
+  ['k-sun-a', 'k-sun-a-plus', 'k-flowlink', 'k-flowlink-flight', 'k-sun-b-ground', 'k-sun-b-flight'].forEach(id => {
+    const v = L.validateCombo(id, {}, {}); assert.strictEqual(v.exerciseSec, v.moveSec + v.sideSec + v.transSec, id);
+    v.items.forEach((it, i) => { if (it.phase && i > 0 && v.trans[i - 1] && v.trans[i - 1].steps.length <= 1 && !v.trans[i - 1].sideSwitch) assert.strictEqual(v.timeline[i].trans, 0, id + ' Schritt ' + (i + 1)); });
+  });
+  const f = L.validateCombo('k-flowlink-flight', {}, {}); assert.strictEqual(f.timeline[1].trans, 0);
+});
+t('Statisch/dynamisch: 90/90-Sitz ohne Wiederholungen, Hip Switches eigene dynamische Bewegung; Bibliothek ohne statische Wiederholungsdosis', () => {
+  const s8 = L.BY_ID.st8, hs = L.BY_ID['v3-hipswitch']; assert.strictEqual(s8.doses.M, null); assert.strictEqual(s8.dynVariant, 'v3-hipswitch'); assert.strictEqual(hs.staticOf, 'st8');
+  assert.strictEqual(hs.art, 'dyn'); assert.strictEqual(hs.count, 'je Seite'); assert.ok(hs.cycle);
+  assert.strictEqual(L.libCheck().filter(x => x.rule === 'statisch-wdh').length, 0);
+  const v = L.validate([{ id: 'st8', dose: 8 }], { format: 'M' }, {}); assert.ok(v.issues.some(x => /Hip Switches/.test(x.text)));
+  const c = L.validate([{ id: 'v3-chaturanga', variant: 'voll' }], { format: 'F' }, {}); assert.ok(!c.issues.some(x => x.cat === 'dosierung'));
+  assert.strictEqual(L.BY_ID['v3-chaturanga'].doses.M, null, 'Chaturanga ohne Rückbewegung: keine Wiederholungsdosis');
+  const j = L.validate([{ id: 'jf1', dose: 3 }], { format: 'F' }, {}); assert.ok(j.issues.some(x => /keine Rückbewegung/.test(x.text)));
+});
+t('Seiten- und Zählweisen eindeutig: Zählweise im Text, Seitenbezug je Variante, ungeklärte Fälle gemeldet', () => {
+  assert.match(L.doseText(L.BY_ID['r001-2'], 'M', 10), /Zyklen \(hin und zurück = 1\)/);
+  assert.match(L.doseText(L.BY_ID['v3-hipswitch'], 'M', 8), /je Seite/);
+  assert.match(L.doseText(L.BY_ID.al2, 'M', 10), /insgesamt/);
+  const chk = L.libCheck(); assert.ok(chk.some(x => x.rule === 'zaehlweise' && x.id === 'af7')); assert.ok(chk.some(x => x.rule === 'seitenbezug'));
+  assert.ok(L.MOVES.filter(m => m.side === 'alt').every(m => !m.sideRef));
+  assert.ok(chk.filter(x => x.rule === 'seitenbezug').every(x => L.BY_ID[x.id.split('#')[0]].side === 'js'));
+});
+t('Ausschluss nicht freigegebener Varianten und Korrekturbedarf', () => {
+  const v = L.validate([{ id: 'v3-sideangle', variant: 'hand', side: 'R' }], { format: 'F' }, { 'v3-sideangle': { status: 'frei', v: L.BY_ID['v3-sideangle'].v } });
+  assert.ok(v.issues.some(x => x.key === 'var:v3-sideangle#hand'), 'Freigabe der Bewegung gibt die Variante nicht frei');
+  const k = L.eff('ya1', { ya1: { status: 'korrektur', note: 'Fersen' } }); assert.strictEqual(k.review, 'korrektur');
+  assert.ok(L.validate([{ id: 'ya1' }], { format: 'F' }, { ya1: { status: 'korrektur' } }).issues.some(x => x.cat === 'daten'));
+});
+t('Bestehende Freigaben bleiben; nur korrigierte Datensätze liegen erneut vor', () => {
+  const rv = { ya1: { status: 'frei', v: L0.BY_ID.ya1.v }, st8: { status: 'frei', v: L0.BY_ID.st8.v }, 'combo:k-pendel': { status: 'frei', v: 1 } };
+  assert.strictEqual(L.eff('ya1', rv).review, 'frei'); assert.strictEqual(L.eff('st8', rv).review, 'offen'); assert.ok(L.eff('st8', rv).changed);
+  assert.strictEqual(L.validateCombo('k-pendel', {}, rv).comboReview, 'frei', 'unveränderte Kombination bleibt frei');
+  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 1 } }).comboReview, 'offen', 'geänderter Ablauf liegt erneut vor');
+});
+t('Rückwärtskompatibel: ältere Ideen (Chaturanga ohne Variante, 90/90 in Daily Moves, Rotation ohne Variante) prüfbar ohne Absturz', () => {
+  const old = [{ id: 'st8', dose: 8 }, { id: 'r001-6', dose: 30 }, { id: 'v3-chaturanga', dose: 3 }, { id: 'ya1', breaths: 5, rhythm: 'normal' }];
+  ['M', 'F', 'S'].forEach(f => { const v = L.validate(old, { format: f }, {}); assert.strictEqual(v.timeline.length, 4); assert.ok(Number.isFinite(v.exerciseSec)); });
+});
+t('Sonnengruß B: Original nicht ausführbar, offene Entscheidungen sichtbar, Ground kein Standard; Kombinationen verweisen auf konkrete Bewegungen und Varianten', () => {
+  const b = L.validateCombo('k-sun-b', {}, {}); assert.strictEqual(b.label, 'UNVOLLSTÄNDIG'); assert.ok(b.open.every(x => /Flow Link/.test(x)));
+  assert.ok(!L.BY_COMBO['k-flowlink'].aliases.includes('Vinyasa')); assert.ok(/kein bestätigter Standard/.test(L.BY_COMBO['k-flowlink'].derivedFrom));
+  ['k-sun-a', 'k-sun-a-plus', 'k-sun-b-ground', 'k-sun-b-flight', 'k-flowlink', 'k-flowlink-flight'].forEach(id => L.validateCombo(id, {}, {}).items.forEach(it => { const m = L.BY_ID[it.id]; assert.ok(m, id + ' ' + it.id); if (m.variantRequired) assert.ok(it.variant, id + ' ' + it.id + ' braucht Variante'); }));
+  assert.strictEqual(L.libCheck().filter(x => x.rule === 'kombination' && x.level === 'fehler').length, 0);
+});
+t('Wave Unload: weder Bewegung noch ausführbarer Schritt', () => {
+  assert.ok(!L.MOVES.some(m => /wave\s*unload/i.test(m.name))); assert.strictEqual(L.libCheck().filter(x => x.rule === 'wave-unload').length, 0);
+});
+t('Einzelkorrekturen: Baby-Kobra Mini Flow 3–5 Sek., Upward Dog Alternative, Upward Salute Rückbewegung, Rollen 4–8 Sek., Power Squat tief', () => {
+  assert.deepStrictEqual(L.BY_ID['lab-babykobra'].doses.F, { t: 's', min: 3, max: 5 }); assert.ok(L.BY_ID['lab-babykobra'].fmt.includes('F'));
+  assert.ok(/Baby-Kobra/.test(L.BY_ID['r001-8'].alt) && /Sphinx/.test(L.BY_ID['r001-8'].alt) && !/^Cobra$/.test(L.BY_ID['r001-8'].alt));
+  assert.ok(L.BY_ID['v3-upsalute'].cycle.back); assert.strictEqual(L.BY_ID['v3-upsalute'].endState, 'ST-A');
+  assert.deepStrictEqual(L.BY_ID.bt3.doses.F, { t: 's', min: 4, max: 8 });
+  assert.ok(/nicht nur auf den Fersen/.test(L.BY_ID['v3-chair'].variants[0].desc));
 });
 console.log(n, 'Tests bestanden');

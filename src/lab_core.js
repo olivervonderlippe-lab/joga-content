@@ -19,6 +19,13 @@ const SUPPORT = { ST: ['Füße'], STB: ['Füße'], EB: ['Fuß'], HO: ['Füße'],
 // Bibliothek V3 (src/lab_lib.js): zusätzliche Positionen und Stützpunkte
 const LIB = typeof LAB_LIB !== 'undefined' ? LAB_LIB : null;
 if (LIB) { Object.assign(POS, LIB.positions); Object.assign(SUPPORT, LIB.support); }
+// Technische Körperzustände: Grundzustand je Position (= Positionscode) plus Unterzustände aus der Bibliothek. Wege/Übergänge laufen über die Position.
+const STATES = {}; Object.keys(POS).forEach(p => { STATES[p] = { pos: p, name: POS[p] }; });
+if (LIB) Object.entries(LIB.states).forEach(([k, x]) => { STATES[k] = { ...x }; });
+if (LIB) Object.entries(LIB.weight).forEach(([k, w]) => { if (STATES[k]) STATES[k].weight = w; });
+const statePos = (k) => (STATES[k] || {}).pos || k;
+const stateName = (k) => (STATES[k] || {}).name || POS[k] || k || '';
+const SIDE_REFS = LIB ? LIB.sideRefs : [];
 // Körperausrichtung
 const ORIENT = { BA: 'Bauch', RU: 'Rücken', SE: 'Seite', KR: 'Rücken', RT: 'Rücken', VF: 'Bauch', BE: 'Bauch', PL: 'Bauch', UA: 'Bauch', DD: 'Bauch', UD: 'Bauch', SPH: 'Seite', SPU: 'Seite' };
 // Direkte Übergänge mit Beschreibung je Richtung: [von, nach, Text von→nach, Text nach→von]
@@ -99,7 +106,7 @@ const NEW_EDGES = [
 ];
 // Qualität je Richtung (Vorschlag, prüfbar): 1 organisch und fließend, 2 funktionell sinnvoll, 3 technisch möglich, aber umständlich.
 // Vorbelegung: Texte mit mehr als drei Teilschritten gelten als umständlich, ausgewählte direkte Wege als organisch.
-const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI']);
+const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI', 'PL>KP', 'KP>PL', 'PL>UD']); // PL>UD: aus dem tiefen Stütz direkt in den Upward Dog (Korrektur 02.12.)
 const parts = (t) => t.split(/,| dann /).length;
 const EDGE_LIST = [];
 EDGES.forEach(e => EDGE_LIST.push(e.concat(['v1'])));
@@ -150,7 +157,12 @@ const ALIAS = {};
 if (LIB) {
   LIB.aliases.forEach(a => { const m = BY_ID[a.id]; if (!m) return; ALIAS[a.id] = a; m.jogaName = a.jogaName; m.aliases = (a.aliases || []).slice(); m.aliasBasis = a.basis; });
   LIB.moves.forEach(m => { MOVES.push(m); BY_ID[m.id] = m; });
+  // Korrekturen 02.12.: Änderungen an bestehenden Bewegungen. Ausführungsänderung → neue Version (erneute Prüfung, E2).
+  LIB.patches.forEach(p => { const m = BY_ID[p.id]; if (!m) return; const { fmtAdd, prov, ...set } = p.set;
+    Object.assign(m, set); if (prov) m.prov = { ...prov }; if (fmtAdd && !m.fmt.includes(fmtAdd)) m.fmt = m.fmt.concat([fmtAdd]); m.v = p.v; m.patch = '02.12.'; m.patchWhy = p.why; });
+  Object.entries(LIB.meta).forEach(([id, x]) => { const m = BY_ID[id]; if (m) Object.assign(m, x); });
 }
+MOVES.forEach(m => { if (!m.state) m.state = m.pos; });
 // Kombinationen (Ebene D)
 const COMBOS = LIB ? LIB.combos.slice() : [];
 const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
@@ -168,7 +180,7 @@ function eff(id, review) {
 }
 // Schritt mit Ausführungsvariante: Variante überschreibt Name, Beschreibung, Position, Ein-/Ausstieg, Stützpunkte, Level, Belastung, Dosis.
 // Prüfstand der Variante: review['<id>#<variante>'] (eigener Status).
-const VAR_FIELDS = ['name', 'desc', 'pos', 'inp', 'out', 'support', 'lvl', 'load', 'doses'];
+const VAR_FIELDS = ['name', 'desc', 'pos', 'inp', 'out', 'support', 'lvl', 'load', 'doses', 'state', 'endState', 'sideRef', 'conn'];
 function effItem(it, review) {
   const m = eff(it.id, review); if (!m) return null;
   if (!it.variant || !m.variants) return m;
@@ -199,8 +211,8 @@ function excluded(m, opt) {
   return why;
 }
 // Bewegungen, die selbst von einer Position in eine andere führen (z. B. Under Switch, Vorwärtsrolle), enden im Ausstieg.
-const travels = m => m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos;
-const endPos = m => travels(m) ? m.out[0] : m.pos;
+const travels = m => (m.endState && statePos(m.endState) !== m.pos) || (m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos);
+const endPos = m => m.endState && statePos(m.endState) !== m.pos ? statePos(m.endState) : travels(m) ? m.out[0] : m.pos;
 const join = (...rs) => rs.reduce((acc, r) => { if (!r) return null; if (!acc) return null; return acc.length ? acc.concat(r.slice(1)) : r.slice(); }, []);
 // P1-b: Positionen mit führendem Bein bzw. führender Seite. Ein Wechsel rechts ↔ links braucht eine neutrale Position dazwischen.
 const LEAD = ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA', 'EB', 'SPH', 'SPU'];
@@ -276,9 +288,13 @@ function validate(items, opt, review) {
     if (m.review === 'abgelehnt') add(i, 'nicht zulässig', 'ausschluss', m.name + ' wurde abgelehnt');
     else if (m.review !== 'frei') add(i, 'prüfbedürftig', 'daten', m.name);
     if (m.count === 'offen') add(i, 'prüfbedürftig', 'dosierung', m.name + ': unklar, ob die Wiederholungen insgesamt oder je Seite gelten');
-    const d = doseFor(m, fmt, opt);
-    if (!d) add(i, 'nicht zulässig', 'format', m.name + ': keine Dosierung für ' + FMT[fmt]);
-    else if (it.dose != null && (it.dose < d.min || it.dose > d.max)) add(i, 'prüfbedürftig', 'dosierung', m.name + ': ' + it.dose + ' liegt außerhalb ' + d.min + '–' + d.max);
+    const d = it.breaths || it.phase ? { t: 'atem' } : doseFor(m, fmt, opt);
+    if (m.dynVariant && !(m.doses || {})[fmt] && !it.breaths && !it.phase) add(i, 'prüfbedürftig', 'dosierung', m.name + ': keine Dosierung für ' + FMT[fmt] + '. Wiederholungen gehören zur dynamischen Variante „' + ((BY_ID[m.dynVariant] || {}).name || m.dynVariant) + '“');
+    else if (!d) add(i, 'nicht zulässig', 'format', m.name + ': keine Dosierung für ' + FMT[fmt]);
+    // Konsistenz statisch/dynamisch (Korrektur 02.12.): keine Wiederholungen bei gehaltenen Positionen; Einweg-Bewegungen nur einmal ohne definierte Rückbewegung
+    else if (d.t === 'w' && m.art === 'hold') add(i, 'prüfbedürftig', 'dosierung', m.name + ': Wiederholungen bei einer gehaltenen Position ohne definierte dynamische Variante');
+    else if (d.t === 'w' && travels(m) && !m.cycle && resolvedDose(m, fmt, opt, it.dose) > 1) add(i, 'prüfbedürftig', 'dosierung', m.name + ': mehrere Wiederholungen, aber keine Rückbewegung definiert');
+    if (d && d.t !== 'atem' && it.dose != null && (it.dose < d.min || it.dose > d.max)) add(i, 'prüfbedürftig', 'dosierung', m.name + ': ' + it.dose + ' liegt außerhalb ' + d.min + '–' + d.max);
     if (opt.level === 1) Object.keys(AREA).forEach(k => { if (m.load[k] >= 4) add(i, 'prüfbedürftig', 'uebergang', m.name + ': hohe Belastung ' + AREA[k] + (m.alt ? '. Alternative: ' + m.alt : '')); });
     if (it.side && m.side === 'bi') add(i, 'prüfbedürftig', 'seite', m.name + ': Seitenangabe bei einer beidseitigen Bewegung');
     if (i > 0 && ms[i - 1].m) { const t = transition(ms[i - 1].m, m, opt, ms[i - 1].it.side, it.side); trans.push(t); if (t.status !== 'erlaubt') add(i, t.status, 'uebergang', (ms[i - 1].m.name + ' → ' + m.name + ': ') + t.text.join(' · '));
@@ -378,10 +394,14 @@ function timeline(items, opt, review, trans) {
   opt = opt || {}; const fmt = opt.format || 'S';
   return items.map((it, i) => {
     const m = effItem(it, review); if (!m) return { move: 0, side: 0, trans: 0, total: 0 };
-    const tr = i > 0 && trans ? trans[i - 1] : null; const ts = transSec(tr);
+    const tr = i > 0 && trans ? trans[i - 1] : null; let ts = transSec(tr);
+    // Atemphase (ein/aus): Die Bewegung in die Haltung geschieht während dieser Atemphase. Ein Positionsschritt liegt darin,
+    // jeder weitere zählt zusätzlich. So wird nichts doppelt gezählt.
+    if (it.phase && tr && !tr.free && !tr.sideSwitch) ts = (tr.steps || []).slice(1).reduce((s, x) => s + (x.sec || T_STEP), 0);
     // Seitenwechsel getrennt ausweisen: in der Bewegung (beide Seiten in einem Schritt) und zwischen zwei Schritten (Wechsel rechts/links).
     // Ein Übergang mit Seitenwechsel zählt vollständig als Seitenwechsel, nicht zusätzlich als Übergang.
     const sw = tr && tr.sideSwitch ? ts : 0, t = ts - sw;
+    if (it.phase) { const mv = breathSec(null, opt, review) / 2; const r2 = (x) => Math.round(x * 2) / 2; return { move: r2(mv), side: sw, trans: t, total: r2(mv + sw + t), phase: it.phase }; }
     // Dosis in Atemzügen: Atemzüge × Atemzyklus (dynamisch/normal/ruhig, Planungswerte), je Seite doppelt, wenn beide Seiten in einem Schritt
     const mv = it.breaths ? it.breaths * breathSec(it.rhythm, opt, review) * (m.side === 'js' && !it.side ? 2 : 1) : moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side) + sw;
     return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
@@ -404,7 +424,7 @@ function comboItems(c, depth) {
   (c.steps || []).forEach(st => {
     if (st.open || st.missing) { open.push(st.open || st.missing); return; }
     if (st.combo) { const sub = BY_COMBO[st.combo]; if (!sub || (depth || 0) > 3) { open.push(st.combo); return; } const r = comboItems(sub, (depth || 0) + 1); r.items.forEach(x => items.push({ ...x, side: x.side || st.side, fromCombo: st.combo })); r.open.forEach(o => open.push(o)); return; }
-    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), note: st.note || '' });
+    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), ...(st.phase ? { phase: st.phase, phaseSrc: st.phaseSrc || 'Quelle' } : {}), note: st.note || '' });
   });
   return { items, open };
 }
@@ -419,7 +439,7 @@ function validateCombo(id, review, libReview, fmt) {
   const stale = r && r.status === 'frei' && (r.v || 1) < (c.v || 1);
   // Fehlende oder undefinierte Bausteine: Ablauf ist unvollständig und damit nicht ausführbar
   if (open.length) { v.status = 'prüfbedürftig'; v.label = 'UNVOLLSTÄNDIG'; }
-  return { ...v, items, open, comboStale: !!stale, start: first ? first.pos : null, end: last ? endPos(last) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: stale ? 'offen' : ((r && r.status) || 'offen') };
+  return { ...v, items, open, comboStale: !!stale, start: first ? first.pos : null, end: last ? endPos(last) : null, startState: first ? first.state : null, endState: last ? (last.endState || last.state) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: stale ? 'offen' : ((r && r.status) || 'offen') };
 }
 // Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
 function corridor(target, realtime) { const tol = realtime ? Math.max(4, target * 0.08) : Math.max(15, target * 0.15); return [target - tol, target + tol]; }
@@ -511,8 +531,36 @@ function doseText(m, fmt, val, opt, side) {
   const v = val != null ? val : d.max;
   const unit = d.t === 'w' ? 'x' : (v >= 60 && v % 60 === 0 ? ' Min.' : ' Sek.');
   const n = d.t === 's' && v >= 60 && v % 60 === 0 ? v / 60 : v;
-  const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
+  const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' Zyklen (hin und zurück = 1)' : m.count === 'gesamt' && d.t === 'w' ? ' insgesamt' : '';
   return n + unit + per;
 }
-return { BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+// ---------- Automatisierte Konsistenzprüfung der gesamten Bibliothek (Korrektur 02.12.) ----------
+// level: 'fehler' = widerspricht einer Regel; 'hinweis' = nicht eindeutig, fachlich zu klären. Ändert keine Daten.
+function libCheck() {
+  const out = []; const add = (id, name, rule, level, text) => out.push({ id, name, rule, level, text });
+  const COUNTS = ['je Seite', 'gesamt', 'Zyklen'];
+  MOVES.forEach(m => {
+    const list = [{ x: m, key: m.id, nm: m.name }].concat((m.variants || []).map(v => ({ x: { ...m, ...v }, key: m.id + '#' + v.key, nm: v.name })));
+    list.forEach(({ x, key, nm }) => {
+      const ds = Object.entries(x.doses || {}).filter(([, d]) => d);
+      if (x.art === 'hold' && ds.some(([, d]) => d.t === 'w')) add(key, nm, 'statisch-wdh', 'fehler', 'Gehaltene Position mit Wiederholungsdosis (' + ds.filter(([, d]) => d.t === 'w').map(([f]) => FMT[f]).join(', ') + ') ohne definierte dynamische Variante');
+      if (travels(x) && !x.cycle && ds.some(([, d]) => d.t === 'w' && d.max > 1)) add(key, nm, 'einweg-wdh', 'hinweis', 'Endet in einer anderen Position (' + POS[endPos(x)] + '), Wiederholungen bis ' + Math.max(...ds.filter(([, d]) => d.t === 'w').map(([, d]) => d.max)) + ' ohne definierte Rückbewegung');
+      if (x.side === 'alt' && ds.some(([, d]) => d.t === 'w') && !COUNTS.includes(x.count)) add(key, nm, 'zaehlweise', 'fehler', 'Abwechselnde Bewegung mit Wiederholungen: Zählweise ' + (x.count ? '„' + x.count + '“' : 'nicht angegeben') + ' (insgesamt, je Seite oder Zyklen)');
+      if (x.side === 'js' && !(m.variantRequired && key === m.id) && !SIDE_REFS.includes(x.sideRef)) add(key, nm, 'seitenbezug', 'hinweis', 'Seitenangabe nicht eindeutig' + (x.sideRef ? ' („' + x.sideRef + '“)' : '') + ': vorderes Bein, bewegtes Bein, Stützseite, Bewegungsrichtung oder gedehnte Seite?');
+      if (x.state && statePos(x.state) !== x.pos) add(key, nm, 'zustand', 'fehler', 'Zustand „' + stateName(x.state) + '“ gehört nicht zur Position ' + POS[x.pos]);
+      if (x.state && !STATES[x.state]) add(key, nm, 'zustand', 'fehler', 'Unbekannter Zustand ' + x.state);
+    });
+    if (m.variantRequired && !(m.variants || []).length) add(m.id, m.name, 'variante', 'fehler', 'Variante verlangt, aber keine Varianten definiert');
+    if (/wave\s*unload/i.test(m.name)) add(m.id, m.name, 'wave-unload', 'fehler', 'Wave Unload ist fachlich offen und darf nicht als Bewegung geführt werden');
+  });
+  COMBOS.forEach(c => (c.steps || []).forEach((st, k) => {
+    if (st.ref && !BY_ID[st.ref]) add('combo:' + c.id, c.name, 'kombination', 'fehler', 'Schritt ' + (k + 1) + ': unbekannte Bewegung ' + st.ref);
+    if (st.ref && BY_ID[st.ref] && BY_ID[st.ref].variantRequired && !st.variant) add('combo:' + c.id, c.name, 'kombination', 'hinweis', 'Schritt ' + (k + 1) + ' (' + BY_ID[st.ref].name + '): Variante nicht festgelegt');
+    if (st.variant && BY_ID[st.ref] && !(BY_ID[st.ref].variants || []).some(v => v.key === st.variant)) add('combo:' + c.id, c.name, 'kombination', 'fehler', 'Schritt ' + (k + 1) + ': unbekannte Variante ' + st.variant);
+    if (st.combo && !BY_COMBO[st.combo]) add('combo:' + c.id, c.name, 'kombination', 'fehler', 'Schritt ' + (k + 1) + ': unbekannte Kombination ' + st.combo);
+    if (/wave\s*unload/i.test((st.ref || '') + (st.note || '')) && !st.open) add('combo:' + c.id, c.name, 'wave-unload', 'fehler', 'Wave Unload als ausführbarer Schritt');
+  }));
+  return out;
+}
+return { STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
