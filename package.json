@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "dev": "node build.js && npx serve .",
-    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs"
+    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs && node tests/lab_ai.test.mjs"
   },
   "keywords": [],
   "author": "",

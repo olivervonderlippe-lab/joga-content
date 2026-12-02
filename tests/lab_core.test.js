@@ -49,7 +49,7 @@ t('Videolänge: Clips + Einstieg, direkt gesprochenes Statement zählt, Voiceove
 });
 t('Zeitangabe in Hook/Caption gegen Berechnung', () => {
   const c = L.checkClaims({ hook: '5 Minuten. Mehr nicht.', caption: 'Drei Minuten für deinen Rücken' }, { exerciseSec: 450, videoSec: 30 });
-  assert.strictEqual(c.length, 1); assert.ok(/5 Minuten/.test(c[0].text));
+  assert.strictEqual(c.length, 2); assert.ok(/5 Minuten/.test(c[0].text)); assert.ok(/Drei Minuten/.test(c[1].text)); // Zahlwörter werden seit P1-a erkannt
   assert.strictEqual(L.checkClaims({ hook: '5 Minuten' }, { exerciseSec: 290, videoSec: 30 }).length, 0);
 });
 t('Gruppierung nach Lage bei Daily Stretch', () => {
@@ -76,4 +76,57 @@ t('Dosis außerhalb des Bereichs wird als Dosierung markiert', () => {
 });
 t('Unbekannte ID ist nicht zulässig', () => { assert.strictEqual(L.validate([{ id: 'erfunden' }, { id: 'r001-1' }], { format: 'S' }, rv).label, 'UNGEEIGNET'); });
 t('Wortbudget: 15 Sek. ≈ 27 Wörter', () => { assert.strictEqual(L.wordBudget(15), 27); });
+
+// ---------- P1-a: Zeitmodell und natürliche Dosierung ----------
+const FLOW = ['lab-highplank', 'ya1', 'af5', 'ya4', 'ya5', 'st6'].map(id => ({ id }));
+const optF = { format: 'F', realtime: true, targetSec: 60, videoTarget: 60, level: 3 };
+t('Zeitaufschlüsselung: jede Sekunde genau einmal, Summe = Übungsdauer', () => {
+  const v = L.validate(FLOW, optF, rv);
+  const tl = v.timeline; assert.strictEqual(tl.length, FLOW.length);
+  tl.forEach(x => assert.strictEqual(x.total, x.move + x.side + x.trans));
+  assert.strictEqual(v.exerciseSec, tl.reduce((s, x) => s + x.total, 0));
+  assert.strictEqual(v.exerciseSec, v.moveSec + v.sideSec + v.transSec);
+  assert.strictEqual(tl[0].trans, 0, 'erste Bewegung hat keinen Übergang davor');
+});
+t('Übergang: 4 Sek. je Positionsschritt, 2 Sek. ohne Positionswechsel', () => {
+  const v = L.validate(FLOW, optF, rv);
+  v.trans.forEach((tr, i) => assert.strictEqual(v.timeline[i + 1].trans, tr.steps.length ? 4 * tr.steps.length : 2));
+});
+t('Echtzeit: Video = Übung, ohne Statement', () => { const v = L.validate(FLOW, optF, rv); assert.strictEqual(v.videoSec, v.exerciseSec); });
+t('Echtzeit mit direktem Statement am Anfang: Video = Übung + Statement', () => {
+  const v = L.validate(FLOW, { ...optF, statementPlan: { mode: 'direkt', at: 'Anfang', sec: 6 } }, rv); assert.strictEqual(v.videoSec, v.exerciseSec + 6);
+});
+t('Ausschnitt-Video: Clips + Einstieg, unabhängig von der Übungsdauer', () => {
+  const items = ['r001-1', 'r001-3', 'al3'].map(id => ({ id, clip: 8 }));
+  const v = L.validate(items, { format: 'S', targetSec: 180, videoTarget: 26 }, rv);
+  assert.strictEqual(v.videoSec, 24 + 2); assert.ok(v.exerciseSec > 60);
+});
+t('Natürliche Dosierung: nur Werte aus der Stufenliste', () => {
+  assert.strictEqual(L.naturalDose({ t: 'w', min: 5, max: 30 }, 17), 15);
+  assert.strictEqual(L.naturalDose({ t: 'w', min: 5, max: 30 }, 11), 10);
+  assert.strictEqual(L.naturalDose({ t: 's', min: 20, max: 60 }, 35), 30);
+  assert.strictEqual(L.naturalDose({ t: 'w', min: 6, max: 9 }, 7), 6);
+  assert.strictEqual(L.naturalDose({ t: 'w', min: 7, max: 7 }, 9), 7, 'Bereich ohne Stufenwert: Bereichsgrenze');
+});
+t('Zielanpassung erzeugt nur natürliche Werte im erlaubten Bereich', () => {
+  ['S', 'M'].forEach(fmt => {
+    const c = L.MOVES.filter(m => m.fmt.includes(fmt) && L.doseFor(m, fmt)).slice(0, 6).map(m => ({ id: m.id, dose: 17 }));
+    const f = L.fitToTarget(c, { format: fmt, targetSec: 300 }, rv);
+    f.items.forEach(it => { const d = L.doseFor(L.BY_ID[it.id], fmt); assert.ok(L.ladder(d).includes(it.dose), fmt + ' ' + it.id + ' ' + it.dose); });
+  });
+});
+t('Zielanpassung Daily Stretch 3 Min.: im Korridor oder mit Hinweis', () => {
+  const c = ['r001-2', 'r001-3', 'st9', 'al3', 'ya2'].map(id => ({ id }));
+  const f = L.fitToTarget(c, { format: 'S', targetSec: 180 }, rv);
+  const ex = L.validate(f.items, { format: 'S', targetSec: 180 }, rv).exerciseSec; const [lo, hi] = L.corridor(180, false);
+  assert.ok((ex >= lo && ex <= hi) || f.notes.length, ex + ' ' + f.notes);
+});
+t('Mini Flow 60 Sek. Echtzeit: Übergänge zählen bei der Anpassung mit', () => {
+  const f = L.fitToTarget(FLOW, optF, rv); const v = L.validate(f.items, optF, rv); const [lo, hi] = L.corridor(60, true);
+  assert.ok((v.exerciseSec >= lo && v.exerciseSec <= hi) || f.notes.length, v.exerciseSec + ' ' + f.notes);
+  assert.ok(v.transSec > 0);
+});
+t('Zeitangaben als Zahlwort werden erkannt', () => {
+  assert.deepStrictEqual(L.timeClaims('Drei Minuten. Eine halbe Minute. zwanzig Sekunden. Seit Minuten').map(x => x.sec), [180, 30, 20]);
+});
 console.log(n, 'Tests bestanden');
