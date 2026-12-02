@@ -78,19 +78,73 @@ function LabMoveCard({ m, setReview }) {
   );
 }
 
-function LabTransitionTest({ state }) {
+const LAB_Q = { 1: 'organisch', 2: 'funktionell', 3: 'umständlich' };
+// Ein Übergang (eine Richtung) in der Prüfliste: Text und Qualität korrigierbar, freigeben oder ablehnen
+function LabEdgeCard({ e, setEdge, pick, picked }) {
+  const [edit, setEdit] = useState(false);
+  const [txt, setTxt] = useState(e.text), [q, setQ] = useState(e.q);
+  const col = e.review === 'frei' ? '#5a9e5a' : e.review === 'abgelehnt' ? '#d0502f' : undefined;
+  return <div className="card slim" data-lab-edge={e.key} style={{ marginTop: 6, borderColor: col }}>
+    <div className="row between" style={{ margin: 0, alignItems: 'center' }}>
+      <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{e.review === 'offen' && <input type="checkbox" checked={picked} onChange={() => pick(e.key)} style={{ width: 18, height: 18 }} />}<b>{LAB.POS[e.from]} → {LAB.POS[e.to]}</b></label>
+      <span className="meta">{e.origin === 'neu' ? 'NEU · ' : ''}{LAB_Q[e.q]} · {e.review}</span>
+    </div>
+    {!edit ? <div style={{ fontSize: 14, marginTop: 2 }}>{e.text}</div> : <div>
+      <textarea rows={2} value={txt} onChange={x => setTxt(x.target.value)} />
+      <div className="row wrap" style={{ margin: '4px 0' }}>{[1, 2, 3].map(k => <Tag key={k} on={q === k} onClick={() => setQ(k)}>{LAB_Q[k]}</Tag>)}</div>
+      <div className="row"><Btn small kind="primary" onClick={() => { setEdge(e.key, r => ({ ...r, text: txt.trim() || undefined, q, status: 'frei' })); setEdit(false); }}>Korrigiert freigeben</Btn><Btn small onClick={() => setEdit(false)}>Abbrechen</Btn></div>
+    </div>}
+    {!edit && <div className="row wrap" style={{ marginTop: 4 }}>
+      <Btn small kind={e.review === 'frei' ? 'primary' : undefined} onClick={() => setEdge(e.key, r => ({ ...r, status: 'frei' }))}>✓ Freigeben</Btn>
+      <Btn small onClick={() => setEdit(true)}>Bearbeiten</Btn>
+      <Btn small onClick={() => setEdge(e.key, r => ({ ...r, status: 'abgelehnt' }))}>✗ Ablehnen</Btn>
+      {e.review !== 'offen' && <Btn small onClick={() => setEdge(e.key, () => ({ status: 'offen' }))}>Zurücksetzen</Btn>}
+    </div>}
+  </div>;
+}
+function LabTransitionTest({ state, update }) {
   const [a, setA] = useState('r001-7'), [b, setB] = useState('r001-8');
-  const rv = state.labReview || {};
+  const [sa, setSa] = useState(''), [sb, setSb] = useState('');
+  const [st, setSt] = useState('offen'), [orig, setOrig] = useState('alle'), [q, setQ] = useState('');
+  const [picked, setPicked] = useState([]);
+  const rv = state.labReview || {}, er = state.labEdgeReview || {};
   const ma = LAB.eff(a, rv), mb = LAB.eff(b, rv);
-  const t = ma && mb ? LAB.transition(ma, mb, { level: 3 }) : null;
-  // Haltung a → Weg → Haltung b anzeigen
+  const t = ma && mb ? LAB.transition(ma, mb, { level: 3, edgeReview: er }, sa || undefined, sb || undefined) : null;
   const opts = LAB.MOVES.filter(m => m.prio <= 2).slice().sort((x, y) => x.name.localeCompare(y.name, 'de'));
   const sel = (v, on) => <select value={v} onChange={e => on(e.target.value)}>{opts.map(m => <option key={m.id} value={m.id}>{m.name} ({LAB.POS[m.pos]})</option>)}</select>;
-  return <div className="sheet" data-lab-trans>
-    <h2>Übergang testen</h2>
-    <div className="hint">Zwei Bewegungen wählen. Die Regeln prüfen Position, Ausrichtung, Seite und Level.</div>
-    <Field label="Von">{sel(a, setA)}</Field><Field label="Nach">{sel(b, setB)}</Field>
-    {t && <div className="card slim" style={{ borderColor: LAB_STATUS_COL[t.status] }}><b style={{ color: LAB_STATUS_COL[t.status] }}>{t.status}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{[ma.pos, ...(t.route || []), mb.pos].filter((p, i, l) => i === 0 || p !== l[i - 1]).map(p => LAB.POS[p]).join(' → ')}{t.text.length ? ' · ' + t.text.join(' · ') : ''}</div></div>}
+  const sideSel = (m, v, on) => m && m.side !== 'bi' ? <select value={v} onChange={e => on(e.target.value)} style={{ width: 'auto', marginTop: 4 }}><option value="">beide Seiten</option><option value="R">rechts</option><option value="L">links</option></select> : null;
+  // Prüfliste der Übergänge (je Richtung)
+  const setEdge = (key, fn) => update(s => { const all = { ...(s.labEdgeReview || {}) }; all[key] = { ...fn(all[key] || {}), at: todayISO() }; return { ...s, labEdgeReview: all }; });
+  const edges = Object.keys(LAB.EDGE_DIR).map(k => LAB.edgeEff(k, er));
+  const ql = q.trim().toLowerCase();
+  const list = edges.filter(e => (st === 'alle' || e.review === st) && (orig === 'alle' || e.origin === orig) && (!ql || (LAB.POS[e.from] + ' ' + LAB.POS[e.to] + ' ' + e.text).toLowerCase().includes(ql)));
+  const nFree = edges.filter(e => e.review === 'frei').length;
+  const pick = (k) => setPicked(p => p.includes(k) ? p.filter(x => x !== k) : [...p, k]);
+  const bulk = () => { if (!picked.length || !confirm(picked.length + ' Übergänge freigeben?')) return; update(s => { const all = { ...(s.labEdgeReview || {}) }; picked.forEach(k => { all[k] = { ...(all[k] || {}), status: 'frei', at: todayISO() }; }); return { ...s, labEdgeReview: all }; }); setPicked([]); };
+  return <div data-lab-trans>
+    <div className="sheet">
+      <h2>Übergang testen</h2>
+      <div className="hint">Zwei Bewegungen wählen. Geprüft werden Position, Aus- und Einstieg, führende Seite und Level. Bevorzugt wird der organischste Weg.</div>
+      <Field label="Von">{sel(a, setA)}{sideSel(ma, sa, setSa)}</Field><Field label="Nach">{sel(b, setB)}{sideSel(mb, sb, setSb)}</Field>
+      {t && <div className="card slim" style={{ borderColor: LAB_STATUS_COL[t.status] }}><b style={{ color: LAB_STATUS_COL[t.status] }}>{t.status}</b>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{(t.route || []).map(p => LAB.POS[p]).join(' → ')}</div>
+        {t.steps.map((x, i) => <div key={i} style={{ fontSize: 14 }}>{i + 1}. {x.text} <span className="meta">({LAB_Q[x.q]}{t.unapproved.includes(x.key) ? ', nicht freigegeben' : ''})</span></div>)}
+        {t.text.filter(x => !t.steps.some(z => x.includes(z.text))).length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{t.text.filter(x => !t.steps.some(z => x.includes(z.text))).join(' · ')}</div>}
+      </div>}
+    </div>
+    <div className="sheet" data-lab-edges>
+      <h2>Übergänge prüfen</h2>
+      <div className="hint">{nFree} von {edges.length} Übergängen fachlich freigegeben. Alle Übergänge sind abgeleitet; „NEU“ = in P1-c ergänzt. Nicht freigegebene Übergänge werden genutzt, aber im Ergebnis als „nicht freigegeben“ ausgewiesen. Abgelehnte werden nicht mehr verwendet.</div>
+      <div className="row wrap" style={{ margin: '6px 0' }}>{['offen', 'frei', 'abgelehnt', 'alle'].map(x => <Tag key={x} on={st === x} onClick={() => setSt(x)}>{x}</Tag>)}<span style={{ width: 8 }} />{[['alle', 'alle'], ['neu', 'neu'], ['v1', 'bisher']].map(([k, l]) => <Tag key={k} on={orig === k} onClick={() => setOrig(k)}>{l}</Tag>)}</div>
+      <input placeholder="Suchen (Position oder Text)" value={q} onChange={e => setQ(e.target.value)} />
+      {st === 'offen' && list.length > 0 && <div className="row wrap" style={{ marginTop: 6 }}>
+        <Btn small onClick={() => setPicked(list.map(e => e.key))}>Alle angezeigten auswählen</Btn>
+        {picked.length > 0 && <Btn small kind="primary" onClick={bulk}>{picked.length} ausgewählte freigeben</Btn>}
+        {picked.length > 0 && <Btn small onClick={() => setPicked([])}>Auswahl leeren</Btn>}
+      </div>}
+      {list.slice(0, 80).map(e => <LabEdgeCard key={e.key} e={e} setEdge={setEdge} pick={pick} picked={picked.includes(e.key)} />)}
+      {list.length > 80 && <div className="meta">… {list.length - 80} weitere, Suche oder Filter nutzen</div>}
+    </div>
   </div>;
 }
 
@@ -118,13 +172,13 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         <Tag on={sub === 'gen'} onClick={() => setSub('gen')}>GENERIEREN</Tag>
         <Tag on={sub === 'ideen'} onClick={() => setSub('ideen')}>MEINE IDEEN ({(state.labIdeas || []).length})</Tag>
         <Tag on={sub === 'pruefen'} onClick={() => setSub('pruefen')}>BEWEGUNGEN PRÜFEN</Tag>
-        <Tag on={sub === 'trans'} onClick={() => setSub('trans')}>ÜBERGANG TESTEN</Tag>
+        <Tag on={sub === 'trans'} onClick={() => setSub('trans')}>ÜBERGÄNGE ({Object.values(state.labEdgeReview || {}).filter(x => x.status === 'frei').length}/{Object.keys(LAB.EDGE_DIR).length})</Tag>
         <Tag on={sub === 'kosten'} onClick={() => setSub('kosten')}>KOSTEN</Tag>
       </div>
       {sub === 'gen' && <LabGenerate state={state} update={update} gotoContent={gotoContent} start={start} />}
       {sub === 'ideen' && <LabIdeas state={state} update={update} gotoContent={gotoContent} />}
       {sub === 'kosten' && <LabCosts state={state} />}
-      {sub === 'trans' && <LabTransitionTest state={state} />}
+      {sub === 'trans' && <LabTransitionTest state={state} update={update} />}
       {sub === 'pruefen' && <>
         <div className="sheet" style={{ padding: 10 }}>
           <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>

@@ -84,14 +84,47 @@ const EDGES = [
   ['RT', 'SI', 'Hüfte absetzen', 'Hände hinter das Gesäß, Hüfte hoch bis zum Tisch'],
   ['RT', 'KR', 'Hüfte senken, Knie bleiben gebeugt', 'Hüfte hoch bis Knie, Hüfte und Schultern eine Linie bilden']
 ];
-const ADJ = {};
-Object.keys(POS).forEach(p => { ADJ[p] = {}; });
-EDGES.forEach(([a, b, ab, ba]) => { ADJ[a][b] = ab; ADJ[b][a] = ba; });
-function route(a, b) {
+// P1-c: neue, abgeleitete Übergänge. Noch NICHT fachlich geprüft (wie alle Kanten bis zur Freigabe in der Prüfliste).
+const NEW_EDGES = [
+  ['DD', 'BE', 'Knie beugen, Gesäß zurück und tiefer, Knie schweben knapp über dem Boden', 'Knie strecken, Hüfte nach oben und hinten schieben'],
+  ['BE', 'LU', 'Einen Fuß nach vorn zwischen die Hände setzen, Oberkörper über das vordere Bein aufrichten', 'Hände neben den vorderen Fuß, Fuß zurücksetzen, Knie schweben'],
+  ['DD', 'LL', 'Ein Bein nach vorn zwischen die Hände, hinteres Knie ablegen', 'Hände neben den vorderen Fuß, vorderes Bein zurück, Hüfte hoch'],
+  ['FS', 'DD', 'Zehen aufstellen, Hüfte hoch, Knie strecken', 'Knie ablegen, Gesäß zu den Fersen'],
+  ['ST', 'DD', 'Nach vorn beugen, Hände zum Boden (Knie dürfen gebeugt sein), Füße nach hinten laufen, Hüfte hoch', 'Füße zu den Händen laufen, langsam aufrollen'],
+  ['LL', 'TA', 'Vorderes Knie nach außen ablegen, vorderen Fuß Richtung andere Hand, hinteres Bein lang', 'Vorderen Fuß aufstellen, Knie über das Sprunggelenk, hinteres Knie bleibt am Boden'],
+  ['TRI', 'HO', 'Oberkörper aufrichten, Füße parallel drehen, Knie beugen und tief in die Hocke sinken', 'Aufrichten, einen Fuß 90° ausdrehen, über das vordere Bein neigen'],
+];
+// Qualität je Richtung (Vorschlag, prüfbar): 1 organisch und fließend, 2 funktionell sinnvoll, 3 technisch möglich, aber umständlich.
+// Vorbelegung: Texte mit mehr als drei Teilschritten gelten als umständlich, ausgewählte direkte Wege als organisch.
+const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI']);
+const parts = (t) => t.split(/,| dann /).length;
+const EDGE_LIST = [];
+EDGES.forEach(e => EDGE_LIST.push(e.concat(['v1'])));
+NEW_EDGES.forEach(e => EDGE_LIST.push(e.concat(['neu'])));
+const EDGE_DIR = {}; // 'A>B' → { key, from, to, text, q, origin }
+EDGE_LIST.forEach(([a, b, ab, ba, origin]) => {
+  [[a, b, ab], [b, a, ba]].forEach(([x, y, t]) => { const key = x + '>' + y; EDGE_DIR[key] = { key, from: x, to: y, text: t, q: ORGANIC.has(key) ? 1 : parts(t) > 3 ? 3 : 2, origin }; });
+});
+const QW = { 1: 1, 2: 1.4, 3: 2.5 }; // Gewicht bei der Wegwahl: organische Wege bevorzugen
+// Kante mit Prüfergebnis: { ...Kante, text, q, review: 'offen' | 'frei' | 'abgelehnt' }. Korrigierte Texte/Qualität gelten ab Freigabe.
+function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = (er || {})[key] || {}; return { ...e, text: r.text || e.text, q: r.q || e.q, review: r.status || 'offen' }; }
+const GCACHE = new WeakMap(); const G0 = {};
+function graph(er) {
+  const k = er || G0; if (GCACHE.has(k)) return GCACHE.get(k);
+  const adj = {}; Object.keys(POS).forEach(p => { adj[p] = {}; });
+  Object.keys(EDGE_DIR).forEach(key => { const e = edgeEff(key, er); if (e.review !== 'abgelehnt') adj[e.from][e.to] = e; });
+  GCACHE.set(k, adj); return adj;
+}
+// Günstigster Weg (Dijkstra) nach Qualität, bei Gleichstand weniger Schritte. avoid: Positionen, die nicht durchlaufen werden dürfen.
+function route(a, b, er, avoid) {
   if (a === b) return [a];
-  const prev = { [a]: null }, q = [a];
-  while (q.length) { const x = q.shift(); for (const y of Object.keys(ADJ[x])) { if (!(y in prev)) { prev[y] = x; if (y === b) { const r = [b]; let z = b; while (prev[z]) { z = prev[z]; r.unshift(z); } return r; } q.push(y); } } }
-  return null;
+  const adj = graph(er), dist = { [a]: 0 }, prev = {}, done = new Set();
+  while (true) {
+    let x = null; Object.keys(dist).forEach(k => { if (!done.has(k) && (x === null || dist[k] < dist[x])) x = k; });
+    if (x === null) return null; if (x === b) break; done.add(x);
+    Object.values(adj[x]).forEach(e => { if (avoid && avoid.includes(e.to) && e.to !== b) return; const d = dist[x] + QW[e.q] + 0.01; if (dist[e.to] === undefined || d < dist[e.to]) { dist[e.to] = d; prev[e.to] = x; } });
+  }
+  const r = [b]; let z = b; while (prev[z]) { z = prev[z]; r.unshift(z); } return r;
 }
 const STATUS = ['erlaubt', 'mit Zwischenschritt', 'prüfbedürftig', 'nicht zulässig'];
 const worst = (a, b) => STATUS.indexOf(a) >= STATUS.indexOf(b) ? a : b;
@@ -131,22 +164,37 @@ function excluded(m, opt) {
 const travels = m => m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos;
 const endPos = m => travels(m) ? m.out[0] : m.pos;
 const join = (...rs) => rs.reduce((acc, r) => { if (!r) return null; if (!acc) return null; return acc.length ? acc.concat(r.slice(1)) : r.slice(); }, []);
-// Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der kürzeste über die erlaubten Aus- und Einstiege.
-function fullPath(a, b) {
+// P1-b: Positionen mit führendem Bein bzw. führender Seite. Ein Wechsel rechts ↔ links braucht eine neutrale Position dazwischen.
+const LEAD = ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA', 'EB', 'SPH', 'SPU'];
+const SIDE_NAME = { R: 'rechts', L: 'links' };
+const pathCost = (p, er) => { if (!p) return Infinity; let c = 0; for (let k = 1; k < p.length; k++) { const e = graph(er)[p[k - 1]][p[k]]; c += e ? QW[e.q] : 9; } return c; };
+// Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der günstigste über die erlaubten Aus- und Einstiege.
+// switchSide: zwischen zwei Positionen mit führendem Bein wird die Seite gewechselt → Weg über eine neutrale Position.
+function fullPath(a, b, er, switchSide) {
   const s = endPos(a);
   const outs = travels(a) ? [s] : a.out, ins = b.inp;
-  let best = null;
-  outs.forEach(x => ins.forEach(y => { const p = join(route(s, x), route(x, y), route(y, b.pos)); if (p && (!best || p.length < best.length)) best = p; }));
+  let best = null, bestC = Infinity;
+  const consider = (p) => { const c = pathCost(p, er); if (p && (c < bestC || (c === bestC && p.length < best.length))) { best = p; bestC = c; } };
+  outs.forEach(x => ins.forEach(y => {
+    if (!switchSide) { consider(join(route(s, x, er), route(x, y, er), route(y, b.pos, er))); return; }
+    Object.keys(POS).filter(n => !LEAD.includes(n)).forEach(n => consider(join(route(s, x, er), route(x, n, er, LEAD), route(n, y, er, LEAD), route(y, b.pos, er))));
+  }));
   return best;
 }
-function bestRoute(a, b) { return fullPath(a, b); }
-function transition(a, b, opt) {
-  const out = { status: 'erlaubt', text: [], steps: [], via: [], route: null };
+function bestRoute(a, b, er) { return fullPath(a, b, er); }
+// sa, sb: Seite der beiden Schritte ('R', 'L' oder leer = beide Seiten bzw. beidseitig)
+function transition(a, b, opt, sa, sb) {
+  const er = opt && opt.edgeReview;
+  const out = { status: 'erlaubt', text: [], steps: [], via: [], route: null, unapproved: [], sideSwitch: false };
   const set = (st, t) => { out.status = worst(out.status, st); if (t) out.text.push(t); };
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
-  const r = fullPath(a, b); out.route = r;
+  const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
+  out.sideSwitch = !!(sa && sb && sa !== sb);
+  const r = fullPath(a, b, er, sw); out.route = r;
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
-  for (let k = 1; k < r.length; k++) out.steps.push({ from: r[k - 1], to: r[k], text: ADJ[r[k - 1]][r[k]] });
+  for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key }); if (e.review !== 'frei') out.unapproved.push(e.key); }
+  if (out.sideSwitch) out.text.push('Seitenwechsel nach ' + SIDE_NAME[sb]);
+  if (out.steps.some(x => x.q === 3)) out.text.push('Umständlicher Zwischenschritt');
   out.via = r.slice(1, -1);
   const n = out.steps.length;
   const desc = out.steps.map((x, k) => k ? x.text.charAt(0).toLowerCase() + x.text.slice(1) : x.text).join(', dann ');
@@ -156,7 +204,7 @@ function transition(a, b, opt) {
   else if (n >= 2) set('mit Zwischenschritt', desc);
   else if (n === 1) out.text.push(desc);
   if (out.enter) out.text.push('In die Haltung: ' + out.enter);
-  if (a.lead && b.lead && a.side === 'js' && b.side === 'js' && n <= 1 && !(opt && opt.format === 'F')) out.text.push('Mit links beginnen, dann entfällt ein Seitenwechsel');
+  if (!sa && !sb && a.lead && b.lead && a.side === 'js' && b.side === 'js' && n <= 1 && !(opt && opt.format === 'F')) out.text.push('Mit links beginnen, dann entfällt ein Seitenwechsel');
   const lvl = (opt && opt.level) || 3;
   if (b.lvl > lvl) set('prüfbedürftig', b.name + ' ist schwerer als das gewählte Level');
   return out;
@@ -171,9 +219,11 @@ function doseFor(m, fmt, opt) {
 // Prüfkategorien getrennt: Bewegungsdaten (fachliche Freigabe), Übergang, Zeit, Dosierung, Inhalt, Format, Ausschluss.
 // Das technische Ergebnis (label) hängt nur an Übergang, Zeit, Dosierung, Format, Ausschluss und Inhalt.
 // Die fachliche Freigabe der Bewegungsdaten und die praktische Erprobung werden daneben ausgewiesen, nicht vermischt.
-const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang', zeit: 'Zeitvorgabe', dosierung: 'Dosierung', inhalt: 'Inhalt', format: 'Format', ausschluss: 'Ausschluss' };
+const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang', seite: 'Seitenlogik', zeit: 'Zeitvorgabe', dosierung: 'Dosierung', inhalt: 'Inhalt', format: 'Format', ausschluss: 'Ausschluss' };
+// Kantenprüfung liegt im App-Zustand unter labEdgeReview und wird als review.__edges mitgegeben
+const withEdges = (opt, review) => ({ ...(opt || {}), edgeReview: (opt && opt.edgeReview) || (review || {}).__edges || null });
 function validate(items, opt, review) {
-  opt = opt || {}; const fmt = opt.format || 'S';
+  opt = withEdges(opt, review); const fmt = opt.format || 'S';
   const ms = items.map(it => ({ it, m: eff(it.id, review) }));
   const issues = [], trans = [];
   let status = 'erlaubt';
@@ -188,7 +238,9 @@ function validate(items, opt, review) {
     if (!d) add(i, 'nicht zulässig', 'format', m.name + ': keine Dosierung für ' + FMT[fmt]);
     else if (it.dose != null && (it.dose < d.min || it.dose > d.max)) add(i, 'prüfbedürftig', 'dosierung', m.name + ': ' + it.dose + ' liegt außerhalb ' + d.min + '–' + d.max);
     if (opt.level === 1) Object.keys(AREA).forEach(k => { if (m.load[k] >= 4) add(i, 'prüfbedürftig', 'uebergang', m.name + ': hohe Belastung ' + AREA[k] + (m.alt ? '. Alternative: ' + m.alt : '')); });
-    if (i > 0 && ms[i - 1].m) { const t = transition(ms[i - 1].m, m, opt); trans.push(t); if (t.status !== 'erlaubt') add(i, t.status, 'uebergang', (ms[i - 1].m.name + ' → ' + m.name + ': ') + t.text.join(' · ')); }
+    if (it.side && m.side === 'bi') add(i, 'prüfbedürftig', 'seite', m.name + ': Seitenangabe bei einer beidseitigen Bewegung');
+    if (i > 0 && ms[i - 1].m) { const t = transition(ms[i - 1].m, m, opt, ms[i - 1].it.side, it.side); trans.push(t); if (t.status !== 'erlaubt') add(i, t.status, 'uebergang', (ms[i - 1].m.name + ' → ' + m.name + ': ') + t.text.join(' · '));
+      t.unapproved.forEach(k => { if (!issues.some(x => x.cat === 'daten' && x.key === k)) { issues.push({ i, status: 'prüfbedürftig', cat: 'daten', key: k, text: 'Übergang ' + POS[EDGE_DIR[k].from] + ' → ' + POS[EDGE_DIR[k].to] }); } }); }
     else if (i > 0) trans.push(null);
   });
   for (let i = 2; i < ms.length; i++) {
@@ -198,6 +250,13 @@ function validate(items, opt, review) {
       else if (w.reduce((s, x) => s + x.load[k], 0) >= 10) add(i, 'prüfbedürftig', 'uebergang', AREA[k] + ': hohe Belastung über drei Bewegungen');
     });
   }
+  // Seitenlogik: jede einseitig ausgeführte Bewegung braucht die Gegenseite (gleich oft, gleiche Dosis)
+  const sides = {};
+  ms.forEach(({ it, m }, i) => { if (!m || !it.side) return; const x = sides[m.id] = sides[m.id] || { R: [], L: [], name: m.name }; x[it.side].push({ i, dose: it.dose }); });
+  Object.values(sides).forEach(x => {
+    if (x.R.length !== x.L.length) add((x.R.length > x.L.length ? x.R : x.L).slice(-1)[0].i, 'prüfbedürftig', 'seite', x.name + ': ' + (x.R.length > x.L.length ? 'links' : 'rechts') + ' fehlt (' + x.R.length + '× rechts, ' + x.L.length + '× links)');
+    else x.R.forEach((r, k) => { const l = x.L[k]; if (r.dose != null && l.dose != null && r.dose !== l.dose) add(l.i, 'prüfbedürftig', 'seite', x.name + ': rechts ' + r.dose + ', links ' + l.dose); });
+  });
   // Format: Daily Moves überwiegend dynamisch
   const known = ms.filter(x => x.m).map(x => x.m);
   if (fmt === 'M' && known.length && known.filter(m => m.art === 'hold').length > known.length / 2) add(null, 'prüfbedürftig', 'format', 'Daily Moves besteht überwiegend aus gehaltenen Positionen');
@@ -212,8 +271,8 @@ function validate(items, opt, review) {
   if (opt.videoTarget && !opt.realtime && Math.abs(dur.videoSec - opt.videoTarget) > Math.max(5, opt.videoTarget * 0.2)) add(null, 'prüfbedürftig', 'zeit', 'Videolänge ' + dur.videoSec + ' Sek. statt ' + opt.videoTarget + ' Sek.');
   if (opt.texts) checkClaims(opt.texts, dur).forEach(c => add(null, 'prüfbedürftig', 'inhalt', c.text));
   const label = status === 'erlaubt' || status === 'mit Zwischenschritt' ? 'PLAUSIBEL' : status === 'prüfbedürftig' ? 'PRÜFBEDÜRFTIG' : 'UNGEEIGNET';
-  const unapproved = issues.filter(x => x.cat === 'daten').length;
-  return { status, label, issues, trans, unapproved, ...dur };
+  const unapproved = issues.filter(x => x.cat === 'daten' && !x.key).length, unapprovedTrans = issues.filter(x => x.cat === 'daten' && x.key).length;
+  return { status, label, issues, trans, unapproved, unapprovedTrans, ...dur };
 }
 // ---------- Zeit und Dosierung: eine Datenquelle ----------
 // Die Dosis jeder Bewegung im konkreten Ergebnis (item.dose) ist verbindlich. Bibliothekswerte sind nur Ausgangswerte.
@@ -226,16 +285,17 @@ function ladder(d) { const all = d.t === 'w' ? STEPS_W : STEPS_S; const l = all.
 function naturalDose(d, v) { const l = ladder(d); return l.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, l[0]); }
 function resolvedDose(m, fmt, opt, val) { const d = doseFor(m, fmt, opt); if (!d) return null; return val != null ? val : naturalDose(d, (d.min + d.max) / 2); }
 // Reine Bewegungszeit einer Bewegung inklusive beider Seiten, ohne Seitenwechsel und ohne Übergang
-function moveSec(m, fmt, opt, val) {
+function moveSec(m, fmt, opt, val, side) {
   const d = doseFor(m, fmt, opt); if (!d) return 0;
   const v = resolvedDose(m, fmt, opt, val);
+  if (side && m.side !== 'bi') return d.t === 'w' ? v * (d.spr || 3) : v; // nur eine Seite
   const both = m.side === 'js' || (m.side === 'alt' && m.count === 'je Seite');
   return d.t === 'w' ? v * (d.spr || 3) * (both ? 2 : 1) : v * (m.side === 'js' ? 2 : 1);
 }
-const sideSec = (m) => m.side === 'js' ? T_SIDE : 0;
-function itemSec(m, fmt, opt, val) { return moveSec(m, fmt, opt, val) + sideSec(m); }
+const sideSec = (m, side) => m.side === 'js' && !side ? T_SIDE : 0; // Seitenwechsel innerhalb der Bewegung (nur wenn beide Seiten in einem Schritt)
+function itemSec(m, fmt, opt, val, side) { return moveSec(m, fmt, opt, val, side) + sideSec(m, side); }
 // Übergang VOR einer Bewegung: 4 Sek. je Positionsschritt, 2 Sek. ohne Positionswechsel
-const transSec = (t) => !t ? 0 : (t.steps || []).length ? T_STEP * t.steps.length : T_SAME;
+const transSec = (t) => !t ? 0 : ((t.steps || []).length ? T_STEP * t.steps.length : T_SAME) + (t.sideSwitch && !(t.steps || []).length ? T_SIDE - T_SAME : 0);
 // Statement-Anteil an der Videolänge: nur wenn es direkt gesprochen wird und nicht über der Bewegung liegt
 function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !== 'über der Bewegung' ? (plan.sec || 0) : 0; }
 // Zeitaufschlüsselung je Bewegung. Jede Sekunde wird genau einmal gezählt:
@@ -247,7 +307,7 @@ function timeline(items, opt, review, trans) {
   return items.map((it, i) => {
     const m = eff(it.id, review); if (!m) return { move: 0, side: 0, trans: 0, total: 0 };
     const t = i > 0 && trans ? transSec(trans[i - 1]) : 0;
-    const mv = moveSec(m, fmt, opt, it.dose), sd = sideSec(m);
+    const mv = moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side);
     return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
   });
 }
@@ -279,7 +339,7 @@ function fitToTarget(items, opt, review) {
       l.forEach((it, i) => {
         const d = dOf(it); if (!d) return; const lad = ladder(d); const k = lad.indexOf(it.dose); if (k < 0) return;
         const nk = up ? k + 1 : k - 1; if (nk < 0 || nk >= lad.length) return;
-        const l2 = l.map((x, j) => j === i ? { ...x, dose: lad[nk] } : x); const diff = Math.abs(total(l2) - target);
+        const l2 = l.map((x, j) => j === i || (it.side && x.side && x.id === it.id) ? { ...x, dose: lad[nk] } : x); const diff = Math.abs(total(l2) - target);
         if (diff < bestDiff) { bestDiff = diff; best = l2; }
       });
       if (!best) return l; l = best;
@@ -302,8 +362,9 @@ function fitToTarget(items, opt, review) {
 }
 // Nur Übergänge und Zeiten (ohne Freigabe-Hinweise), für die Anpassung
 function validateShape(items, opt, review) {
+  opt = withEdges(opt, review);
   const ms = items.map(it => eff(it.id, review)); const trans = [];
-  ms.forEach((m, i) => { if (i > 0) trans.push(m && ms[i - 1] ? transition(ms[i - 1], m, opt) : null); });
+  ms.forEach((m, i) => { if (i > 0) trans.push(m && ms[i - 1] ? transition(ms[i - 1], m, opt, items[i - 1].side, items[i].side) : null); });
   return durations(items, opt, review, trans);
 }
 // Lagen-Gruppen für Daily Stretch / Daily Moves: unnötige Wechsel vermeiden, Reihenfolge der ersten Nennung bleibt
@@ -319,7 +380,7 @@ function groupByPosition(items, review) {
 // Overlay = Kernbotschaft ohne Zahlen + Dosis aus dem Datenfeld. So können Bild und Daten nicht auseinanderlaufen.
 const NUMRX = /(\b\d+([.,]\d+)?\s*(wiederholungen|wdh\.?|sekunden|sek\.?|minuten|minute|min\.?|mal\b|x\b|s\b)(\s*je\s*seite|\s*pro\s*seite)?)|\b\d+\s*$/gi;
 const stripNums = (t) => (t || '').replace(NUMRX, '').replace(/\s*[.,:;–-]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
-function overlayText(it, m, fmt, opt) { const label = stripNums(it.label != null ? it.label : it.overlay); const d = m ? doseText(m, fmt, resolvedDose(m, fmt, opt, it.dose), opt) : ''; return [label, d].filter(Boolean).join(label && !/[.!?]$/.test(label) ? '. ' : ' '); }
+function overlayText(it, m, fmt, opt) { const label = stripNums(it.label != null ? it.label : it.overlay); const d = m ? doseText(m, fmt, resolvedDose(m, fmt, opt, it.dose), opt, it.side) : ''; return [label, d].filter(Boolean).join(label && !/[.!?]$/.test(label) ? '. ' : ' '); }
 // Zeit- und Zahlenangaben in Texten gegen die berechneten Werte prüfen
 // Zahlen als Ziffern und als Wörter ("drei Minuten", "eine halbe Minute", "zwanzig Sekunden")
 const NUMW = { ein: 1, eine: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwölf: 12, fünfzehn: 15, zwanzig: 20, dreißig: 30, vierzig: 40, fünfzig: 50, sechzig: 60, neunzig: 90 };
@@ -344,13 +405,14 @@ function checkClaims(fields, dur) {
 }
 const wordCount = (t) => (t || '').trim().split(/\s+/).filter(Boolean).length;
 const wordBudget = (sec) => Math.round(sec * 1.8);
-function doseText(m, fmt, val, opt) {
+function doseText(m, fmt, val, opt, side) {
   const d = doseFor(m, fmt, opt); if (!d) return '';
+  if (side && m.side !== 'bi') { const v1 = val != null ? val : d.max; return (d.t === 'w' ? v1 + 'x' : v1 >= 60 && v1 % 60 === 0 ? v1 / 60 + ' Min.' : v1 + ' Sek.') + ' ' + SIDE_NAME[side]; }
   const v = val != null ? val : d.max;
   const unit = d.t === 'w' ? 'x' : (v >= 60 && v % 60 === 0 ? ' Min.' : ' Sek.');
   const n = d.t === 's' && v >= 60 && v % 60 === 0 ? v / 60 : v;
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
