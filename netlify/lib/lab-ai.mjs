@@ -11,6 +11,10 @@ Bewegungen: NUR IDs aus der mitgelieferten Liste verwenden. Keine IDs erfinden. 
 Sprache: Interne Übungsnamen bleiben etabliert (Down Dog, Cat Cow, Schulterbrücke). Texteinblendungen sind öffentliche JOGA-Sprache: kurz, verständlich, mit Dosis („Rücken drehen. 10x je Seite.“). Nicht jede Übung braucht einen frechen Namen.
 Statements: Die Statement-Bibliothek ist Stil- und Haltungsreferenz. Entwickle NEUE Gedanken über Bewegung, Körperpflege, Älterwerden, Alltag. Nicht umformulieren, was schon existiert. Keine erfundenen Erlebnisse als Tatsache: persönliche Aussagen sind Vorschläge zur Freigabe. Keine Heilsversprechen, keine medizinischen Behauptungen.
 Caption: keine Emojis, höchstens fünf Hashtags, die Hook nicht wiederholen, keine künstliche Aufforderung, Signature-Sätze nicht erzwingen. Referenz-Caption: „Morgens die Steifheit der Nacht loswerden. Abends die Anspannung des Tages. Ein bisschen Bewegung tut zu beiden Tageszeiten verdammt gut. Probier’s aus und mach es zu deiner täglichen Körperpflege.“
+Formate klar trennen: Daily Stretch = Dehnung und Mobilisation, dynamisch und gehalten gemischt. Daily Moves = funktionelle, überwiegend dynamische Wiederholungen. Mini Flow = zusammenhängende Bewegung mit nachvollziehbarer Choreografie, keine Liste statischer Haltungen. Mini Statement = eigenständiger Gedanke ohne Bewegung.
+Keine künstlichen Balanceübungen, Peak Poses oder Akrobatik erzwingen.
+Felder: Covertext = der kurze Text auf dem Thumbnail (höchstens 6 Wörter), keine Bildbeschreibung. Covermotiv = was auf dem Bild zu sehen ist. Voiceover = genau der Text, der gesprochen wird, keine Regieanweisung. Drehhinweise = Regie (Kamera, Licht, Perspektive). Schnittidee = Schnittdramaturgie. Nicht benötigte Felder leer lassen.
+Keine erfundenen persönlichen Erfahrungen, Beschwerden oder Gewohnheiten von Oliver. Keine pauschalen Gesundheitsversprechen.
 Gib das Ergebnis ausschließlich über das Werkzeug zurück.`;
 
 
@@ -29,8 +33,35 @@ ${lib || '- keine'}
 Zuletzt generiert (für Abwechslung, nicht wiederholen):
 ${hist || '- nichts'}
 ${p.format === 'F' ? '5 bis 9 Bewegungen.' : '4 bis 8 Bewegungen.'}`;
+  if (type === 'labSequenz') return `Aufgabe: Nur die BEWEGUNGSSEQUENZ für eine Content-Idee planen, noch keine Texte.
+Format: ${p.formatName}
+Thema: ${p.theme || 'frei'} · Alltagssituation: ${p.situation || 'frei'} · Körperbereich: ${p.focus || 'frei'} · Level: ${p.level}
+Zielübungsdauer: ${p.targetSec} Sek.${p.realtime ? ' (Echtzeit: das Video zeigt die Übung vollständig, Video = Übung)' : ' (das Video zeigt Ausschnitte, ca. ' + p.videoSec + ' Sek.)'}
+Rechne: Wiederholungen × Sek. pro Wdh. (× 2 bei je Seite), Haltezeit (× 2 bei je Seite), plus ca. 4 Sek. je Positionswechsel. Die Summe soll die Zieldauer treffen. Lieber weniger Bewegungen als zu lang.
+${p.format === 'F' ? 'Mini Flow: 4 bis 8 Bewegungen, jede aus dem Ausstieg der vorherigen erreichbar, mit nachvollziehbarer Choreografie.' : 'Gruppiere nach Lage (erst alles in Rückenlage, dann Vierfüßler, dann Stand usw.). 3 bis 7 Bewegungen.'}
+${p.feedback ? 'Probleme im vorigen Vorschlag, bitte beheben: ' + p.feedback : ''}
+Bewegungsliste (id | Name | Haltung | Einstieg | Ausstieg | Art | Seite | Dosisbereich | Sek. pro Wdh. | Familie | Belastung H/K/S/R | ✓ = freigegeben):
+${p.moves}
+Zuletzt generiert (für Abwechslung):
+${hist || '- nichts'}`;
+  if (type === 'labContent') return `Aufgabe: Die TEXTE zu einer fertigen Bewegungssequenz. Die Sequenz, die Dosierungen und die Zeiten stehen fest und dürfen nicht verändert werden.
+Format: ${p.formatName}${p.withStatement ? ' + Mini Statement' : ''} · Thema: ${p.theme || 'frei'} · Situation: ${p.situation || 'frei'}
+Manuskript (endgültig):
+${p.manuscript}
+Endet in: ${p.endsIn}
+Tatsächliche Übungsdauer: ${p.exerciseLabel} · Videolänge: ca. ${p.videoSec} Sek.${p.realtime ? ' (Echtzeit)' : ''}
+Regeln für die Texte:
+- Beschreibe nur, was im Manuskript steht. Keine Bewegungen, Positionen oder Abschlüsse behaupten, die dort nicht vorkommen.
+- Zeitangaben in Hook, Covertext, Caption oder Statement nur, wenn sie exakt ${p.exerciseLabel} (Übung) oder ${p.videoSec} Sek. (Video) entsprechen. Sonst ohne Zeitangabe.
+- overlays: genau ${p.count} Einträge, einer pro Bewegung in derselben Reihenfolge, kurze Kernbotschaft OHNE Zahlen (die App ergänzt die Dosis), darf leer sein.
+${p.withStatement ? `- Statement und Bewegung bilden EIN Konzept. statementPlan legt fest, wie das Statement eingesetzt wird (mode: direkt, voiceover oder overlay; at: Anfang, Ende oder über der Bewegung; function: welche Rolle es im Video hat). Höchstens ${p.wordBudget} Wörter (${p.statementSec} Sek. Sprechzeit). voiceover nur füllen, wenn mode = voiceover, und dann mit genau dem gesprochenen Text.` : '- Kein Statement: statement, statementPlan und voiceover null.'}
+${p.feedback ? 'Probleme im vorigen Vorschlag, bitte beheben: ' + p.feedback : ''}
+Statement-Bibliothek (Stil- und Haltungsreferenz, NICHT umformulieren, neue Gedanken):
+${lib || '- keine'}`;
   if (type === 'labStatement') return `Aufgabe: Ein eigenständiges Mini Statement (ohne Bewegungssequenz).
-Thema: ${p.theme || 'frei'} · Tonalität: ${p.tone || 'frei'} · Typ: ${p.stype || 'frei'} · Länge gesprochen: ${p.speakSec || 15} Sek.
+Thema: ${p.theme || 'frei'} · Tonalität: ${p.tone || 'frei'} · Typ: ${p.stype || 'frei'} · Länge gesprochen: ${p.speakSec || 15} Sek., höchstens ${p.wordBudget || 27} Wörter, Raum für Pausen.
+${p.feedback ? 'Probleme im vorigen Vorschlag, bitte beheben: ' + p.feedback : ''}
+Unterschiedliche Ansätze sind möglich: persönlich, provokant, trocken-humorvoll, nachdenklich, alltagsbezogen.
 Statement-Bibliothek (Stilreferenz, NICHT umformulieren, neue Gedanken):
 ${lib || '- keine'}
 Zuletzt generiert: 
@@ -57,24 +88,40 @@ export const SCHEMAS = {
     },
     required: ['title', 'idea', 'moves', 'hook', 'hooks', 'cover', 'caption', 'hashtags', 'shooting'],
   },
+  labSequenz: {
+    type: 'object',
+    properties: { concept: S, moves: { type: 'array', minItems: 3, maxItems: 9, items: { type: 'object', properties: { id: S, dose: { type: 'number' } }, required: ['id', 'dose'] } } },
+    required: ['concept', 'moves'],
+  },
+  labContent: {
+    type: 'object',
+    properties: {
+      title: S, idea: S, hook: S, hooks: SA, cover: { type: 'string', description: 'Kurzer Text auf dem Thumbnail, höchstens 6 Wörter, keine Bildbeschreibung' }, coverMotif: S,
+      overlays: SA, statement: NS, statementType: NS,
+      statementPlan: { type: ['object', 'null'], properties: { mode: { type: 'string', enum: ['direkt', 'voiceover', 'overlay'] }, at: { type: 'string', enum: ['Anfang', 'Ende', 'über der Bewegung'] }, function: S }, required: ['mode', 'at', 'function'] },
+      voiceover: NS, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, cut: S, music: S,
+    },
+    required: ['title', 'idea', 'hook', 'hooks', 'cover', 'coverMotif', 'overlays', 'statement', 'statementPlan', 'voiceover', 'caption', 'hashtags', 'shooting', 'cut'],
+  },
   labStatement: {
     type: 'object',
-    properties: { title: S, statement: S, statementType: S, tone: S, alternatives: SA, hook: S, cover: S, overlays: SA, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, speakSec: { type: 'number' }, personal: { type: 'boolean' } },
-    required: ['title', 'statement', 'hook', 'caption', 'shooting'],
+    properties: { title: S, statement: S, statementType: S, tone: S, alternatives: SA, hook: S, cover: { type: 'string', description: 'Kurzer Text auf dem Thumbnail, höchstens 6 Wörter' }, coverMotif: S, overlays: SA, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, speakSec: { type: 'number' }, personal: { type: 'boolean' } },
+    required: ['title', 'statement', 'hook', 'cover', 'caption', 'shooting'],
   },
   labText: { type: 'object', properties: { value: { type: ['string', 'array'], items: S }, alternatives: SA }, required: ['value'] },
 };
-const MAXTOK = { labIdee: 3500, labStatement: 1500, labText: 600 };
+const MAXTOK = { labIdee: 3500, labSequenz: 1200, labContent: 2500, labStatement: 1500, labText: 600 };
 
 // Kleine Schema-Prüfung (Pflichtfelder, Typen, Arrays), ohne Zusatzbibliothek
 const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : typeof v === x && !Array.isArray(v));
 export function checkSchema(v, sc, path = '') {
   const errs = [];
   if (!typeOk(v, sc.type)) return [path + ': erwartet ' + sc.type];
-  if (sc.type === 'object' || (Array.isArray(sc.type) && sc.type.includes('object'))) {
+  if (v !== null && (sc.type === 'object' || (Array.isArray(sc.type) && sc.type.includes('object')))) {
     (sc.required || []).forEach(k => { if (v[k] === undefined) errs.push(path + '.' + k + ': fehlt'); });
     Object.entries(sc.properties || {}).forEach(([k, s]) => { if (v[k] !== undefined) errs.push(...checkSchema(v[k], s, path + '.' + k)); });
   }
+  if (sc.enum && !sc.enum.includes(v)) errs.push(path + ': nicht erlaubt (' + v + ')');
   if (Array.isArray(v) && sc.items) {
     if (sc.minItems && v.length < sc.minItems) errs.push(path + ': mindestens ' + sc.minItems + ' Einträge');
     if (sc.maxItems && v.length > sc.maxItems) errs.push(path + ': höchstens ' + sc.maxItems + ' Einträge');

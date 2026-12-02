@@ -44,13 +44,14 @@ const labCost = (e) => (e.in * LAB_PRICE.in + e.out * LAB_PRICE.out + e.cr * LAB
 // Kandidaten: passend zu Format, Level, Ausschlüssen, Equipment; abgelehnte nie; wahlweise nur freigegebene
 function labCandidates(p, rv) {
   const opt = { format: p.format, excl: p.excl, equip: p.equip, level: p.level };
-  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level
+  const noForce = p.level < 3 ? ['Balance', 'Umkehrhaltungen', 'Armbalancen'] : [];
+  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
     && LAB.excluded(m, opt).length === 0 && (!p.onlyApproved || m.review === 'frei'));
 }
 function labMoveLine(m, fmt) {
   const d = LAB.doseFor(m, fmt) || {};
   return [m.id, m.name, LAB.POS[m.pos], m.inp.map(x => LAB.POS[x]).join('/'), m.out.map(x => LAB.POS[x]).join('/'), m.art, m.side + (m.count ? ' (' + m.count + ')' : ''),
-    d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', m.fam, [m.load.h, m.load.k, m.load.s, m.load.r].join('/'), m.review === 'frei' ? '✓' : ''].join(' | ');
+    d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', d.t === 'w' ? (d.spr || 3) : '–', m.fam, [m.load.h, m.load.k, m.load.s, m.load.r].join('/'), m.review === 'frei' ? '✓' : ''].join(' | ');
 }
 // Ohne KI: nur ein regelbasierter Bewegungsvorschlag, ausdrücklich ohne Texte.
 function labRuleSequence(p, rv) {
@@ -69,16 +70,28 @@ function labRuleSequence(p, rv) {
     for (const m of c) { if (out.length >= 6) break; if ((fams[m.fam] || 0) >= 1) continue; out.push(m); fams[m.fam] = 1; }
     out.sort((a, b) => LAB_RANK.indexOf(b.pos) - LAB_RANK.indexOf(a.pos)); // vom Boden nach oben
   }
-  return out.map(m => { const d = LAB.doseFor(m, p.format); return { id: m.id, dose: d ? d.max : null, clip: null, overlay: '' }; });
+  let items = out.map(m => ({ id: m.id, dose: null, clip: null, label: '' }));
+  return labShape(items, p, rv).items;
 }
 
+const labOpt = (p, r) => ({ format: p.format, excl: p.excl, equip: p.equip, level: p.level, realtime: !!p.realtime, targetSec: p.realtime ? p.videoSec : p.exerciseSec, videoTarget: p.videoSec, minMoves: 3,
+  statementPlan: r && r.statementPlan ? r.statementPlan : null, texts: r ? { Hook: r.hook, Covertext: r.cover, Caption: r.caption, Statement: r.statement, Voiceover: r.voiceover } : null });
+// Sequenz formen: Daily Stretch / Daily Moves nach Lage gruppieren, dann Dosierungen an die Zieldauer anpassen
+function labShape(items, p, rv) {
+  let regrouped = false;
+  if (p.format === 'S' || p.format === 'M') { const g = LAB.groupByPosition(items, rv); items = g.items; regrouped = g.changed; }
+  const f = LAB.fitToTarget(items, labOpt(p), rv);
+  return { items: f.items, notes: f.notes, regrouped };
+}
+const labOv = (x, m, fmt) => m ? LAB.overlayText({ label: x.label != null ? x.label : x.overlay, dose: x.dose }, m, fmt) : '';
+const labStatementSec = (p) => p.format === 'MS' ? p.videoSec : p.withStatement ? Math.max(5, Math.min(10, Math.round(p.videoSec * 0.3))) : 0;
 // Videolänge auf die Bewegungen verteilen. Fehlen Clips oder weicht die Summe um mehr als 20 % ab, wird verteilt:
 // 2 Sek. für den Einstieg, der Rest anteilig (Wiederholungen etwas länger als Haltungen), mindestens 2 Sek. je Bewegung.
 // Bei Echtzeit-Flows ist der Clip die Übungszeit der Bewegung.
 function labDistributeClips(moves, p, rv) {
   if (!moves.length) return moves;
-  if (p.realtime) return moves.map(x => { const m = LAB.eff(x.id, rv); if (!m) return x; const d = LAB.doseFor(m, p.format) || {}; const v = x.dose != null ? x.dose : d.max || 5; return { ...x, clip: x.clip != null ? x.clip : Math.round(d.t === 'w' ? v * (d.spr || 3) : v * (m.side === 'js' ? 2 : 1)) }; });
-  const target = Math.max(moves.length * 2, (p.videoSec || 30) - 2);
+  if (p.realtime) return moves.map(x => { const m = LAB.eff(x.id, rv); if (!m) return x; return { ...x, clip: Math.round(LAB.itemSec(m, p.format, {}, x.dose)) }; });
+  const target = Math.max(moves.length * 2, (p.videoSec || 30) - LAB.T_INTRO - (p._stmtSec || 0));
   const sum = moves.reduce((s, x) => s + (x.clip || 0), 0);
   if (moves.every(x => x.clip != null) && Math.abs(sum - target) <= target * 0.2) return moves;
   const w = moves.map(x => { const m = LAB.eff(x.id, rv); return m && (LAB.doseFor(m, p.format) || {}).t === 'w' ? 1.3 : 1; });
@@ -105,50 +118,93 @@ const labFmtName = (f) => (LAB_FORMATS.find(x => x[0] === f) || [f, f])[1];
 const labMin = (s) => s >= 60 ? (Math.round(s / 6) / 10).toString().replace('.', ',') + ' Min.' : s + ' Sek.';
 
 const labLogEntry = (rec) => ({ at: new Date().toISOString(), type: rec.type, stage: rec.stage, error: rec.error, raw: rec.raw || '', ms: rec.ms || null, stopReason: rec.stopReason || null });
+const LAB_INSTRUCTION = /\b(hook|sprich|sag |einsprechen|voiceover:|regie)/i;
+// Inhaltliche Prüfungen nach der Generierung. Ergebnis: Liste von Problemen (Text). Leere Liste = ok.
+function labContentProblems(r, p, dur, statements) {
+  const probs = [];
+  if (r.statement) {
+    const sim = statements.map(s => [s, labSimilar(r.statement, s)]).sort((a, b) => b[1] - a[1])[0];
+    r.similar = sim && sim[1] >= 0.6 ? sim[0] : null;
+    if (r.similar) probs.push('Statement ist fast identisch mit „' + r.similar + '“. Entwickle einen neuen Gedanken.');
+    const sec = p.format === 'MS' ? p.videoSec : (r.statementPlan && r.statementPlan.sec) || labStatementSec(p);
+    const wb = LAB.wordBudget(sec), wc = LAB.wordCount(r.statement);
+    if (wc > wb * 1.2) probs.push('Statement hat ' + wc + ' Wörter, höchstens ' + wb + ' für ' + sec + ' Sek.');
+  }
+  if (r.voiceover && LAB_INSTRUCTION.test(r.voiceover)) probs.push('Voiceover enthält eine Anweisung statt des gesprochenen Textes.');
+  if (r.cover && LAB.wordCount(r.cover) > 8) probs.push('Covertext ist zu lang (' + LAB.wordCount(r.cover) + ' Wörter), höchstens 6 Wörter Thumbnail-Text.');
+  if (dur) LAB.checkClaims({ Hook: r.hook, Covertext: r.cover, Caption: r.caption, Statement: r.statement, Voiceover: r.voiceover }, dur).forEach(c => probs.push(c.text));
+  return probs;
+}
 async function labGenerate(p, state, usage = []) {
   const rv = state.labReview || {};
   const statements = state.content.filter(c => c.format === 'Statement' && (c.hook || c.title)).map(c => c.hook || c.title).slice(0, 40);
   const history = (state.labIdeas || []).slice(0, 10).map(i => (i.result.title || '') + ': ' + (i.result.hook || i.result.statement || ''));
   const call = async (type, params) => { try { const d = await labKi(type, params); usage.push(labUsageEntry(type, d.usage || {})); return d; } catch (e) { if (e.rec && e.rec.usage) usage.push(labUsageEntry(type, e.rec.usage)); throw e; } };
   if (p.format === 'MS') {
-    const d = await call('labStatement', { theme: p.theme, tone: p.tone, stype: p.stype, speakSec: p.videoSec, statements, history });
-    const r = d.json; r.moves = [];
-    const sim = statements.map(s => [s, labSimilar(r.statement, s)]).sort((a, b) => b[1] - a[1])[0];
-    r.similar = sim && sim[1] >= 0.6 ? sim[0] : null;
+    const wb = LAB.wordBudget(p.videoSec);
+    const base = { theme: p.theme, tone: p.tone, stype: p.stype, speakSec: p.videoSec, wordBudget: wb, statements, history };
+    let r = (await call('labStatement', base)).json;
+    let probs = labContentProblems(r, p, null, statements);
+    if (probs.length) { r = (await call('labStatement', { ...base, feedback: probs.join(' ') })).json; probs = labContentProblems(r, p, null, statements); }
+    r.moves = []; r.contentIssues = probs; r.voiceover = r.voiceover || null;
     return { result: r, usage };
   }
   const cands = labCandidates(p, rv);
   if (cands.length < 4) throw new Error('Zu wenige passende Bewegungen (' + cands.length + '). Ausschlüsse lockern oder „nur freigegebene“ abschalten.');
-  const params = { format: p.format, formatName: labFmtName(p.format), withStatement: !!p.withStatement, theme: p.theme, situation: p.situation, focus: p.focus, videoSec: p.videoSec,
-    exerciseLabel: p.realtime ? 'wie Video' : labMin(p.exerciseSec), level: ['', 'einfach', 'mittel', 'advanced'][p.level], realtime: !!p.realtime,
-    moves: cands.slice(0, 120).map(m => labMoveLine(m, p.format)).join('\n'), statements, history };
-  let d = await call('labIdee', params);
-  let r = d.json;
-  let v = LAB.validate((r.moves || []).map(x => ({ id: x.id, dose: x.dose, clip: x.clip })), { format: p.format, excl: p.excl, equip: p.equip, level: p.level, realtime: p.realtime }, rv);
-  if (v.label === 'UNGEEIGNET') { // ein zweiter Versuch mit den konkreten Problemen
-    d = await call('labIdee', { ...params, feedback: v.issues.filter(x => x.status === 'nicht zulässig').map(x => x.text).join('; ') });
-    r = d.json;
+  const ids = new Set(cands.map(m => m.id));
+  const seqParams = { format: p.format, formatName: labFmtName(p.format), theme: p.theme, situation: p.situation, focus: p.focus, level: ['', 'einfach', 'mittel', 'advanced'][p.level],
+    targetSec: p.realtime ? p.videoSec : p.exerciseSec, videoSec: p.videoSec, realtime: !!p.realtime, moves: cands.slice(0, 120).map(m => labMoveLine(m, p.format)).join('\n'), history };
+  // 1. Sequenz von der KI, 2. in der App formen (Lage, Zieldauer), 3. prüfen, bei UNGEEIGNET ein zweiter Versuch
+  const shapeFrom = (seq) => labShape((seq.moves || []).map(x => ({ id: x.id, dose: ids.has(x.id) && typeof x.dose === 'number' ? x.dose : null, clip: null, label: '' })), p, rv);
+  let seq = (await call('labSequenz', seqParams)).json;
+  let shaped = shapeFrom(seq);
+  let v = LAB.validate(shaped.items, labOpt(p), rv);
+  if (v.label === 'UNGEEIGNET') {
+    const fb = v.issues.filter(x => x.status === 'nicht zulässig').map(x => x.text).concat(shaped.notes).join('; ');
+    seq = (await call('labSequenz', { ...seqParams, feedback: fb })).json;
+    shaped = shapeFrom(seq); v = LAB.validate(shaped.items, labOpt(p), rv);
   }
-  r.moves = labDistributeClips((r.moves || []).map(x => ({ id: x.id, dose: typeof x.dose === 'number' ? x.dose : null, clip: typeof x.clip === 'number' ? x.clip : null, overlay: x.overlay || '' })), p, rv);
-  if (r.statement) { const sim = statements.map(s => [s, labSimilar(r.statement, s)]).sort((a, b) => b[1] - a[1])[0]; r.similar = sim && sim[1] >= 0.6 ? sim[0] : null; }
+  const items = shaped.items;
+  // Manuskript mit den endgültigen Dosierungen und Übergängen an die Text-KI
+  const manuscript = items.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return (i + 1) + '. ' + x.id + ' (unbekannt)'; const t = i > 0 ? v.trans[i - 1] : null;
+    return (t && t.steps && t.steps.length ? '   Übergang: ' + t.steps.map(z => z.text).join(', dann ') + '\n' : '') + (i + 1) + '. ' + m.name + ' – ' + LAB.doseText(m, p.format, x.dose) + ' – ' + LAB.POS[m.pos]; }).join('\n');
+  const last = LAB.eff((items[items.length - 1] || {}).id, rv);
+  const stmtSec = labStatementSec(p);
+  const exLabel = labMin(v.exerciseSec);
+  const cParams = { format: p.format, formatName: labFmtName(p.format), withStatement: !!p.withStatement, theme: p.theme, situation: p.situation, manuscript, endsIn: last ? LAB.POS[LAB.endPos(last)] : '–',
+    exerciseLabel: exLabel, videoSec: p.videoSec, realtime: !!p.realtime, count: items.length, statementSec: stmtSec, wordBudget: LAB.wordBudget(stmtSec), statements };
+  let c = (await call('labContent', cParams)).json;
+  const assemble = (c) => {
+    const plan = c.statement && c.statementPlan ? { ...c.statementPlan, sec: stmtSec } : null;
+    const r = { ...c, concept: seq.concept || '', statementPlan: plan, voiceover: plan && plan.mode === 'voiceover' ? (c.voiceover || c.statement) : null,
+      moves: items.map((x, i) => ({ ...x, label: LAB.stripNums((c.overlays || [])[i] || '') })), fitNotes: shaped.notes, regrouped: shaped.regrouped };
+    delete r.overlays;
+    r.moves = labDistributeClips(r.moves, { ...p, _stmtSec: LAB.statementSec(plan) }, rv);
+    return r;
+  };
+  let r = assemble(c);
+  let dur = LAB.validate(r.moves, labOpt(p, r), rv);
+  let probs = labContentProblems(r, p, dur, statements);
+  if (probs.length) { c = (await call('labContent', { ...cParams, feedback: probs.join(' ') })).json; r = assemble(c); dur = LAB.validate(r.moves, labOpt(p, r), rv); probs = labContentProblems(r, p, dur, statements); }
+  r.contentIssues = probs.filter(x => !/passt nicht \(Übung/.test(x)); // Zeitangaben prüft die Validierung live
   return { result: r, usage };
 }
 
 function labValidateIdea(idea, state) {
   const p = idea.params;
   if (p.format === 'MS') return null;
-  return LAB.validate(idea.result.moves.map(x => ({ id: x.id, dose: x.dose, clip: x.clip })), { format: p.format, excl: p.excl, equip: p.equip, level: p.level, realtime: p.realtime }, state.labReview || {});
+  return LAB.validate(idea.result.moves, labOpt(p, idea.result), state.labReview || {});
 }
 
 // Übernahme in den Produktionsplan: ein Content-Piece mit Shotlist. Kein zweites Piece für dieselbe Idee.
 function labToPiece(idea, state, extra = {}) {
   const r = idea.result, p = idea.params, rv = state.labReview || {};
   const v = labValidateIdea(idea, state);
-  const shots = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); return m ? { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + ' · ' + LAB.doseText(m, p.format, x.dose), speech: '', onscreen: x.overlay || '', onscreenRequired: !!x.overlay, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] } : null; }).filter(Boolean);
-  const manus = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); return m ? (i + 1) + '. ' + m.name + ' – ' + LAB.doseText(m, p.format, x.dose) + (x.overlay ? ' · Bild: „' + x.overlay + '“' : '') : ''; }).join('\n');
+  const shots = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return null; const ov = labOv(x, m, p.format); return { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + ' · ' + LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose)), speech: '', onscreen: ov, onscreenRequired: !!ov, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] }; }).filter(Boolean);
+  const manus = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return ''; const ov = labOv(x, m, p.format); return (i + 1) + '. ' + m.name + ' – ' + LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose)) + (ov ? ' · Bild: „' + ov + '“' : ''); }).join('\n');
   const script = ['JOGA LAB · ' + labFmtName(p.format) + (p.withStatement ? ' + Statement' : ''), r.idea || '',
     v ? 'Video ca. ' + labMin(v.videoSec) + ' · Übung ca. ' + labMin(v.exerciseSec) + ' · Prüfung: ' + v.label + ' · praktisch nicht getestet' : 'Sprechdauer ca. ' + (r.speakSec || p.videoSec) + ' Sek.',
-    manus ? '\nBEWEGUNGSMANUSKRIPT\n' + manus : '', r.statement ? '\nSTATEMENT (Vorschlag zur Freigabe)\n' + r.statement : '', r.voiceover ? '\nVOICEOVER\n' + r.voiceover : '',
+    manus ? '\nBEWEGUNGSMANUSKRIPT\n' + manus : '', r.statement ? '\nSTATEMENT (Vorschlag zur Freigabe)\n' + r.statement + (r.statementPlan ? '\nEinsatz: ' + r.statementPlan.mode + ', ' + r.statementPlan.at + (r.statementPlan.function ? ' – ' + r.statementPlan.function : '') : '') : '', r.coverMotif ? '\nCOVERMOTIV\n' + r.coverMotif : '', r.voiceover ? '\nVOICEOVER\n' + r.voiceover : '',
     r.shooting ? '\nDREH\n' + r.shooting : '', r.cut ? 'SCHNITT: ' + r.cut : '', r.music ? 'MUSIK: ' + r.music : ''].filter(Boolean).join('\n');
   return newPiece({ world: p.format === 'MS' ? 'OLI' : 'JOGA', fn: p.format === 'MS' ? 'ME' : 'DO', format: 'LAB · ' + labFmtName(p.format), title: (r.title || 'LAB-Idee').toUpperCase(),
     hook: r.hook || '', cover: r.cover || '', caption: [r.caption, (r.hashtags || []).slice(0, 5).join(' ')].filter(Boolean).join('\n\n'), shots, scriptText: script,
@@ -161,14 +217,14 @@ function LabShootView({ idea, state, onClose }) {
   return <div data-lab-shoot style={{ position: 'fixed', inset: 0, background: '#000', color: '#fff', zIndex: 50, overflowY: 'auto', padding: '18px 16px 40px' }}>
     <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 18 }}>{r.title}</b><button className="btn btn-sm" onClick={onClose}>Schließen</button></div>
     {r.hook && <div style={{ fontSize: 22, fontWeight: 800, margin: '12px 0', color: 'var(--accent)' }}>{r.hook}</div>}
+    {r.statement && r.statementPlan && r.statementPlan.at === 'Anfang' && <div style={{ fontSize: 20, margin: '8px 0' }}>{r.statementPlan.mode === 'direkt' ? 'In die Kamera: ' : r.statementPlan.mode === 'voiceover' ? 'Voiceover: ' : 'Overlay: '}{r.statement}</div>}
     {r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return null; return <div key={i} style={{ borderTop: '1px solid #333', padding: '12px 0' }}>
       <div style={{ fontSize: 24, fontWeight: 800 }}>{i + 1}. {m.name}</div>
-      <div style={{ fontSize: 22 }}>{LAB.doseText(m, p.format, x.dose)}{m.side === 'js' ? ' · Seitenwechsel' : ''}</div>
-      {x.overlay && <div style={{ fontSize: 18, color: '#ffb24d' }}>Bild: „{x.overlay}“</div>}
+      <div style={{ fontSize: 22 }}>{LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose))}{m.side === 'js' ? ' · Seitenwechsel' : ''}</div>
+      {labOv(x, m, p.format) && <div style={{ fontSize: 18, color: '#ffb24d' }}>Bild: „{labOv(x, m, p.format)}“</div>}
       <div style={{ fontSize: 15, color: '#aaa' }}>{LAB.POS[m.pos]}{x.clip ? ' · ' + x.clip + ' Sek. im Video' : ''}</div>
     </div>; })}
-    {r.statement && <div style={{ borderTop: '1px solid #333', paddingTop: 12, fontSize: 22, lineHeight: 1.35 }}>{r.statement}</div>}
-    {r.voiceover && r.voiceover !== r.statement && <div style={{ fontSize: 18, color: '#ccc', marginTop: 10 }}>Voiceover: {r.voiceover}</div>}
+    {r.statement && !(r.statementPlan && r.statementPlan.at === 'Anfang') && <div style={{ borderTop: '1px solid #333', paddingTop: 12, fontSize: 22, lineHeight: 1.35 }}>{r.statementPlan ? (r.statementPlan.at === 'Ende' ? 'Zum Schluss, ' : 'Über der Bewegung, ') + (r.statementPlan.mode === 'direkt' ? 'in die Kamera: ' : r.statementPlan.mode + ': ') : ''}{r.statement}</div>}
   </div>;
 }
 
@@ -223,10 +279,16 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       <input data-lab-title value={r.title || ''} onChange={e => setR({ title: e.target.value })} style={{ fontSize: 20, fontWeight: 800 }} />
       {r.idea && <div className="hint">{r.idea}</div>}
       {v && <div className="row wrap" style={{ marginTop: 6 }} data-lab-times>
-        <span className="tag on">Video ca. {labMin(v.videoSec + (p.realtime ? 0 : 2))}{p.videoSec && !p.realtime ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on">Übung ca. {labMin(v.exerciseSec)}</span>
+        <span className="tag on" data-lab-video>Video ca. {labMin(v.videoSec)}{p.videoSec ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on" data-lab-ex>Übung ca. {labMin(v.exerciseSec)}{!p.realtime && p.exerciseSec ? ' (Ziel ' + labMin(p.exerciseSec) + ')' : ''}</span>
         <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span><span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>
       </div>}
-      {v && v.issues.length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{v.issues.slice(0, 6).map((x, i) => <div key={i} style={{ color: LAB_STATUS_COL[x.status] }}>{x.text}</div>)}</div>}
+      {v && <div className="meta" data-lab-issues style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
+        {['ausschluss', 'uebergang', 'zeit', 'dosierung', 'format', 'inhalt'].map(cat => { const l = v.issues.filter(x => x.cat === cat); return l.length ? <div key={cat} data-lab-cat={cat}><b>{LAB.CAT[cat]}:</b> {l.slice(0, 4).map((x, i) => <span key={i} style={{ color: LAB_STATUS_COL[x.status] }}>{i ? ' · ' : ''}{x.text}</span>)}</div> : null; })}
+        {(r.contentIssues || []).length > 0 && <div data-lab-cat="text"><b>Text:</b> {r.contentIssues.join(' · ')}</div>}
+        {v.unapproved > 0 && <div data-lab-cat="daten">Bewegungsdaten noch nicht fachlich freigegeben: {v.unapproved} von {r.moves.length}</div>}
+        {(r.fitNotes || []).length > 0 && <div>An die Zieldauer angepasst: {r.fitNotes.join(' · ')}</div>}
+        {r.regrouped && <div>Nach Lage sortiert, um unnötige Positionswechsel zu vermeiden.</div>}
+      </div>}
     </div>
     {p.format !== 'MS' && <div className="sheet" data-lab-manus>
       <h2>Bewegungsmanuskript</h2>
@@ -237,11 +299,12 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
           {!m ? <div style={{ color: '#d0502f' }}>Unbekannte Bewegung „{x.id}“ (nicht in der Bibliothek)</div> : <>
             <div className="row between" style={{ margin: 0 }}><b>{i + 1}. {m.name}</b><span className="meta">{LAB.POS[m.pos]}</span></div>
             <div className="row wrap" style={{ margin: '4px 0 0', gap: 6, alignItems: 'center' }}>
-              <input data-lab-dose type="number" placeholder={String((LAB.doseFor(m, p.format) || {}).max || '')} value={x.dose == null ? '' : x.dose} onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, dose: e.target.value === '' ? null : Number(e.target.value) } : y))} style={{ width: 64 }} />
+              <input data-lab-dose type="number" value={LAB.resolvedDose(m, p.format, {}, x.dose)} onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, dose: e.target.value === '' ? null : Number(e.target.value) } : y))} style={{ width: 64 }} />
               <span className="meta">{(LAB.doseFor(m, p.format) || {}).t === 'w' ? 'Wdh.' : 'Sek.'}{m.side === 'js' ? ' je Seite' : m.count && m.count !== 'offen' ? ' ' + m.count : ''}</span>
               <input type="number" value={x.clip == null ? '' : x.clip} placeholder="Clip" onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, clip: e.target.value === '' ? null : Number(e.target.value) } : y))} style={{ width: 60 }} /><span className="meta">Sek. im Video</span>
             </div>
-            <input data-lab-overlay value={x.overlay || ''} placeholder="Texteinblendung (optional)" onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, overlay: e.target.value } : y))} style={{ marginTop: 4 }} />
+            <input data-lab-overlay value={x.label != null ? x.label : LAB.stripNums(x.overlay)} placeholder="Overlay-Text ohne Zahlen (optional)" onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, label: e.target.value, overlay: undefined } : y))} style={{ marginTop: 4 }} />
+            <div className="meta" data-lab-ovtext style={{ textTransform: 'none', letterSpacing: 0 }}>Im Bild: „{labOv(x, m, p.format)}“</div>
           </>}
           <div className="row" style={{ marginTop: 4 }}>
             <button className="btn btn-sm" disabled={i === 0} onClick={() => { const a = r.moves.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; setMoves(a); }}>↑</button>
@@ -249,11 +312,11 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
             <button className="btn btn-sm" data-lab-swap onClick={() => setSwap(swap === i ? null : i)}>Ersetzen</button>
             <button className="btn btn-sm" onClick={() => setMoves(r.moves.filter((_, j) => j !== i))}>Entfernen</button>
           </div>
-          {swap === i && m && <select data-lab-swapsel value="" onChange={e => { const n = LAB.eff(e.target.value, rv); const d = LAB.doseFor(n, p.format); setMoves(r.moves.map((y, j) => j === i ? { ...y, id: n.id, dose: d ? d.max : null } : y)); setSwap(null); }}>
+          {swap === i && m && <select data-lab-swapsel value="" onChange={e => { const n = LAB.eff(e.target.value, rv); const d = LAB.doseFor(n, p.format); setMoves(r.moves.map((y, j) => j === i ? { ...y, id: n.id, dose: d ? LAB.resolvedDose(n, p.format, {}, null) : null } : y)); setSwap(null); }}>
             <option value="">Ersetzen durch …</option>{alts(m).map(a => <option key={a.id} value={a.id}>{a.name} ({LAB.POS[a.pos]}){a.review === 'frei' ? ' ✓' : ''}</option>)}
           </select>}
         </div>; })}
-      <select value="" onChange={e => { if (!e.target.value) return; const n = LAB.eff(e.target.value, rv); const d = LAB.doseFor(n, p.format); setMoves([...r.moves, { id: n.id, dose: d ? d.max : null, clip: null, overlay: '' }]); }} style={{ marginTop: 8 }}>
+      <select value="" onChange={e => { if (!e.target.value) return; const n = LAB.eff(e.target.value, rv); const d = LAB.doseFor(n, p.format); setMoves([...r.moves, { id: n.id, dose: d ? LAB.resolvedDose(n, p.format, {}, null) : null, clip: 3, label: '' }]); }} style={{ marginTop: 8 }}>
         <option value="">+ Bewegung hinzufügen …</option>{labCandidates({ ...p, onlyApproved: false }, rv).slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(a => <option key={a.id} value={a.id}>{a.name} ({LAB.POS[a.pos]})</option>)}
       </select>
     </div>}
@@ -261,10 +324,16 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       <h2>Content</h2>
       {field('hook', 'Hook', 2)}
       {(r.hooks || []).length > 0 && <div className="row wrap" style={{ margin: '4px 0 0' }}>{r.hooks.filter(h => h && h !== r.hook).map((h, i) => <Tag key={i} onClick={() => setR({ hook: h })}>{h}</Tag>)}</div>}
-      {field('cover', 'Covertext', 2)}
+      {field('cover', 'Covertext (Thumbnail, kurz)', 1)}
+      {field('coverMotif', 'Covermotiv (Bild)', 2, false)}
       {(p.withStatement || p.format === 'MS') && field('statement', 'Statement (Vorschlag zur Freigabe)', 4)}
       {r.similar && <div className="warn">Sehr ähnlich zu einem vorhandenen Statement: „{r.similar}“</div>}
-      {(p.withStatement || p.format === 'MS') && field('voiceover', 'Voiceover', 3)}
+      {p.withStatement && r.statement && <div className="row wrap" data-lab-plan style={{ margin: '6px 0 0', gap: 6, alignItems: 'center' }}><span className="meta">Einsatz</span>
+        <select value={(r.statementPlan || {}).mode || 'direkt'} onChange={e => setR({ statementPlan: { ...(r.statementPlan || { at: 'Anfang', function: '', sec: labStatementSec(p) }), mode: e.target.value }, voiceover: e.target.value === 'voiceover' ? (r.voiceover || r.statement) : null })} style={{ width: 'auto' }}>{['direkt', 'voiceover', 'overlay'].map(x => <option key={x}>{x}</option>)}</select>
+        <select value={(r.statementPlan || {}).at || 'Anfang'} onChange={e => setR({ statementPlan: { ...(r.statementPlan || { mode: 'direkt', function: '', sec: labStatementSec(p) }), at: e.target.value } })} style={{ width: 'auto' }}>{['Anfang', 'Ende', 'über der Bewegung'].map(x => <option key={x}>{x}</option>)}</select>
+        {r.statementPlan && r.statementPlan.function && <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{r.statementPlan.function}</span>}
+        <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{LAB.wordCount(r.statement)} von max. {LAB.wordBudget(labStatementSec(p))} Wörtern</span></div>}
+      {((r.statementPlan && r.statementPlan.mode === 'voiceover') || (p.format === 'MS' && r.voiceover)) && field('voiceover', 'Voiceover (gesprochener Text)', 3)}
       {p.format === 'MS' && (r.alternatives || []).length > 0 && <div className="row wrap" style={{ margin: '4px 0 0' }}>{r.alternatives.map((h, i) => <Tag key={i} onClick={() => setR({ statement: h, alternatives: [r.statement, ...r.alternatives.filter(x => x !== h)] })}>{h}</Tag>)}</div>}
       {field('caption', 'Caption', 4)}
       {field('hashtags', 'Hashtags (max. 5)', 1)}
@@ -379,13 +448,13 @@ function LabCosts({ state }) {
   const month = new Date().toISOString().slice(0, 7);
   const m = u.filter(e => (e.at || '').slice(0, 7) === month);
   const sum = (l) => l.reduce((s, e) => s + labCost(e), 0);
-  const ideas = m.filter(e => e.type !== 'labText').length;
+  const ideas = m.filter(e => ['labSequenz', 'labStatement', 'labIdee'].includes(e.type)).length; // eine Idee = Sequenz + Texte (2 Aufrufe) bzw. ein Statement
   const days = Math.max(1, new Date().getDate());
   return <div className="sheet" data-lab-costs>
     <h2>KI-Kosten</h2>
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Claude Sonnet 4.6: 3 $ pro Mio. Token Eingabe, 15 $ Ausgabe, Cache-Lesen 0,30 $. Gemessen mit den Token-Zahlen, die die API zu jedem Aufruf meldet.</div>
     <div style={{ marginTop: 8 }}>Dieser Monat: <b>{m.length}</b> Aufrufe ({ideas} Ideen) · <b>{sum(m).toFixed(2).replace('.', ',')} $</b></div>
-    <div>Pro Idee im Schnitt: {ideas ? (sum(m.filter(e => e.type !== 'labText')) / ideas * 100).toFixed(1).replace('.', ',') : '–'} Cent ($)</div>
+    <div>Pro Idee im Schnitt: {ideas ? (sum(m.filter(e => e.type !== 'labText')) / ideas * 100).toFixed(1).replace('.', ',') : '–'} Cent ($), inklusive zweiter Versuche</div>
     <div>Hochrechnung Monat: {(sum(m) / days * 30).toFixed(2).replace('.', ',')} $</div>
     {(state.labLog || []).length > 0 && <details style={{ marginTop: 6 }}><summary className="meta">Fehlerprotokoll ({state.labLog.length})</summary>{state.labLog.slice(0, 10).map((l, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{(l.at || '').slice(0, 16).replace('T', ' ')} · {l.type} · {LAB_STAGE[l.stage] || l.stage}: {l.error}</div>)}</details>}
     <div className="meta" style={{ marginTop: 6 }}>Gesamt bisher: {u.length} Aufrufe · {sum(u).toFixed(2).replace('.', ',')} $ · Token rein {u.reduce((s, e) => s + e.in + e.cr + e.cw, 0)}, raus {u.reduce((s, e) => s + e.out, 0)}</div>
