@@ -18,27 +18,75 @@ const SUPPORT = { ST: ['Füße'], STB: ['Füße'], EB: ['Fuß'], HO: ['Füße'],
   TA: ['Bein', 'Hände'], UD: ['Hände', 'Fußrücken'], SPH: ['Hand', 'Füße'], SPU: ['Unterarm', 'Füße'], RT: ['Hände', 'Füße'] };
 // Körperausrichtung
 const ORIENT = { BA: 'Bauch', RU: 'Rücken', SE: 'Seite', KR: 'Rücken', RT: 'Rücken', VF: 'Bauch', BE: 'Bauch', PL: 'Bauch', UA: 'Bauch', DD: 'Bauch', UD: 'Bauch', SPH: 'Seite', SPU: 'Seite' };
-// Direkte Übergänge (in beide Richtungen), mit kurzer Beschreibung
+// Direkte Übergänge mit Beschreibung je Richtung: [von, nach, Text von→nach, Text nach→von]
 const EDGES = [
-  ['ST', 'STB', 'Füße auseinander'], ['ST', 'EB', 'Ein Bein heben'], ['ST', 'HO', 'In die Hocke sinken'], ['ST', 'LU', 'Schritt nach hinten'], ['ST', 'STU', 'Hinsetzen'],
-  ['STB', 'HO', 'Tief absinken'], ['STB', 'LU', 'Füße und Hüfte drehen'], ['EB', 'LU', 'Bein absetzen'], ['HO', 'SI', 'Hinsetzen'], ['HO', 'VF', 'Hände vor, Knie ab'],
-  ['HO', 'BE', 'Hände vor, Hüfte heben'], ['HO', 'DD', 'Hände vor, Füße zurück, Hüfte hoch'], ['LU', 'LL', 'Hinteres Knie ablegen'], ['LU', 'DD', 'Hände ab, vorderen Fuß zurück'],
-  ['LU', 'PL', 'Hände ab, vorderen Fuß zurück'], ['LL', 'VF', 'Hände ab, vorderes Bein zurück'], ['LL', 'KN', 'Aufrichten, vorderes Bein zurück'], ['KN', 'FS', 'Gesäß zu den Fersen'],
-  ['KN', 'VF', 'Hände ab'], ['FS', 'VF', 'Nach vorne in den Vierfüßler'], ['VF', 'BE', 'Knie anheben'], ['VF', 'DD', 'Zehen auf, Hüfte hoch'], ['VF', 'PL', 'Beine nach hinten'],
-  ['VF', 'BA', 'Langsam ablegen'], ['VF', 'SI', 'Seitlich durchsetzen'], ['BE', 'PL', 'Knie strecken'], ['BE', 'KR', 'Under Switch (drehen)'], ['PL', 'DD', 'Hüfte hoch'],
-  ['PL', 'UA', 'Auf die Unterarme'], ['PL', 'BA', 'Ablegen'], ['UA', 'BA', 'Ablegen'], ['DD', 'UA', 'Auf die Unterarme'], ['BA', 'SE', 'Auf die Seite drehen'],
-  ['SE', 'RU', 'Auf den Rücken rollen'], ['SE', 'SI', 'Über die Hand hochsetzen'], ['RU', 'SI', 'Aufsetzen, Knie gebeugt'], ['SI', 'S9', 'Beine in 90/90 legen'], ['SI', 'KR', 'Hände hinter, Hüfte hoch'],
-  ['S9', 'KN', 'Über das vordere Knie hochkommen'], ['SI', 'FS', 'Auf die Knie kommen'],
-  ['W1', 'LU', 'Hinteren Fuß aufdrehen oder anheben'], ['W1', 'ST', 'Füße zusammen'], ['W1', 'DD', 'Hände ab, vorderen Fuß zurück'], ['W1', 'W2', 'Becken und Arme seitlich öffnen'], ['W1', 'LL', 'Hinteres Knie ablegen'],
-  ['W2', 'STB', 'Beine strecken, Füße parallel'], ['W2', 'LU', 'Becken nach vorn drehen'], ['W2', 'TRI', 'Vorderes Bein strecken, über das Bein neigen'], ['TRI', 'STB', 'Aufrichten'], ['TRI', 'EB', 'Hand ab, hinteres Bein heben (Halbmond)'],
-  ['TA', 'DD', 'Hüfte hoch, Bein zurück'], ['TA', 'VF', 'Hände unter die Schultern, Bein zurück'], ['TA', 'S9', 'Hinteres Bein beugen und nach vorn drehen'], ['TA', 'SI', 'Zur Seite absetzen'],
-  ['UD', 'PL', 'Zehen aufstellen, Hüfte senken'], ['UD', 'DD', 'Über die Zehen rollen, Hüfte hoch'], ['UD', 'BA', 'Ablegen'],
-  ['SPH', 'PL', 'Zurück auf beide Hände drehen'], ['SPH', 'SE', 'Hüfte ablegen'], ['SPU', 'UA', 'Zurück auf beide Unterarme drehen'], ['SPU', 'SE', 'Hüfte ablegen'],
-  ['RT', 'SI', 'Hüfte absetzen'], ['RT', 'KR', 'Hüfte senken, Knie bleiben gebeugt']
+  ['ST', 'STB', 'Füße weit auseinander setzen', 'Füße zusammenführen'],
+  ['ST', 'EB', 'Ein Bein anheben, Gewicht aufs Standbein', 'Bein absetzen'],
+  ['ST', 'HO', 'Knie beugen, Gesäß tief zwischen die Fersen sinken lassen', 'Über die Beine aufrichten'],
+  ['ST', 'LU', 'Großen Schritt nach hinten, hintere Ferse hoch', 'Hinteren Fuß nach vorn zum vorderen setzen'],
+  ['ST', 'STU', 'Hinsetzen', 'Aufstehen'],
+  ['STB', 'HO', 'Gesäß tief absinken lassen', 'Über die Beine aufrichten'],
+  ['STB', 'LU', 'Füße und Hüfte zu einer Seite drehen, vorderes Knie beugen', 'Vorderes Bein strecken, Füße parallel drehen'],
+  ['EB', 'LU', 'Freies Bein nach hinten absetzen', 'Hinteres Bein anheben'],
+  ['HO', 'SI', 'Gesäß hinter den Fersen auf den Boden setzen', 'Füße nah heranziehen, Gewicht nach vorn, in die Hocke kommen'],
+  ['HO', 'VF', 'Hände vor die Füße, Knie nacheinander ablegen', 'Zehen aufstellen, Gewicht nach hinten in die Hocke schieben'],
+  ['HO', 'BE', 'Hände vor die Füße, Hüfte leicht anheben, Knie schweben', 'Füße zu den Händen, Gesäß absenken'],
+  ['HO', 'DD', 'Hände vor die Füße, Füße zurücksetzen, Hüfte hoch', 'Füße zu den Händen laufen, Gesäß absenken'],
+  ['LU', 'LL', 'Hinteres Knie ablegen', 'Hinteres Knie anheben, Ferse hoch'],
+  ['LU', 'DD', 'Hände neben den vorderen Fuß, vorderen Fuß nach hinten setzen, Hüfte hoch', 'Einen Fuß zwischen die Hände setzen'],
+  ['LU', 'PL', 'Hände neben den vorderen Fuß, vorderen Fuß nach hinten setzen', 'Einen Fuß zwischen die Hände setzen'],
+  ['LL', 'VF', 'Hände unter die Schultern, vorderes Knie zurück neben das hintere', 'Ein Bein nach vorn zwischen die Hände setzen, hinteres Knie bleibt am Boden'],
+  ['LL', 'KN', 'Oberkörper aufrichten, vorderes Bein zurück neben das hintere Knie', 'Ein Bein nach vorn aufsetzen'],
+  ['KN', 'FS', 'Gesäß zu den Fersen sinken lassen', 'Hüfte nach vorn schieben, in den Kniestand aufrichten'],
+  ['KN', 'VF', 'Hände nach vorn zum Boden, Hände unter die Schultern', 'Hände vom Boden lösen, Oberkörper aufrichten bis in den Kniestand'],
+  ['FS', 'VF', 'Hüfte nach vorn über die Knie schieben, Hände unter die Schultern', 'Gesäß zu den Fersen zurückschieben'],
+  ['VF', 'BE', 'Zehen aufstellen, Knie wenige Zentimeter anheben', 'Knie ablegen'],
+  ['VF', 'DD', 'Zehen aufstellen, Knie strecken, Hüfte hoch', 'Knie zum Boden ablegen'],
+  ['VF', 'PL', 'Beine nacheinander nach hinten strecken', 'Knie ablegen'],
+  ['VF', 'BA', 'Hüfte nach vorn sinken lassen, kontrolliert auf den Bauch ablegen', 'Hände unter die Schultern, in den Vierfüßler hochdrücken'],
+  ['VF', 'SI', 'Gesäß seitlich neben die Füße absetzen, Beine nach vorn holen', 'Zur Seite drehen, Hände und Knie aufsetzen'],
+  ['BE', 'PL', 'Knie strecken, Hüfte senken', 'Knie beugen, Hüfte leicht anheben'],
+  ['BE', 'KR', 'Unter dem Körper durchdrehen (Under Switch)', 'Zurück durchdrehen in Beast'],
+  ['PL', 'DD', 'Hüfte nach oben und hinten schieben', 'Hüfte nach vorn senken, Schultern über die Hände'],
+  ['PL', 'UA', 'Nacheinander auf die Unterarme absenken', 'Nacheinander auf die Hände hochdrücken'],
+  ['PL', 'BA', 'Kontrolliert auf den Bauch ablegen', 'Hände unter die Schultern, Körper in einer Linie hochdrücken'],
+  ['UA', 'BA', 'Hüfte ablegen', 'Unterarme aufstellen, Körper anheben'],
+  ['DD', 'UA', 'Nacheinander auf die Unterarme absenken (Delfin)', 'Nacheinander auf die Hände hochdrücken'],
+  ['BA', 'SE', 'Auf eine Seite drehen', 'Auf den Bauch drehen'],
+  ['SE', 'RU', 'Auf den Rücken rollen', 'Auf die Seite rollen'],
+  ['SE', 'SI', 'Über den Unterarm und die Hand zum Sitz hochdrücken', 'Seitlich auf Hüfte und Unterarm ablegen'],
+  ['RU', 'SI', 'Knie anziehen, über den Rücken nach vorn zum Sitz rollen', 'Wirbel für Wirbel nach hinten ablegen'],
+  ['SI', 'S9', 'Beine in 90/90 legen', 'Beine nach vorn ausstrecken'],
+  ['SI', 'KR', 'Hände hinter das Gesäß, Füße aufstellen, Hüfte knapp anheben', 'Gesäß absetzen'],
+  ['S9', 'KN', 'Über das vordere Knie hochkommen in den Kniestand', 'Seitlich absetzen, Beine in 90/90 legen'],
+  ['SI', 'FS', 'Zur Seite drehen, auf die Knie kommen, Gesäß zu den Fersen', 'Gesäß seitlich neben die Füße absetzen'],
+  ['W1', 'LU', 'Hinteren Fuß aufdrehen, Ferse hoch', 'Hinteren Fuß im 45°-Winkel absetzen, Becken nach vorn'],
+  ['W1', 'ST', 'Hinteren Fuß nach vorn zum vorderen setzen', 'Großen Schritt nach hinten, Fuß 45° ausgedreht'],
+  ['W1', 'DD', 'Hände neben den vorderen Fuß, vorderen Fuß zurück, Hüfte hoch', 'Fuß zwischen die Hände, hintere Ferse absetzen, aufrichten'],
+  ['W1', 'W2', 'Becken und Oberkörper zur Seite öffnen, Arme seitlich', 'Becken nach vorn drehen, Arme nach oben'],
+  ['W1', 'LL', 'Hinteres Knie ablegen', 'Hinteres Knie anheben, Fuß 45° absetzen'],
+  ['W2', 'STB', 'Vorderes Bein strecken, Füße parallel drehen', 'Vorderen Fuß 90° ausdrehen, vorderes Knie beugen'],
+  ['W2', 'LU', 'Becken nach vorn drehen, hintere Ferse anheben', 'Hintere Ferse absetzen, Becken seitlich öffnen'],
+  ['W2', 'TRI', 'Vorderes Bein strecken, Oberkörper über das vordere Bein neigen', 'Vorderes Knie beugen, Oberkörper aufrichten'],
+  ['TRI', 'STB', 'Oberkörper aufrichten, Füße parallel', 'Vorderen Fuß ausdrehen, über das Bein neigen'],
+  ['TRI', 'EB', 'Untere Hand vor den Fuß, hinteres Bein anheben (Halbmond)', 'Hinteres Bein absetzen'],
+  ['TA', 'DD', 'Hände unter die Schultern, vorderes Bein nach hinten strecken, Hüfte hoch', 'Ein Knie nach vorn hinter das Handgelenk setzen, hinteres Bein lang ablegen'],
+  ['TA', 'VF', 'Hände unter die Schultern, vorderes Bein zurück, Knie ablegen', 'Ein Knie nach vorn hinter das Handgelenk, hinteres Bein lang nach hinten ausstrecken'],
+  ['TA', 'S9', 'Hinteres Bein beugen und nach vorn holen, Hüfte drehen', 'Hüfte nach vorn drehen, hinteres Bein lang ausstrecken'],
+  ['TA', 'SI', 'Seitlich auf das Gesäß absetzen, Beine nach vorn', 'Zur Seite drehen, ein Bein nach hinten ausstrecken'],
+  ['UD', 'PL', 'Zehen aufstellen, Hüfte senken', 'Über die Zehen auf die Fußrücken rollen, Brust nach vorn oben'],
+  ['UD', 'DD', 'Über die Zehen rollen, Hüfte hoch und zurück', 'Hüfte nach vorn senken, auf die Fußrücken rollen'],
+  ['UD', 'BA', 'Kontrolliert auf den Bauch ablegen', 'Hände unter die Schultern, Arme strecken, Oberschenkel heben ab'],
+  ['SPH', 'PL', 'Zurück auf beide Hände drehen', 'Auf eine Hand drehen, Füße stapeln, Hüfte hoch'],
+  ['SPH', 'SE', 'Hüfte ablegen', 'Hand unter die Schulter, Hüfte anheben'],
+  ['SPU', 'UA', 'Zurück auf beide Unterarme drehen', 'Auf einen Unterarm drehen, Füße stapeln'],
+  ['SPU', 'SE', 'Hüfte ablegen', 'Unterarm unter die Schulter, Hüfte anheben'],
+  ['RT', 'SI', 'Hüfte absetzen', 'Hände hinter das Gesäß, Hüfte hoch bis zum Tisch'],
+  ['RT', 'KR', 'Hüfte senken, Knie bleiben gebeugt', 'Hüfte hoch bis Knie, Hüfte und Schultern eine Linie bilden']
 ];
 const ADJ = {};
 Object.keys(POS).forEach(p => { ADJ[p] = {}; });
-EDGES.forEach(([a, b, t]) => { ADJ[a][b] = t; ADJ[b][a] = t; });
+EDGES.forEach(([a, b, ab, ba]) => { ADJ[a][b] = ab; ADJ[b][a] = ba; });
 function route(a, b) {
   if (a === b) return [a];
   const prev = { [a]: null }, q = [a];
@@ -79,29 +127,36 @@ function excluded(m, opt) {
   if (opt && opt.format && !m.fmt.includes(opt.format)) why.push('nicht für ' + FMT[opt.format] + ' vorgesehen');
   return why;
 }
-// Kürzester Weg von einem der Ausstiege von a zu einem der Einstiege von b
-function bestRoute(a, b) {
+// Bewegungen, die selbst von einer Position in eine andere führen (z. B. Under Switch, Vorwärtsrolle), enden im Ausstieg.
+const travels = m => m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos;
+const endPos = m => travels(m) ? m.out[0] : m.pos;
+const join = (...rs) => rs.reduce((acc, r) => { if (!r) return null; if (!acc) return null; return acc.length ? acc.concat(r.slice(1)) : r.slice(); }, []);
+// Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der kürzeste über die erlaubten Aus- und Einstiege.
+function fullPath(a, b) {
+  const s = endPos(a);
+  const outs = travels(a) ? [s] : a.out, ins = b.inp;
   let best = null;
-  const score = r => r.length * 10 - (r[0] === a.pos ? 2 : 0) - (r[r.length - 1] === b.pos ? 1 : 0);
-  a.out.forEach(x => b.inp.forEach(y => { const r = route(x, y); if (r && (!best || score(r) < score(best))) best = r; }));
+  outs.forEach(x => ins.forEach(y => { const p = join(route(s, x), route(x, y), route(y, b.pos)); if (p && (!best || p.length < best.length)) best = p; }));
   return best;
 }
+function bestRoute(a, b) { return fullPath(a, b); }
 function transition(a, b, opt) {
-  const out = { status: 'erlaubt', text: [], via: [], route: null };
+  const out = { status: 'erlaubt', text: [], steps: [], via: [], route: null };
   const set = (st, t) => { out.status = worst(out.status, st); if (t) out.text.push(t); };
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
-  const r = bestRoute(a, b); out.route = r;
-  if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[a.pos] + ' nach ' + POS[b.pos]); return out; }
-  const steps = r.length - 1;
-  const inner = r.slice(1, -1);
-  if (steps >= 2) { out.via = inner; const vt = inner.map(p => POS[p]).join(' → ');
-    if (steps > 4) set('nicht zulässig', 'Unverhältnismäßiger Positionswechsel über ' + vt);
-    else set(steps > 3 ? 'prüfbedürftig' : 'mit Zwischenschritt', (steps > 3 ? 'Viele Positionswechsel: ' : 'Über ') + vt); }
-  else if (steps === 1) out.text.push(ADJ[r[0]][r[1]]);
-  if (r[0] !== a.pos) out.text.push('Ausstieg in ' + POS[r[0]]);
-  if (r[r.length - 1] !== b.pos) out.text.push('Einstieg aus ' + POS[r[r.length - 1]]);
-  if (ORIENT[r[0]] && ORIENT[r[r.length - 1]] && ORIENT[r[0]] !== ORIENT[r[r.length - 1]] && !r.includes('SE') && steps <= 1) set('mit Zwischenschritt', 'Ausrichtung wechselt (' + ORIENT[r[0]] + ' → ' + ORIENT[r[r.length - 1]] + ')');
-  if (a.lead && b.lead && a.side === 'js' && b.side === 'js' && steps <= 1 && !(opt && opt.format === 'F')) out.text.push('Mit links beginnen, dann entfällt ein Seitenwechsel');
+  const r = fullPath(a, b); out.route = r;
+  if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
+  for (let k = 1; k < r.length; k++) out.steps.push({ from: r[k - 1], to: r[k], text: ADJ[r[k - 1]][r[k]] });
+  out.via = r.slice(1, -1);
+  const n = out.steps.length;
+  const desc = out.steps.map((x, k) => k ? x.text.charAt(0).toLowerCase() + x.text.slice(1) : x.text).join(', dann ');
+  out.enter = (b.cues && b.cues[0]) || '';
+  if (n > 4) set('nicht zulässig', 'Unverhältnismäßiger Positionswechsel: ' + desc);
+  else if (n === 4) set('prüfbedürftig', 'Viele Positionswechsel: ' + desc);
+  else if (n >= 2) set('mit Zwischenschritt', desc);
+  else if (n === 1) out.text.push(desc);
+  if (out.enter) out.text.push('In die Haltung: ' + out.enter);
+  if (a.lead && b.lead && a.side === 'js' && b.side === 'js' && n <= 1 && !(opt && opt.format === 'F')) out.text.push('Mit links beginnen, dann entfällt ein Seitenwechsel');
   const lvl = (opt && opt.level) || 3;
   if (b.lvl > lvl) set('prüfbedürftig', b.name + ' ist schwerer als das gewählte Level');
   return out;
@@ -168,5 +223,5 @@ function doseText(m, fmt, val, opt) {
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, route, bestRoute, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, route, bestRoute, fullPath, endPos, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();

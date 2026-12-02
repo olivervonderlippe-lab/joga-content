@@ -12,11 +12,31 @@ const labPick = (a) => a[Math.floor(Math.random() * a.length)];
 const labNorm = (t) => (t || '').toLowerCase().replace(/[^a-zäöüß0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3);
 function labSimilar(a, b) { const x = new Set(labNorm(a)), y = new Set(labNorm(b)); if (!x.size || !y.size) return 0; let n = 0; x.forEach(w => { if (y.has(w)) n++; }); return n / Math.min(x.size, y.size); }
 
-async function labKi(type, params) {
-  const r = await fetch('/api/joga', { method: 'POST', headers: api.headers(), body: JSON.stringify({ type, params }) });
-  let d = {}; try { d = await r.json(); } catch (e) { throw new Error('KI nicht erreichbar'); }
-  if (!r.ok) { const e = new Error(d.error || 'KI-Fehler'); e.usage = d.usage; throw e; }
-  return d;
+// KI-Aufruf als Hintergrund-Auftrag: Netlify bricht normale Functions nach 10 Sekunden ab, eine ganze Idee dauert länger.
+// Fehler tragen eine Stufe (stage), damit Erreichbarkeit, API, Abschneiden, Format und Schema getrennt sichtbar sind.
+const LAB_STAGE = { netz: 'Server nicht erreichbar', start: 'Hintergrundfunktion startet nicht', pin: 'PIN', zeit: 'Zeitüberschreitung', konfiguration: 'Konfiguration', api: 'Fehler der Claude-API',
+  abgeschnitten: 'Antwort abgeschnitten', format: 'Keine strukturierte Antwort', schema: 'Antwort passt nicht zum Schema', intern: 'Interner Fehler', anfrage: 'Ungültige Anfrage' };
+class LabError extends Error { constructor(rec) { super(rec.error || 'KI-Fehler'); this.rec = rec; } }
+const labSleep = (ms) => new Promise(r => setTimeout(r, ms));
+async function labKi(type, params, opts = {}) {
+  const jobId = 'lab-' + Date.now().toString(36) + '-' + uid();
+  const t0 = Date.now();
+  let r;
+  try { r = await fetch('/.netlify/functions/lab-background', { method: 'POST', headers: api.headers(), body: JSON.stringify({ jobId, type, params }) }); }
+  catch (e) { throw new LabError({ status: 'error', stage: 'netz', type, error: 'App-Server nicht erreichbar: ' + e.message }); }
+  if (r.status === 401) throw new LabError({ status: 'error', stage: 'pin', type, error: 'PIN falsch' });
+  if (!r.ok) throw new LabError({ status: 'error', stage: 'start', type, error: 'Hintergrundfunktion antwortet mit HTTP ' + r.status + (r.status === 404 ? ' (nicht ausgeliefert?)' : '') });
+  const limit = opts.timeoutMs || 150000;
+  while (Date.now() - t0 < limit) {
+    await labSleep(opts.pollMs || 1500);
+    let rec;
+    try { const q = await fetch('/api/lab-job?id=' + jobId, { headers: api.headers(), cache: 'no-store' }); rec = await q.json(); }
+    catch (e) { continue; }
+    if (rec.status === 'done') return { json: rec.json, usage: rec.usage, ms: rec.ms };
+    if (rec.status === 'error') throw new LabError({ ...rec, type });
+    if (rec.status === 'pending' && Date.now() - t0 > 25000) throw new LabError({ status: 'error', stage: 'start', type, error: 'Hintergrundfunktion hat nach 25 Sek. nicht begonnen' });
+  }
+  throw new LabError({ status: 'error', stage: 'zeit', type, error: 'Keine Antwort nach ' + Math.round(limit / 1000) + ' Sek.' });
 }
 const labUsageEntry = (type, u) => ({ at: new Date().toISOString(), type, in: u.input_tokens || 0, out: u.output_tokens || 0, cr: u.cache_read_input_tokens || 0, cw: u.cache_creation_input_tokens || 0 });
 const labCost = (e) => (e.in * LAB_PRICE.in + e.out * LAB_PRICE.out + e.cr * LAB_PRICE.cacheRead + e.cw * LAB_PRICE.cacheWrite) / 1e6;
@@ -52,6 +72,22 @@ function labRuleSequence(p, rv) {
   return out.map(m => { const d = LAB.doseFor(m, p.format); return { id: m.id, dose: d ? d.max : null, clip: null, overlay: '' }; });
 }
 
+// Videolänge auf die Bewegungen verteilen. Fehlen Clips oder weicht die Summe um mehr als 20 % ab, wird verteilt:
+// 2 Sek. für den Einstieg, der Rest anteilig (Wiederholungen etwas länger als Haltungen), mindestens 2 Sek. je Bewegung.
+// Bei Echtzeit-Flows ist der Clip die Übungszeit der Bewegung.
+function labDistributeClips(moves, p, rv) {
+  if (!moves.length) return moves;
+  if (p.realtime) return moves.map(x => { const m = LAB.eff(x.id, rv); if (!m) return x; const d = LAB.doseFor(m, p.format) || {}; const v = x.dose != null ? x.dose : d.max || 5; return { ...x, clip: x.clip != null ? x.clip : Math.round(d.t === 'w' ? v * (d.spr || 3) : v * (m.side === 'js' ? 2 : 1)) }; });
+  const target = Math.max(moves.length * 2, (p.videoSec || 30) - 2);
+  const sum = moves.reduce((s, x) => s + (x.clip || 0), 0);
+  if (moves.every(x => x.clip != null) && Math.abs(sum - target) <= target * 0.2) return moves;
+  const w = moves.map(x => { const m = LAB.eff(x.id, rv); return m && (LAB.doseFor(m, p.format) || {}).t === 'w' ? 1.3 : 1; });
+  const tw = w.reduce((a, b) => a + b, 0);
+  const out = moves.map((x, i) => ({ ...x, clip: Math.max(2, Math.round(target * w[i] / tw)) }));
+  const diff = target - out.reduce((s, x) => s + x.clip, 0);
+  if (diff) out[out.length - 1] = { ...out[out.length - 1], clip: Math.max(2, out[out.length - 1].clip + diff) };
+  return out;
+}
 function labParamsFromForm(f, surprise, history) {
   const p = { ...f };
   if (surprise) {
@@ -68,14 +104,14 @@ function labParamsFromForm(f, surprise, history) {
 const labFmtName = (f) => (LAB_FORMATS.find(x => x[0] === f) || [f, f])[1];
 const labMin = (s) => s >= 60 ? (Math.round(s / 6) / 10).toString().replace('.', ',') + ' Min.' : s + ' Sek.';
 
-async function labGenerate(p, state) {
+const labLogEntry = (rec) => ({ at: new Date().toISOString(), type: rec.type, stage: rec.stage, error: rec.error, raw: rec.raw || '', ms: rec.ms || null, stopReason: rec.stopReason || null });
+async function labGenerate(p, state, usage = []) {
   const rv = state.labReview || {};
   const statements = state.content.filter(c => c.format === 'Statement' && (c.hook || c.title)).map(c => c.hook || c.title).slice(0, 40);
   const history = (state.labIdeas || []).slice(0, 10).map(i => (i.result.title || '') + ': ' + (i.result.hook || i.result.statement || ''));
-  const usage = [];
+  const call = async (type, params) => { try { const d = await labKi(type, params); usage.push(labUsageEntry(type, d.usage || {})); return d; } catch (e) { if (e.rec && e.rec.usage) usage.push(labUsageEntry(type, e.rec.usage)); throw e; } };
   if (p.format === 'MS') {
-    const d = await labKi('labStatement', { theme: p.theme, tone: p.tone, stype: p.stype, speakSec: p.videoSec, statements, history });
-    usage.push(labUsageEntry('labStatement', d.usage || {}));
+    const d = await call('labStatement', { theme: p.theme, tone: p.tone, stype: p.stype, speakSec: p.videoSec, statements, history });
     const r = d.json; r.moves = [];
     const sim = statements.map(s => [s, labSimilar(r.statement, s)]).sort((a, b) => b[1] - a[1])[0];
     r.similar = sim && sim[1] >= 0.6 ? sim[0] : null;
@@ -86,16 +122,14 @@ async function labGenerate(p, state) {
   const params = { format: p.format, formatName: labFmtName(p.format), withStatement: !!p.withStatement, theme: p.theme, situation: p.situation, focus: p.focus, videoSec: p.videoSec,
     exerciseLabel: p.realtime ? 'wie Video' : labMin(p.exerciseSec), level: ['', 'einfach', 'mittel', 'advanced'][p.level], realtime: !!p.realtime,
     moves: cands.slice(0, 120).map(m => labMoveLine(m, p.format)).join('\n'), statements, history };
-  let d = await labKi('labIdee', params);
-  usage.push(labUsageEntry('labIdee', d.usage || {}));
+  let d = await call('labIdee', params);
   let r = d.json;
   let v = LAB.validate((r.moves || []).map(x => ({ id: x.id, dose: x.dose, clip: x.clip })), { format: p.format, excl: p.excl, equip: p.equip, level: p.level, realtime: p.realtime }, rv);
   if (v.label === 'UNGEEIGNET') { // ein zweiter Versuch mit den konkreten Problemen
-    d = await labKi('labIdee', { ...params, feedback: v.issues.filter(x => x.status === 'nicht zulässig').map(x => x.text).join('; ') });
-    usage.push(labUsageEntry('labIdee', d.usage || {}));
+    d = await call('labIdee', { ...params, feedback: v.issues.filter(x => x.status === 'nicht zulässig').map(x => x.text).join('; ') });
     r = d.json;
   }
-  r.moves = (r.moves || []).map(x => ({ id: x.id, dose: typeof x.dose === 'number' ? x.dose : null, clip: typeof x.clip === 'number' ? x.clip : null, overlay: x.overlay || '' }));
+  r.moves = labDistributeClips((r.moves || []).map(x => ({ id: x.id, dose: typeof x.dose === 'number' ? x.dose : null, clip: typeof x.clip === 'number' ? x.clip : null, overlay: x.overlay || '' })), p, rv);
   if (r.statement) { const sim = statements.map(s => [s, labSimilar(r.statement, s)]).sort((a, b) => b[1] - a[1])[0]; r.similar = sim && sim[1] >= 0.6 ? sim[0] : null; }
   return { result: r, usage };
 }
@@ -156,7 +190,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       const val = d.json.value;
       if (field === 'hook') setR({ hook: val, hooks: [r.hook, ...(d.json.alternatives || [])].filter(Boolean).slice(0, 4) });
       else setR({ [field]: val });
-    } catch (e) { alert(e.message); }
+    } catch (e) { if (e.rec && e.rec.usage) logUsage([labUsageEntry('labText', e.rec.usage)]); alert((e.rec ? (LAB_STAGE[e.rec.stage] || e.rec.stage) + ': ' : '') + e.message); }
     setBusy('');
   };
   const piece = idea.pieceId && state.content.find(c => c.id === idea.pieceId);
@@ -174,7 +208,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       const n = { ...labToPiece(idea, state, { variantOf: piece.id, hook: d.json.value, title: piece.title + ' · TRIAL-REEL', variants: 'Trial-Reel: nur die Hook geändert. Ausgangscontent: ' + piece.title }) };
       update(s => ({ ...s, content: [...s.content, n], labUsage: [labUsageEntry('labText', d.usage || {}), ...(s.labUsage || [])] }));
       gotoContent(n.id);
-    } catch (e) { alert(e.message); }
+    } catch (e) { if (e.rec && e.rec.usage) update(s => ({ ...s, labUsage: [labUsageEntry('labText', e.rec.usage), ...(s.labUsage || [])] })); alert((e.rec ? (LAB_STAGE[e.rec.stage] || e.rec.stage) + ': ' : '') + e.message); }
     setBusy('');
   };
   const field = (k, label, rows = 2, regenOk = true) => <div style={{ marginTop: 8 }}>
@@ -189,7 +223,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       <input data-lab-title value={r.title || ''} onChange={e => setR({ title: e.target.value })} style={{ fontSize: 20, fontWeight: 800 }} />
       {r.idea && <div className="hint">{r.idea}</div>}
       {v && <div className="row wrap" style={{ marginTop: 6 }} data-lab-times>
-        <span className="tag on">Video ca. {labMin(v.videoSec)}</span><span className="tag on">Übung ca. {labMin(v.exerciseSec)}</span>
+        <span className="tag on">Video ca. {labMin(v.videoSec + (p.realtime ? 0 : 2))}{p.videoSec && !p.realtime ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on">Übung ca. {labMin(v.exerciseSec)}</span>
         <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span><span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>
       </div>}
       {v && v.issues.length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{v.issues.slice(0, 6).map((x, i) => <div key={i} style={{ color: LAB_STATUS_COL[x.status] }}>{x.text}</div>)}</div>}
@@ -199,7 +233,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       {r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); const t = v && i > 0 ? v.trans[i - 1] : null;
         return <div key={i} data-lab-row={i} className="card slim" style={{ marginTop: 6 }}>
           {t && t.status !== 'erlaubt' && <div className="meta" style={{ color: LAB_STATUS_COL[t.status], textTransform: 'none', letterSpacing: 0 }}>↓ {t.status}: {t.text.join(' · ')}</div>}
-          {t && t.status === 'erlaubt' && t.text.length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↓ {t.text[0]}</div>}
+          {t && t.status === 'erlaubt' && t.text.length > 0 && <div className="meta" data-lab-trans-text style={{ textTransform: 'none', letterSpacing: 0 }}>↓ {t.text.join(' · ')}</div>}
           {!m ? <div style={{ color: '#d0502f' }}>Unbekannte Bewegung „{x.id}“ (nicht in der Bibliothek)</div> : <>
             <div className="row between" style={{ margin: 0 }}><b>{i + 1}. {m.name}</b><span className="meta">{LAB.POS[m.pos]}</span></div>
             <div className="row wrap" style={{ margin: '4px 0 0', gap: 6, alignItems: 'center' }}>
@@ -251,22 +285,27 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
 function LabGenerate({ state, update, gotoContent, start }) {
   const [form, setForm] = useState({ format: 'S', theme: 'Steifheit', situation: 'Morgens', focus: 'Ganzkörper', withStatement: false, videoSec: 30, exerciseSec: 300, level: 2, excl: [], equip: [], onlyApproved: false, realtime: false, tone: '', stype: '' });
   const [adv, setAdv] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState(null);
   const [idea, setIdea] = useState(null);
   const ideas = state.labIdeas || [];
   const run = async (surprise) => {
-    setErr(''); setBusy(true);
+    if (busy) return;
+    setErr(null); setBusy(surprise ? 'surprise' : 'gezielt'); setIdea(null);
     const p = labParamsFromForm(form, surprise, ideas);
+    const usage = [];
+    const t0 = Date.now();
     try {
-      const { result, usage } = await labGenerate(p, state);
+      const { result } = await labGenerate(p, state, usage);
       update(s => ({ ...s, labUsage: [...usage, ...(s.labUsage || [])].slice(0, 500) }));
-      setIdea({ id: uid(), created: new Date().toISOString(), params: p, result, saved: false, practical: 'nicht getestet', ki: true });
+      setIdea({ id: uid(), created: new Date().toISOString(), params: p, result, saved: false, practical: 'nicht getestet', ki: true, genMs: Date.now() - t0 });
     } catch (e) {
-      setErr(e.message);
+      const rec = e.rec || { stage: 'intern', error: e.message, type: 'labIdee' };
+      setErr(rec);
+      update(s => ({ ...s, labUsage: [...usage, ...(s.labUsage || [])].slice(0, 500), labLog: [labLogEntry(rec), ...(s.labLog || [])].slice(0, 30) }));
       if (p.format !== 'MS') {
-        const moves = labRuleSequence(p, state.labReview || {});
-        if (moves.length) setIdea({ id: uid(), created: new Date().toISOString(), params: p, result: { title: 'Bewegungsvorschlag ohne KI', idea: 'Nur regelbasiert ausgewählt, Texte fehlen. KI war nicht erreichbar: ' + e.message, moves, hook: '', caption: '', hashtags: [] }, saved: false, practical: 'nicht getestet', ki: false });
+        const moves = labDistributeClips(labRuleSequence(p, state.labReview || {}), p, state.labReview || {});
+        if (moves.length) setIdea({ id: uid(), created: new Date().toISOString(), params: p, result: { title: 'Bewegungsvorschlag ohne KI', idea: 'Nur regelbasiert ausgewählt, keine Texte. Grund: ' + (LAB_STAGE[rec.stage] || rec.stage) + '.', moves, hook: '', caption: '', hashtags: [] }, saved: false, practical: 'nicht getestet', ki: false });
       }
     }
     setBusy(false);
@@ -283,7 +322,7 @@ function LabGenerate({ state, update, gotoContent, start }) {
   const chips = (opts, k) => <div className="row wrap" style={{ margin: '4px 0' }}>{opts.map(o => <Tag key={o} on={form[k] === o} onClick={() => f(k, o)}>{o}</Tag>)}</div>;
   return <div data-lab-gen>
     <div className="sheet">
-      <Btn kind="primary" onClick={() => run(true)}>{busy ? 'Denke nach …' : 'SURPRISE ME'}</Btn>
+      <Btn kind="primary" onClick={() => run(true)}>{busy === 'surprise' ? 'Denke nach …' : 'SURPRISE ME'}</Btn>
       <div className="meta" style={{ marginTop: 10 }}>Format</div>
       <div className="row wrap" style={{ margin: '4px 0' }}>{LAB_FORMATS.map(([k, l]) => <Tag key={k} on={form.format === k} onClick={() => setForm({ ...form, format: k, realtime: k === 'F', videoSec: k === 'F' ? 60 : k === 'MS' ? 15 : 30, exerciseSec: k === 'F' ? 60 : 300 })}>{l}</Tag>)}</div>
       {form.format !== 'MS' && <label className="meta" style={{ display: 'flex', gap: 6, alignItems: 'center', textTransform: 'none', letterSpacing: 0 }}><input type="checkbox" checked={form.withStatement} onChange={e => f('withStatement', e.target.checked)} style={{ width: 18, height: 18 }} /> + Mini Statement</label>}
@@ -307,8 +346,10 @@ function LabGenerate({ state, update, gotoContent, start }) {
         {form.format === 'MS' && <><div className="meta">Tonalität</div>{chips(['Direkt', 'Trocken', 'Humorvoll', 'Frech', 'Persönlich', 'Nachdenklich', 'Entdramatisierend', 'Beobachtend'], 'tone')}
           <div className="meta">Statement-Typ</div>{chips(['ONE LINER', 'MINI STATEMENT', 'PERSÖNLICH', 'BEOBACHTUNG', 'FRAGE', 'AUFFORDERUNG', 'KONTRAST', 'MINI MONOLOG'], 'stype')}</>}
       </div>}
-      <div className="row" style={{ marginTop: 10 }}><Btn kind="primary" onClick={() => run(false)}>{busy ? 'Denke nach …' : 'Gezielt generieren'}</Btn></div>
-      {err && <div className="warn" data-lab-err>{err}</div>}
+      <div className="row" style={{ marginTop: 10 }}><Btn kind="primary" onClick={() => run(false)}>{busy === 'gezielt' ? 'Denke nach …' : 'Gezielt generieren'}</Btn></div>
+      {busy && <div className="hint" data-lab-busy>Claude arbeitet. Das dauert meist 15 bis 40 Sekunden.</div>}
+      {err && <div className="warn" data-lab-err><b data-lab-stage={err.stage}>{LAB_STAGE[err.stage] || err.stage}</b>: {err.error}
+        {(err.raw || err.stopReason) && <details style={{ marginTop: 4 }}><summary>Details</summary><div className="meta" style={{ textTransform: 'none', letterSpacing: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{err.stopReason ? 'stop_reason: ' + err.stopReason + '\n' : ''}{err.raw}</div></details>}</div>}
     </div>
     {idea && <LabResult idea={idea} state={state} update={update} setIdea={setAndKeep} gotoContent={gotoContent} onSave={save} />}
   </div>;
@@ -346,6 +387,7 @@ function LabCosts({ state }) {
     <div style={{ marginTop: 8 }}>Dieser Monat: <b>{m.length}</b> Aufrufe ({ideas} Ideen) · <b>{sum(m).toFixed(2).replace('.', ',')} $</b></div>
     <div>Pro Idee im Schnitt: {ideas ? (sum(m.filter(e => e.type !== 'labText')) / ideas * 100).toFixed(1).replace('.', ',') : '–'} Cent ($)</div>
     <div>Hochrechnung Monat: {(sum(m) / days * 30).toFixed(2).replace('.', ',')} $</div>
+    {(state.labLog || []).length > 0 && <details style={{ marginTop: 6 }}><summary className="meta">Fehlerprotokoll ({state.labLog.length})</summary>{state.labLog.slice(0, 10).map((l, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{(l.at || '').slice(0, 16).replace('T', ' ')} · {l.type} · {LAB_STAGE[l.stage] || l.stage}: {l.error}</div>)}</details>}
     <div className="meta" style={{ marginTop: 6 }}>Gesamt bisher: {u.length} Aufrufe · {sum(u).toFixed(2).replace('.', ',')} $ · Token rein {u.reduce((s, e) => s + e.in + e.cr + e.cw, 0)}, raus {u.reduce((s, e) => s + e.out, 0)}</div>
   </div>;
 }

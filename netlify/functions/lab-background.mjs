@@ -1,0 +1,21 @@
+// JOGA LAB: Hintergrundfunktion (läuft bis zu 15 Minuten statt 10 Sekunden).
+// Antwortet sofort mit 202, ruft Claude auf und legt das Ergebnis unter lab-jobs/<id> in Netlify Blobs ab.
+import { getStore } from '@netlify/blobs';
+import { runLab } from '../lib/lab-ai.mjs';
+
+export default async (req) => {
+  const pin = process.env.APP_PIN;
+  if (pin && (req.headers.get('x-joga-pin') || '') !== pin) return;
+  let body = {};
+  try { body = await req.json(); } catch (e) { return; }
+  const { jobId, type, params } = body;
+  if (!jobId || !/^[a-z0-9-]{6,60}$/i.test(jobId)) return;
+  const store = getStore('joga-lab');
+  await store.setJSON('job/' + jobId, { status: 'running', type, startedAt: new Date().toISOString() });
+  let rec;
+  try { rec = await runLab(type, params, { key: process.env.ANTHROPIC_API_KEY }); }
+  catch (e) { rec = { status: 'error', stage: 'intern', error: String(e && e.message || e), type }; }
+  await store.setJSON('job/' + jobId, rec);
+};
+
+export const config = { background: true };
