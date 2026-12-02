@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "build": "node build.js",
-    "dev": "node build.js && npx serve ."
+    "dev": "node build.js && npx serve .",
+    "test": "node tests/lab_core.test.js"
   },
   "keywords": [],
   "author": "",

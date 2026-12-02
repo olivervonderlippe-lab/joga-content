@@ -28,15 +28,15 @@ const EDGES = [
   ['STB', 'HO', 'Gesäß tief absinken lassen', 'Über die Beine aufrichten'],
   ['STB', 'LU', 'Füße und Hüfte zu einer Seite drehen, vorderes Knie beugen', 'Vorderes Bein strecken, Füße parallel drehen'],
   ['EB', 'LU', 'Freies Bein nach hinten absetzen', 'Hinteres Bein anheben'],
-  ['HO', 'SI', 'Gesäß hinter den Fersen auf den Boden setzen', 'Füße nah heranziehen, Gewicht nach vorn, in die Hocke kommen'],
-  ['HO', 'VF', 'Hände vor die Füße, Knie nacheinander ablegen', 'Zehen aufstellen, Gewicht nach hinten in die Hocke schieben'],
+  ['HO', 'SI', 'Hände hinter sich aufsetzen, Gesäß hinter den Fersen ablegen', 'Füße nah heranziehen, Hände vor die Füße, Gewicht nach vorn über die Füße schieben, in die Hocke kommen'],
+  ['HO', 'VF', 'Hände vor die Füße aufsetzen, Gewicht nach vorn, Knie nacheinander ablegen', 'Zehen aufstellen, Knie anheben, Füße in kleinen Schritten nach vorn zu den Händen setzen, Gesäß zwischen die Fersen absenken, Hände lösen'],
   ['HO', 'BE', 'Hände vor die Füße, Hüfte leicht anheben, Knie schweben', 'Füße zu den Händen, Gesäß absenken'],
   ['HO', 'DD', 'Hände vor die Füße, Füße zurücksetzen, Hüfte hoch', 'Füße zu den Händen laufen, Gesäß absenken'],
   ['LU', 'LL', 'Hinteres Knie ablegen', 'Hinteres Knie anheben, Ferse hoch'],
   ['LU', 'DD', 'Hände neben den vorderen Fuß, vorderen Fuß nach hinten setzen, Hüfte hoch', 'Einen Fuß zwischen die Hände setzen'],
   ['LU', 'PL', 'Hände neben den vorderen Fuß, vorderen Fuß nach hinten setzen', 'Einen Fuß zwischen die Hände setzen'],
   ['LL', 'VF', 'Hände unter die Schultern, vorderes Knie zurück neben das hintere', 'Ein Bein nach vorn zwischen die Hände setzen, hinteres Knie bleibt am Boden'],
-  ['LL', 'KN', 'Oberkörper aufrichten, vorderes Bein zurück neben das hintere Knie', 'Ein Bein nach vorn aufsetzen'],
+  ['LL', 'KN', 'Oberkörper aufrichten, vorderen Fuß zurücksetzen und Knie neben das hintere ablegen', 'Gewicht auf ein Knie, anderen Fuß nach vorn aufsetzen, Knie über dem Sprunggelenk'],
   ['KN', 'FS', 'Gesäß zu den Fersen sinken lassen', 'Hüfte nach vorn schieben, in den Kniestand aufrichten'],
   ['KN', 'VF', 'Hände nach vorn zum Boden, Hände unter die Schultern', 'Hände vom Boden lösen, Oberkörper aufrichten bis in den Kniestand'],
   ['FS', 'VF', 'Hüfte nach vorn über die Knie schieben, Hände unter die Schultern', 'Gesäß zu den Fersen zurückschieben'],
@@ -44,7 +44,7 @@ const EDGES = [
   ['VF', 'DD', 'Zehen aufstellen, Knie strecken, Hüfte hoch', 'Knie zum Boden ablegen'],
   ['VF', 'PL', 'Beine nacheinander nach hinten strecken', 'Knie ablegen'],
   ['VF', 'BA', 'Hüfte nach vorn sinken lassen, kontrolliert auf den Bauch ablegen', 'Hände unter die Schultern, in den Vierfüßler hochdrücken'],
-  ['VF', 'SI', 'Gesäß seitlich neben die Füße absetzen, Beine nach vorn holen', 'Zur Seite drehen, Hände und Knie aufsetzen'],
+  ['VF', 'SI', 'Gesäß seitlich neben die Füße absetzen, Hände stützen, Beine nach vorn holen', 'Beine seitlich anwinkeln, zur Seite drehen, Hände aufsetzen, auf die Knie kommen'],
   ['BE', 'PL', 'Knie strecken, Hüfte senken', 'Knie beugen, Hüfte leicht anheben'],
   ['BE', 'KR', 'Unter dem Körper durchdrehen (Under Switch)', 'Zurück durchdrehen in Beast'],
   ['PL', 'DD', 'Hüfte nach oben und hinten schieben', 'Hüfte nach vorn senken, Schultern über die Hände'],
@@ -59,7 +59,7 @@ const EDGES = [
   ['SI', 'S9', 'Beine in 90/90 legen', 'Beine nach vorn ausstrecken'],
   ['SI', 'KR', 'Hände hinter das Gesäß, Füße aufstellen, Hüfte knapp anheben', 'Gesäß absetzen'],
   ['S9', 'KN', 'Über das vordere Knie hochkommen in den Kniestand', 'Seitlich absetzen, Beine in 90/90 legen'],
-  ['SI', 'FS', 'Zur Seite drehen, auf die Knie kommen, Gesäß zu den Fersen', 'Gesäß seitlich neben die Füße absetzen'],
+  ['SI', 'FS', 'Beine seitlich anwinkeln, zur Seite drehen, auf die Knie kommen, Gesäß zu den Fersen', 'Gesäß seitlich neben die Füße absetzen, Beine nach vorn holen'],
   ['W1', 'LU', 'Hinteren Fuß aufdrehen, Ferse hoch', 'Hinteren Fuß im 45°-Winkel absetzen, Becken nach vorn'],
   ['W1', 'ST', 'Hinteren Fuß nach vorn zum vorderen setzen', 'Großen Schritt nach hinten, Fuß 45° ausgedreht'],
   ['W1', 'DD', 'Hände neben den vorderen Fuß, vorderen Fuß zurück, Hüfte hoch', 'Fuß zwischen die Hände, hintere Ferse absetzen, aufrichten'],
@@ -168,53 +168,148 @@ function doseFor(m, fmt, opt) {
   const d = m.doses || {};
   return d[fmt] || d.S || d.M || d.F;
 }
-function moveSec(m, d, val) {
-  const v = val != null ? val : d.max;
-  const both = m.side === 'js' || (m.side === 'alt' && m.count === 'je Seite');
-  if (d.t === 'w') return v * (d.spr || 3) * (both ? 2 : 1);
-  return v * (m.side === 'js' ? 2 : 1);
-}
+// Prüfkategorien getrennt: Bewegungsdaten (fachliche Freigabe), Übergang, Zeit, Dosierung, Inhalt, Format, Ausschluss.
+// Das technische Ergebnis (label) hängt nur an Übergang, Zeit, Dosierung, Format, Ausschluss und Inhalt.
+// Die fachliche Freigabe der Bewegungsdaten und die praktische Erprobung werden daneben ausgewiesen, nicht vermischt.
+const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang', zeit: 'Zeitvorgabe', dosierung: 'Dosierung', inhalt: 'Inhalt', format: 'Format', ausschluss: 'Ausschluss' };
 function validate(items, opt, review) {
-  opt = opt || {};
+  opt = opt || {}; const fmt = opt.format || 'S';
   const ms = items.map(it => ({ it, m: eff(it.id, review) }));
   const issues = [], trans = [];
   let status = 'erlaubt';
-  const add = (i, st, t) => { issues.push({ i, status: st, text: t }); status = worst(status, st); };
-  ms.forEach(({ m }, i) => {
-    if (!m) { add(i, 'nicht zulässig', 'Unbekannte Bewegung (keine ID in der Bibliothek)'); if (i > 0) trans.push(null); return; }
-    excluded(m, opt).forEach(w => add(i, 'nicht zulässig', m.name + ': ' + w));
-    if (m.review === 'abgelehnt') add(i, 'nicht zulässig', m.name + ' wurde abgelehnt');
-    else if (m.review !== 'frei') add(i, 'prüfbedürftig', m.name + ': noch nicht freigegeben');
-    if (m.count === 'offen') add(i, 'prüfbedürftig', m.name + ': unklar, ob die Wiederholungen insgesamt oder je Seite gelten');
-    if (opt.level === 1) Object.keys(AREA).forEach(k => { if (m.load[k] >= 4) add(i, 'prüfbedürftig', m.name + ': hohe Belastung ' + AREA[k] + (m.alt ? '. Alternative: ' + m.alt : '')); });
-    if (i > 0 && ms[i - 1].m) { const t = transition(ms[i - 1].m, m, opt); trans.push(t); status = worst(status, t.status); if (t.status !== 'erlaubt') add(i, t.status, 'Übergang: ' + t.text.join(' · ')); }
+  const add = (i, st, cat, t) => { issues.push({ i, status: st, cat, text: t }); if (cat !== 'daten') status = worst(status, st); };
+  ms.forEach(({ it, m }, i) => {
+    if (!m) { add(i, 'nicht zulässig', 'uebergang', 'Unbekannte Bewegung „' + it.id + '“ (keine ID in der Bibliothek)'); if (i > 0) trans.push(null); return; }
+    excluded(m, opt).forEach(w => add(i, 'nicht zulässig', 'ausschluss', m.name + ': ' + w));
+    if (m.review === 'abgelehnt') add(i, 'nicht zulässig', 'ausschluss', m.name + ' wurde abgelehnt');
+    else if (m.review !== 'frei') add(i, 'prüfbedürftig', 'daten', m.name);
+    if (m.count === 'offen') add(i, 'prüfbedürftig', 'dosierung', m.name + ': unklar, ob die Wiederholungen insgesamt oder je Seite gelten');
+    const d = doseFor(m, fmt, opt);
+    if (!d) add(i, 'nicht zulässig', 'format', m.name + ': keine Dosierung für ' + FMT[fmt]);
+    else if (it.dose != null && (it.dose < d.min || it.dose > d.max)) add(i, 'prüfbedürftig', 'dosierung', m.name + ': ' + it.dose + ' liegt außerhalb ' + d.min + '–' + d.max);
+    if (opt.level === 1) Object.keys(AREA).forEach(k => { if (m.load[k] >= 4) add(i, 'prüfbedürftig', 'uebergang', m.name + ': hohe Belastung ' + AREA[k] + (m.alt ? '. Alternative: ' + m.alt : '')); });
+    if (i > 0 && ms[i - 1].m) { const t = transition(ms[i - 1].m, m, opt); trans.push(t); if (t.status !== 'erlaubt') add(i, t.status, 'uebergang', (ms[i - 1].m.name + ' → ' + m.name + ': ') + t.text.join(' · ')); }
     else if (i > 0) trans.push(null);
   });
   for (let i = 2; i < ms.length; i++) {
     const w = [ms[i - 2].m, ms[i - 1].m, ms[i].m]; if (w.some(x => !x)) continue;
     Object.keys(AREA).forEach(k => {
-      if (w.every(x => x.load[k] >= 4)) add(i, 'nicht zulässig', AREA[k] + ': drei stark belastende Bewegungen hintereinander');
-      else if (w.reduce((s, x) => s + x.load[k], 0) >= 10) add(i, 'prüfbedürftig', AREA[k] + ': hohe Belastung über drei Bewegungen');
+      if (w.every(x => x.load[k] >= 4)) add(i, 'nicht zulässig', 'uebergang', AREA[k] + ': drei stark belastende Bewegungen hintereinander');
+      else if (w.reduce((s, x) => s + x.load[k], 0) >= 10) add(i, 'prüfbedürftig', 'uebergang', AREA[k] + ': hohe Belastung über drei Bewegungen');
     });
   }
+  // Format: Daily Moves überwiegend dynamisch
+  const known = ms.filter(x => x.m).map(x => x.m);
+  if (fmt === 'M' && known.length && known.filter(m => m.art === 'hold').length > known.length / 2) add(null, 'prüfbedürftig', 'format', 'Daily Moves besteht überwiegend aus gehaltenen Positionen');
+  if (fmt === 'F' && known.length > 2 && known.every(m => m.art === 'hold') && trans.every(t => !t || (t.steps || []).length === 0)) add(null, 'prüfbedürftig', 'format', 'Mini Flow ohne Bewegung zwischen den Haltungen');
+  const dur = durations(items, opt, review, trans);
+  if (opt.targetSec) {
+    const tgt = opt.realtime ? opt.videoTarget || opt.targetSec : opt.targetSec;
+    const ex = dur.exerciseSec;
+    if (Math.abs(ex - tgt) > Math.max(15, tgt * 0.15)) add(null, 'prüfbedürftig', 'zeit', 'Übungsdauer ' + ex + ' Sek. statt ' + tgt + ' Sek.');
+  }
+  if (opt.videoTarget && !opt.realtime && Math.abs(dur.videoSec - opt.videoTarget) > Math.max(5, opt.videoTarget * 0.2)) add(null, 'prüfbedürftig', 'zeit', 'Videolänge ' + dur.videoSec + ' Sek. statt ' + opt.videoTarget + ' Sek.');
+  if (opt.texts) checkClaims(opt.texts, dur).forEach(c => add(null, 'prüfbedürftig', 'inhalt', c.text));
   const label = status === 'erlaubt' || status === 'mit Zwischenschritt' ? 'PLAUSIBEL' : status === 'prüfbedürftig' ? 'PRÜFBEDÜRFTIG' : 'UNGEEIGNET';
-  return { status, label, issues, trans, ...durations(items, opt, review, trans) };
+  const unapproved = issues.filter(x => x.cat === 'daten').length;
+  return { status, label, issues, trans, unapproved, ...dur };
 }
-// Tatsächliche Übungsdauer und Videolänge getrennt. Bei Echtzeit (opt.realtime) sind beide gleich.
+// ---------- Zeit und Dosierung: eine Datenquelle ----------
+// Die Dosis jeder Bewegung im konkreten Ergebnis (item.dose) ist verbindlich. Bibliothekswerte sind nur Ausgangswerte.
+// Fehlt eine Dosis, gilt die Mitte des Bereichs (nicht das Maximum). Alles Weitere (Overlay, Manuskript, Zeiten) wird daraus berechnet.
+const T_SIDE = 3, T_STEP = 4, T_INTRO = 2;
+function resolvedDose(m, fmt, opt, val) { const d = doseFor(m, fmt, opt); if (!d) return null; return val != null ? val : Math.round((d.min + d.max) / 2); }
+function itemSec(m, fmt, opt, val) {
+  const d = doseFor(m, fmt, opt); if (!d) return 0;
+  const v = resolvedDose(m, fmt, opt, val);
+  const both = m.side === 'js' || (m.side === 'alt' && m.count === 'je Seite');
+  const s = d.t === 'w' ? v * (d.spr || 3) * (both ? 2 : 1) : v * (m.side === 'js' ? 2 : 1);
+  return s + (m.side === 'js' ? T_SIDE : 0);
+}
+// Statement-Anteil an der Videolänge: nur wenn es direkt gesprochen wird und nicht über der Bewegung liegt
+function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !== 'über der Bewegung' ? (plan.sec || 0) : 0; }
 function durations(items, opt, review, trans) {
   opt = opt || {}; const fmt = opt.format || 'S';
-  let ex = 0, vid = 0;
+  let ex = 0, clips = 0;
   items.forEach((it, i) => {
     const m = eff(it.id, review); if (!m) return;
-    const d = doseFor(m, fmt, opt); if (!d) return;
-    ex += moveSec(m, d, it.dose);
-    if (m.side === 'js') ex += 3;
-    if (i > 0 && trans && trans[i - 1]) ex += 4 * Math.max(1, trans[i - 1].via.length + 1);
-    vid += it.clip != null ? it.clip : (d.t === 'w' ? Math.max(3, 3 * (d.spr || 2)) : 3);
+    ex += itemSec(m, fmt, opt, it.dose);
+    if (i > 0 && trans && trans[i - 1]) ex += T_STEP * Math.max(1, (trans[i - 1].steps || []).length);
+    clips += it.clip != null ? it.clip : 3;
   });
-  if (opt.realtime) vid = ex;
-  return { exerciseSec: Math.round(ex), videoSec: Math.round(vid) };
+  const st = statementSec(opt.statementPlan);
+  const vid = opt.realtime ? ex + st : clips + T_INTRO + st;
+  return { exerciseSec: Math.round(ex), videoSec: Math.round(vid), statementSec: st };
 }
+// Dosierungen innerhalb der erlaubten Bereiche so anpassen, dass die Zieldauer getroffen wird.
+// Reicht das nicht, werden Bewegungen entfernt (nie unter minMoves). Liefert Hinweise für die Anzeige.
+function fitToTarget(items, opt, review) {
+  opt = opt || {}; const fmt = opt.format || 'S', target = opt.targetSec, notes = [];
+  if (!target) return { items, notes };
+  let list = items.map(it => { const m = eff(it.id, review); const d = m && doseFor(m, fmt, opt); return { ...it, dose: m && d ? resolvedDose(m, fmt, opt, it.dose) : it.dose }; });
+  const total = (l) => { const v = validateShape(l, opt, review); return v.exerciseSec; };
+  const scale = (l) => {
+    for (let pass = 0; pass < 3; pass++) {
+      const cur = total(l); if (Math.abs(cur - target) <= target * 0.08) break;
+      const fixed = l.reduce((s, it, i) => s + (i > 0 ? T_STEP : 0), 0);
+      const varPart = cur - fixed; if (varPart <= 0) break;
+      const f = Math.max(0.2, (target - fixed) / varPart);
+      l = l.map(it => { const m = eff(it.id, review); const d = m && doseFor(m, fmt, opt); if (!d) return it;
+        let v = it.dose * f; v = d.t === 'w' ? Math.round(v) : (v >= 20 ? Math.round(v / 5) * 5 : Math.round(v));
+        return { ...it, dose: Math.min(d.max, Math.max(d.min, v)) }; });
+    }
+    return l;
+  };
+  list = scale(list);
+  const minMoves = opt.minMoves || 3;
+  while (total(list) > target * 1.15 && list.length > minMoves) {
+    let bestI = -1, bestDiff = Infinity;
+    for (let i = 0; i < list.length; i++) { if (i === 0 && list.length > 1) continue; const l2 = list.filter((_, k) => k !== i); const d = Math.abs(total(l2) - target); if (d < bestDiff) { bestDiff = d; bestI = i; } }
+    if (bestI < 0) break;
+    const m = eff(list[bestI].id, review); notes.push((m ? m.name : list[bestI].id) + ' entfernt, damit die Zieldauer passt');
+    list = scale(list.filter((_, k) => k !== bestI));
+  }
+  const end = total(list);
+  if (end > target * 1.15) notes.push('Zieldauer überschritten: ' + Math.round(end) + ' statt ' + target + ' Sek.');
+  if (end < target * 0.85) notes.push('Zieldauer nicht erreicht: ' + Math.round(end) + ' statt ' + target + ' Sek. Mehr Bewegungen nötig.');
+  return { items: list, notes };
+}
+// Nur Übergänge und Zeiten (ohne Freigabe-Hinweise), für die Anpassung
+function validateShape(items, opt, review) {
+  const ms = items.map(it => eff(it.id, review)); const trans = [];
+  ms.forEach((m, i) => { if (i > 0) trans.push(m && ms[i - 1] ? transition(ms[i - 1], m, opt) : null); });
+  return durations(items, opt, review, trans);
+}
+// Lagen-Gruppen für Daily Stretch / Daily Moves: unnötige Wechsel vermeiden, Reihenfolge der ersten Nennung bleibt
+const GROUP = { RU: 'Rücken', SE: 'Seite', BA: 'Bauch', UD: 'Bauch', VF: 'Knie/Vierfüßler', KN: 'Knie/Vierfüßler', FS: 'Knie/Vierfüßler', LL: 'Knie/Vierfüßler', TA: 'Knie/Vierfüßler', BE: 'Stütz', PL: 'Stütz', UA: 'Stütz', DD: 'Stütz', SPH: 'Stütz', SPU: 'Stütz',
+  SI: 'Sitz', S9: 'Sitz', KR: 'Sitz', RT: 'Sitz', HO: 'Hocke', ST: 'Stand', STB: 'Stand', EB: 'Stand', LU: 'Stand', W1: 'Stand', W2: 'Stand', TRI: 'Stand', STU: 'Stuhl' };
+function groupByPosition(items, review) {
+  const g = items.map(it => { const m = eff(it.id, review); return m ? GROUP[m.pos] || m.pos : '?'; });
+  const order = []; g.forEach(x => { if (!order.includes(x)) order.push(x); });
+  const sorted = order.flatMap(o => items.filter((_, i) => g[i] === o));
+  const changed = sorted.some((it, i) => it !== items[i]);
+  return { items: sorted, changed };
+}
+// Overlay = Kernbotschaft ohne Zahlen + Dosis aus dem Datenfeld. So können Bild und Daten nicht auseinanderlaufen.
+const NUMRX = /(\b\d+([.,]\d+)?\s*(wiederholungen|wdh\.?|sekunden|sek\.?|minuten|minute|min\.?|mal\b|x\b|s\b)(\s*je\s*seite|\s*pro\s*seite)?)|\b\d+\s*$/gi;
+const stripNums = (t) => (t || '').replace(NUMRX, '').replace(/\s*[.,:;–-]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+function overlayText(it, m, fmt, opt) { const label = stripNums(it.label != null ? it.label : it.overlay); const d = m ? doseText(m, fmt, resolvedDose(m, fmt, opt, it.dose), opt) : ''; return [label, d].filter(Boolean).join(label && !/[.!?]$/.test(label) ? '. ' : ' '); }
+// Zeit- und Zahlenangaben in Texten gegen die berechneten Werte prüfen
+function timeClaims(text) {
+  const out = []; const rx = /(\d+([.,]\d+)?)\s*(minuten|minute|min\.?|sekunden|sek\.?)/gi; let x;
+  while ((x = rx.exec(text || ''))) { const n = parseFloat(x[1].replace(',', '.')); const unit = /^m/i.test(x[3]) ? 60 : 1; out.push({ sec: n * unit, raw: x[0] }); }
+  return out;
+}
+function checkClaims(fields, dur) {
+  const issues = [];
+  Object.entries(fields).forEach(([k, t]) => timeClaims(t).forEach(c => {
+    const ok = [dur.exerciseSec, dur.videoSec].some(v => v && Math.abs(c.sec - v) <= Math.max(10, v * 0.2));
+    if (!ok) issues.push({ field: k, text: k + ': „' + c.raw + '“ passt nicht (Übung ' + Math.round(dur.exerciseSec) + ' Sek., Video ' + Math.round(dur.videoSec) + ' Sek.)' });
+  }));
+  return issues;
+}
+const wordCount = (t) => (t || '').trim().split(/\s+/).filter(Boolean).length;
+const wordBudget = (sec) => Math.round(sec * 1.8);
 function doseText(m, fmt, val, opt) {
   const d = doseFor(m, fmt, opt); if (!d) return '';
   const v = val != null ? val : d.max;
@@ -223,5 +318,5 @@ function doseText(m, fmt, val, opt) {
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, route, bestRoute, fullPath, endPos, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
