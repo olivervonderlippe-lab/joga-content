@@ -1,6 +1,6 @@
 // Automatisierte Tests für den LAB-Kern (node tests/lab_core.test.js). Deckt die Fehlerbilder aus Live-Test 01 ab.
 const fs = require('fs'), path = require('path'), assert = require('assert');
-eval(fs.readFileSync(path.join(__dirname, '../src/lab_core.js'), 'utf8') + ';global.LAB=LAB;');
+eval(fs.readFileSync(path.join(__dirname, '../src/lab_lib.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../src/lab_core.js'), 'utf8') + ';global.LAB=LAB;global.LAB_LIB=LAB_LIB;');
 const L = global.LAB; let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 const rv = {}; const e = id => L.eff(id, rv);
 
@@ -88,9 +88,9 @@ t('Zeitaufschlüsselung: jede Sekunde genau einmal, Summe = Übungsdauer', () =>
   assert.strictEqual(v.exerciseSec, v.moveSec + v.sideSec + v.transSec);
   assert.strictEqual(tl[0].trans, 0, 'erste Bewegung hat keinen Übergang davor');
 });
-t('Übergang: 4 Sek. je Positionsschritt, 2 Sek. ohne Positionswechsel', () => {
+t('Übergang: Summe der Dauer je Übergangsschritt (Standard nach Qualität 3/4/6 Sek.), 2 Sek. ohne Positionswechsel', () => {
   const v = L.validate(FLOW, optF, rv);
-  v.trans.forEach((tr, i) => assert.strictEqual(v.timeline[i + 1].trans, tr.steps.length ? 4 * tr.steps.length : 2));
+  v.trans.forEach((tr, i) => { const exp = tr.free ? 0 : tr.steps.length ? tr.steps.reduce((s, x) => s + ({ 1: 3, 2: 4, 3: 6 })[x.q], 0) : 2; assert.strictEqual(v.timeline[i + 1].trans + (tr.sideSwitch ? 0 : 0), tr.sideSwitch ? 0 : exp); });
 });
 t('Echtzeit: Video = Übung, ohne Statement', () => { const v = L.validate(FLOW, optF, rv); assert.strictEqual(v.videoSec, v.exerciseSec); });
 t('Echtzeit mit direktem Statement am Anfang: Video = Übung + Statement', () => {
@@ -136,7 +136,7 @@ t('Down Dog → Beast: direkt über Knie beugen, nicht über die Hocke', () => {
   const tr = L.transition(e('ya1'), e('af5'), oF); assert.deepStrictEqual(tr.route, ['DD', 'BE']); assert.ok(/Knie beugen/.test(tr.steps[0].text));
 });
 t('Beast → Warrior II: über den Ausfallschritt, nicht über Hocke und Stand', () => {
-  const tr = L.transition(e('af5'), e('ya4'), oF); assert.ok(!tr.route.includes('HO') && !tr.route.includes('ST'), tr.route.join('>')); assert.ok(tr.route.includes('LU'));
+  const tr = L.transition(e('af5'), e('ya4'), oF); assert.ok(!tr.route.includes('HO') && !tr.route.includes('ST'), tr.route.join('>')); assert.ok(tr.route.includes('LU') || tr.route.includes('DD'), tr.route.join('>')); // seit V3 auch Beast → Down Dog → Step-through in Warrior II
 });
 t('Seitenblock: Warrior II rechts → Triangle rechts ohne Seitenwechsel', () => {
   const tr = L.transition(e('ya4'), e('ya5'), oF, 'R', 'R'); assert.strictEqual(tr.steps.length, 1); assert.ok(!tr.sideSwitch);
@@ -179,5 +179,68 @@ t('Alte gespeicherte Ideen ohne Seitenangabe rechnen wie bisher (beide Seiten je
 });
 t('Overlay bei einseitigem Schritt nennt die Seite statt „je Seite“', () => {
   assert.strictEqual(L.overlayText({ label: 'Öffnen', dose: 5, side: 'R' }, e('ya4'), 'F'), 'Öffnen. 5 Sek. rechts');
+});
+
+// ---------- Bibliothek V3 ----------
+const L0 = (() => { eval(fs.readFileSync(path.join(__dirname, '../src/lab_core.js'), 'utf8').replace('const LIB = typeof LAB_LIB', 'const LIB = null && typeof LAB_LIB') + ';global.__L0=LAB;'); return global.__L0; })();
+t('V3 rückwärtskompatibel: alle bisherigen Bewegungen unverändert (Ausführung, Version v, Positionen, Dosis, Belastung)', () => {
+  assert.strictEqual(L0.MOVES.length, 235);
+  L0.MOVES.forEach(a => { const b = L.BY_ID[a.id]; assert.ok(b, a.id); ['v', 'name', 'pos', 'inp', 'out', 'art', 'side', 'count', 'lvl', 'prio', 'fmt'].forEach(k => assert.deepStrictEqual(b[k], a[k], a.id + '.' + k)); assert.deepStrictEqual(b.doses, a.doses, a.id); assert.deepStrictEqual(b.load, a.load, a.id); });
+});
+t('V3 rückwärtskompatibel: Prüfstände bleiben gültig (Freigabe mit v bleibt frei, Alias setzt nichts zurück)', () => {
+  const review = { ya1: { status: 'frei', v: L0.BY_ID.ya1.v }, 'lab-highplank': { status: 'frei', v: L0.BY_ID['lab-highplank'].v } };
+  assert.strictEqual(L.eff('ya1', review).review, 'frei'); assert.strictEqual(L.eff('ya1', review).jogaName, 'Inverted V');
+  assert.strictEqual(L.eff('lab-highplank', review).review, 'frei');
+});
+t('V3 rückwärtskompatibel: alle bisherigen Übergangs-IDs bestehen mit gleichem Text; Prüfstand aus labEdgeReview gilt weiter', () => {
+  Object.keys(L0.EDGE_DIR).forEach(k => { assert.ok(L.EDGE_DIR[k], k); assert.strictEqual(L.EDGE_DIR[k].text, L0.EDGE_DIR[k].text, k); });
+  assert.strictEqual(L.edgeEff('DD>BE', { 'DD>BE': { status: 'frei', text: 'Knie beugen' } }).review, 'frei');
+  assert.strictEqual(L.edgeEff('DD>BE', { 'DD>BE': { status: 'frei', text: 'Knie beugen' } }).text, 'Knie beugen');
+});
+t('V3 rückwärtskompatibel: gespeicherte Idee (alte Schrittform) lässt sich weiter prüfen', () => {
+  const old = [{ id: 'r001-1', dose: 20, clip: 6, label: 'Arsch hoch' }, { id: 'r001-3', dose: 15, clip: 6 }, { id: 'ya4', side: 'R' }, { id: 'ya4', side: 'L' }];
+  const v = L.validate(old, { format: 'M', targetSec: 120, videoTarget: 30 }, {}); assert.ok(v.timeline.length === 4 && v.exerciseSec > 0);
+});
+t('Ebene C: Kantenrichtungen sind Verbindungselemente mit Art und Dauer; Dauer aus der Prüfung gilt', () => {
+  const e = L.EDGE_DIR['DD>BE']; assert.strictEqual(e.layer, 'C'); assert.ok(['organisch', 'funktionell'].includes(e.kind)); assert.ok(e.sec >= 2);
+  const tr = L.transition(e2('ya1'), e2('af5'), { edgeReview: { 'DD>BE': { status: 'frei', sec: 2 } } }); assert.strictEqual(L.validate([{ id: 'ya1' }, { id: 'af5' }], { format: 'F', realtime: true, edgeReview: { 'DD>BE': { status: 'frei', sec: 2 } } }, {}).timeline[1].trans, 2); assert.strictEqual(tr.steps[0].sec, 2);
+});
+function e2(id) { return L.eff(id, {}); }
+t('Verbindungselement: kompatible Position → keine zusätzliche Übergangszeit; Positionswechsel nötig → zählt weiter', () => {
+  let v = L.validate([{ id: 'lab-highplank' }, { id: 'v3-chaturanga', variant: 'knie' }, { id: 'v3-cobra' }], { format: 'F', realtime: true }, {});
+  assert.strictEqual(v.timeline[1].trans, 0); assert.strictEqual(v.timeline[2].trans, 0);
+  v = L.validate([{ id: 'ya1' }, { id: 'v3-chaturanga', variant: 'knie' }], { format: 'F', realtime: true }, {});
+  assert.ok(v.timeline[1].trans > 0, 'Down Dog → Plank muss gezählt werden');
+});
+t('Seitenwechsel getrennt ausgewiesen, nicht doppelt als Übergang', () => {
+  const v = L.validate([{ id: 'ya4', side: 'R' }, { id: 'ya5', side: 'R' }, { id: 'ya4', side: 'L' }, { id: 'ya5', side: 'L' }], { format: 'F', realtime: true }, {});
+  const z = v.timeline[2]; assert.strictEqual(z.trans, 0); assert.ok(z.side > 0);
+  assert.strictEqual(v.exerciseSec, v.moveSec + v.sideSec + v.transSec); assert.ok(v.sideSec > 0);
+});
+t('Varianten: eigene Position/Level/Belastung, eigener Prüfstand; Pflicht-Variante ohne Wahl ist prüfbedürftig', () => {
+  const k = L.effItem({ id: 'v3-deeplunge', variant: 'knie' }, {}), h = L.effItem({ id: 'v3-deeplunge', variant: 'hoch' }, {});
+  assert.strictEqual(k.pos, 'LL'); assert.strictEqual(h.pos, 'LU'); assert.ok(h.lvl > k.lvl); assert.strictEqual(h.name, 'Deep Lunge – Knie angehoben');
+  assert.strictEqual(L.effItem({ id: 'v3-deeplunge', variant: 'knie' }, { 'v3-deeplunge#knie': { status: 'frei' } }).variantReview, 'frei');
+  const v = L.validate([{ id: 'v3-deeplunge', side: 'R' }, { id: 'v3-deeplunge', side: 'L' }], { format: 'F', realtime: true }, {});
+  assert.ok(v.issues.some(x => /Variante nicht festgelegt/.test(x.text))); assert.notStrictEqual(v.label, 'UNGEEIGNET');
+});
+t('Belastung: einmal je Strecke, nach Dauer und Intensität (kurzer Sonnengruß ohne Handgelenk-Warnung)', () => {
+  const sa = L.validateCombo('k-sun-a', {}, {}); assert.ok(!sa.issues.some(x => /Handgelenke/.test(x.text)), JSON.stringify(sa.issues.map(x => x.text)));
+  const long = [{ id: 'lab-highplank', dose: 60 }, { id: 'kr3', dose: 60 }].map(x => x);
+  const v = L.validate(long, { format: 'M' }, {}); const w = v.issues.filter(x => /am Stück/.test(x.text)); const areas = w.map(x => x.text.split(':')[0]);
+  assert.strictEqual(new Set(areas).size, areas.length, 'je Bereich nur eine Meldung');
+});
+t('Gleiche Hinweise werden zusammengefasst', () => {
+  const v = L.validateCombo('k-sun-b', {}, {}); const texts = v.issues.map(x => x.status + x.text); assert.strictEqual(new Set(texts).size, texts.length);
+});
+t('Kombinationen: Sonnengruß A Stand → Stand, Flow Link als Verbindungselement Plank → Down Dog, Sonnengruß B mit offenen Punkten', () => {
+  const a = L.validateCombo('k-sun-a', {}, {}); assert.strictEqual(a.start, 'ST'); assert.strictEqual(a.end, 'ST'); assert.notStrictEqual(a.label, 'UNGEEIGNET');
+  const fl = L.BY_COMBO['k-flowlink']; assert.ok(fl.roles.includes('C')); const f = L.validateCombo('k-flowlink', {}, {}); assert.strictEqual(f.start, 'PL'); assert.strictEqual(f.end, 'DD');
+  const b = L.validateCombo('k-sun-b', {}, {}); assert.ok(b.issues.some(x => /Variante nicht festgelegt/.test(x.text))); assert.ok(L.BY_COMBO['k-sun-b'].openNotes.length >= 2);
+  assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei' } }).comboReview, 'frei');
+});
+t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freigabe', () => {
+  L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
+  L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, 'offen'); assert.ok(c.source && c.source.length); });
 });
 console.log(n, 'Tests bestanden');

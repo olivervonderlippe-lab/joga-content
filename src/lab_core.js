@@ -16,6 +16,9 @@ const SUPPORT = { ST: ['Füße'], STB: ['Füße'], EB: ['Fuß'], HO: ['Füße'],
   VF: ['Hände', 'Knie'], BE: ['Hände', 'Füße'], PL: ['Hände', 'Füße'], UA: ['Unterarme', 'Füße'], DD: ['Hände', 'Füße'], BA: ['Bauch'], RU: ['Rücken'],
   SE: ['Seite'], SI: ['Gesäß'], S9: ['Gesäß', 'Beine'], KR: ['Hände', 'Füße'], STU: ['Gesäß'], W1: ['Füße'], W2: ['Füße'], TRI: ['Füße', 'Hand'],
   TA: ['Bein', 'Hände'], UD: ['Hände', 'Fußrücken'], SPH: ['Hand', 'Füße'], SPU: ['Unterarm', 'Füße'], RT: ['Hände', 'Füße'] };
+// Bibliothek V3 (src/lab_lib.js): zusätzliche Positionen und Stützpunkte
+const LIB = typeof LAB_LIB !== 'undefined' ? LAB_LIB : null;
+if (LIB) { Object.assign(POS, LIB.positions); Object.assign(SUPPORT, LIB.support); }
 // Körperausrichtung
 const ORIENT = { BA: 'Bauch', RU: 'Rücken', SE: 'Seite', KR: 'Rücken', RT: 'Rücken', VF: 'Bauch', BE: 'Bauch', PL: 'Bauch', UA: 'Bauch', DD: 'Bauch', UD: 'Bauch', SPH: 'Seite', SPU: 'Seite' };
 // Direkte Übergänge mit Beschreibung je Richtung: [von, nach, Text von→nach, Text nach→von]
@@ -101,13 +104,17 @@ const parts = (t) => t.split(/,| dann /).length;
 const EDGE_LIST = [];
 EDGES.forEach(e => EDGE_LIST.push(e.concat(['v1'])));
 NEW_EDGES.forEach(e => EDGE_LIST.push(e.concat(['neu'])));
+// Neue Kanten überschreiben nie bestehende (gleiches Positionspaar wird übersprungen)
+if (LIB) LIB.edges.forEach(e => { if (!EDGE_LIST.some(x => (x[0] === e[0] && x[1] === e[1]) || (x[0] === e[1] && x[1] === e[0]))) EDGE_LIST.push(e.concat(['v3'])); });
+// Ebene C: jede Kantenrichtung ist ein Verbindungselement. kind: organisch (Qualität 1) oder funktionell; sec je Qualität, in der Prüfung änderbar.
+const Q_SEC = { 1: 3, 2: 4, 3: 6 };
 const EDGE_DIR = {}; // 'A>B' → { key, from, to, text, q, origin }
 EDGE_LIST.forEach(([a, b, ab, ba, origin]) => {
-  [[a, b, ab], [b, a, ba]].forEach(([x, y, t]) => { const key = x + '>' + y; EDGE_DIR[key] = { key, from: x, to: y, text: t, q: ORGANIC.has(key) ? 1 : parts(t) > 3 ? 3 : 2, origin }; });
+  [[a, b, ab], [b, a, ba]].forEach(([x, y, t]) => { const key = x + '>' + y; const q = ORGANIC.has(key) ? 1 : parts(t) > 3 ? 3 : 2; EDGE_DIR[key] = { key, layer: 'C', from: x, to: y, text: t, q, kind: q === 1 ? 'organisch' : 'funktionell', sec: Q_SEC[q], origin }; });
 });
 const QW = { 1: 1, 2: 1.4, 3: 2.5 }; // Gewicht bei der Wegwahl: organische Wege bevorzugen
 // Kante mit Prüfergebnis: { ...Kante, text, q, review: 'offen' | 'frei' | 'abgelehnt' }. Korrigierte Texte/Qualität gelten ab Freigabe.
-function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = (er || {})[key] || {}; return { ...e, text: r.text || e.text, q: r.q || e.q, review: r.status || 'offen' }; }
+function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = (er || {})[key] || {}; const q = r.q || e.q; return { ...e, text: r.text || e.text, q, kind: r.kind || (r.q ? (q === 1 ? 'organisch' : 'funktionell') : e.kind), sec: r.sec || (r.q ? Q_SEC[q] : e.sec), review: r.status || 'offen' }; }
 const GCACHE = new WeakMap(); const G0 = {};
 function graph(er) {
   const k = er || G0; if (GCACHE.has(k)) return GCACHE.get(k);
@@ -129,6 +136,24 @@ function route(a, b, er, avoid) {
 const STATUS = ['erlaubt', 'mit Zwischenschritt', 'prüfbedürftig', 'nicht zulässig'];
 const worst = (a, b) => STATUS.indexOf(a) >= STATUS.indexOf(b) ? a : b;
 const BY_ID = {}; MOVES.forEach(m => { BY_ID[m.id] = m; });
+// Bibliothek V3: Ebene, Rollen, Familie, Seitenbezug für bestehende Bewegungen (abgeleitet, ändern keine Ausführung und keine Version v);
+// Aliasse/JOGA-Namen (Paket P1, eigener Prüfstand); neue Bewegungen (P2) mit Herkunft, alle offen.
+const _travels = m => m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos;
+MOVES.forEach(m => {
+  if (m.lib) return;
+  m.layer = m.art === 'hold' ? 'A' : 'B';
+  m.roles = _travels(m) && m.art !== 'hold' ? [m.layer, 'C'] : [m.layer];
+  if (m.roles.includes('C')) m.conn = { from: m.pos, to: m.out[0], kind: 'choreografisch' };
+  if (LIB) { m.family = LIB.familyOf(m); m.sub = LIB.subOf(m); m.sideRef = LIB.sideRefOf(m); m.families = []; m.principles = []; m.derivedLib = ['family', 'sideRef', 'layer', 'roles']; }
+});
+const ALIAS = {};
+if (LIB) {
+  LIB.aliases.forEach(a => { const m = BY_ID[a.id]; if (!m) return; ALIAS[a.id] = a; m.jogaName = a.jogaName; m.aliases = (a.aliases || []).slice(); m.aliasBasis = a.basis; });
+  LIB.moves.forEach(m => { MOVES.push(m); BY_ID[m.id] = m; });
+}
+// Kombinationen (Ebene D)
+const COMBOS = LIB ? LIB.combos.slice() : [];
+const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
 // Bewegung mit Freigaben/Korrekturen aus dem App-Zustand zusammenführen. Korrigierte Felder gelten als bestätigt.
 // Wurde eine Bewegung nach der Freigabe geändert (höhere Version v), liegt sie wieder zur Prüfung vor.
 function eff(id, review) {
@@ -139,6 +164,19 @@ function eff(id, review) {
   const out = { ...m, ...(r.fields || {}), prov: { ...m.prov }, review: stale ? 'offen' : (r.status || 'offen'), changed: stale };
   Object.keys(r.fields || {}).forEach(k => { out.prov[k] = 'bestätigt'; });
   if (out.review === 'frei') Object.keys(out.prov).forEach(k => { out.prov[k] = 'bestätigt'; });
+  return out;
+}
+// Schritt mit Ausführungsvariante: Variante überschreibt Name, Beschreibung, Position, Ein-/Ausstieg, Stützpunkte, Level, Belastung, Dosis.
+// Prüfstand der Variante: review['<id>#<variante>'] (eigener Status).
+const VAR_FIELDS = ['name', 'desc', 'pos', 'inp', 'out', 'support', 'lvl', 'load', 'doses'];
+function effItem(it, review) {
+  const m = eff(it.id, review); if (!m) return null;
+  if (!it.variant || !m.variants) return m;
+  const v = m.variants.find(x => x.key === it.variant); if (!v) return { ...m, variantMissing: it.variant };
+  const out = { ...m, variantKey: v.key, baseName: m.name };
+  VAR_FIELDS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; });
+  const r = (review || {})[m.id + '#' + v.key];
+  out.variantReview = (r && r.status) || 'offen';
   return out;
 }
 const isOpen = m => Object.values(m.prov).includes('offen') || m.count === 'offen';
@@ -185,14 +223,18 @@ function bestRoute(a, b, er) { return fullPath(a, b, er); }
 // sa, sb: Seite der beiden Schritte ('R', 'L' oder leer = beide Seiten bzw. beidseitig)
 function transition(a, b, opt, sa, sb) {
   const er = opt && opt.edgeReview;
-  const out = { status: 'erlaubt', text: [], steps: [], via: [], route: null, unapproved: [], sideSwitch: false };
+  const out = { status: 'erlaubt', text: [], steps: [], via: [], route: null, unapproved: [], sideSwitch: false, free: false };
   const set = (st, t) => { out.status = worst(out.status, st); if (t) out.text.push(t); };
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
   const r = fullPath(a, b, er, sw); out.route = r;
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
-  for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key }); if (e.review !== 'frei') out.unapproved.push(e.key); }
+  for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key, sec: e.sec, kind: e.kind }); if (e.review !== 'frei') out.unapproved.push(e.key); }
+  // Choreografisches Verbindungselement (Rolle C): Ist die Position bereits kompatibel (kein Positionsschritt, kein Seitenwechsel),
+  // ist das Element selbst der Übergang → keine zusätzliche Übergangszeit. Sonst zählt der nötige Positionswechsel normal.
+  const isConn = (m) => (m.roles || []).includes('C');
+  out.free = r.length === 1 && !out.sideSwitch && (isConn(a) || isConn(b));
   if (out.sideSwitch) out.text.push('Seitenwechsel nach ' + SIDE_NAME[sb]);
   if (out.steps.some(x => x.q === 3)) out.text.push('Umständlicher Zwischenschritt');
   out.via = r.slice(1, -1);
@@ -224,7 +266,7 @@ const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang',
 const withEdges = (opt, review) => ({ ...(opt || {}), edgeReview: (opt && opt.edgeReview) || (review || {}).__edges || null });
 function validate(items, opt, review) {
   opt = withEdges(opt, review); const fmt = opt.format || 'S';
-  const ms = items.map(it => ({ it, m: eff(it.id, review) }));
+  const ms = items.map(it => ({ it, m: effItem(it, review) }));
   const issues = [], trans = [];
   let status = 'erlaubt';
   const add = (i, st, cat, t) => { issues.push({ i, status: st, cat, text: t }); if (cat !== 'daten') status = worst(status, st); };
@@ -243,13 +285,33 @@ function validate(items, opt, review) {
       t.unapproved.forEach(k => { if (!issues.some(x => x.cat === 'daten' && x.key === k)) { issues.push({ i, status: 'prüfbedürftig', cat: 'daten', key: k, text: 'Übergang ' + POS[EDGE_DIR[k].from] + ' → ' + POS[EDGE_DIR[k].to] }); } }); }
     else if (i > 0) trans.push(null);
   });
-  for (let i = 2; i < ms.length; i++) {
-    const w = [ms[i - 2].m, ms[i - 1].m, ms[i].m]; if (w.some(x => !x)) continue;
-    Object.keys(AREA).forEach(k => {
-      if (w.every(x => x.load[k] >= 4)) add(i, 'nicht zulässig', 'uebergang', AREA[k] + ': drei stark belastende Bewegungen hintereinander');
-      else if (w.reduce((s, x) => s + x.load[k], 0) >= 10) add(i, 'prüfbedürftig', 'uebergang', AREA[k] + ': hohe Belastung über drei Bewegungen');
-    });
-  }
+  // Belastung je Körperbereich: zusammenhängende Strecken mit Belastung ≥ 3 werden EINMAL bewertet,
+  // nach Dauer (Bewegungszeit inkl. Seitenwechsel), Intensität (0–5) und Anzahl aufeinanderfolgender Bewegungen.
+  // Belastungsdosis = Summe Intensität × Sekunden / 60 (z. B. 45 Sek. bei 4/5 = 3).
+  const tlL = timeline(items, opt, review, trans);
+  Object.keys(AREA).forEach(k => {
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const n = run.length, sec = run.reduce((s, x) => s + x.sec, 0), peak = Math.max(...run.map(x => x.l)), allHigh = run.every(x => x.l >= 4);
+        const dose = run.reduce((s, x) => s + x.l * x.sec, 0) / 60;
+        const txt = AREA[k] + ': ' + n + ' Bewegungen am Stück, ' + Math.round(sec) + ' Sek., Belastung bis ' + peak + '/5';
+        // Grenzwerte (Vorschlag, fachlich prüfbar): nicht zulässig ab 60 Sek. durchgehend ≥ 4/5; prüfbedürftig ab Belastungsdosis 3 oder 60 Sek.
+        if (allHigh && sec >= 60) add(run[n - 1].i, 'nicht zulässig', 'uebergang', txt + ' – zu lange ohne Entlastung');
+        else if (dose >= 3 || sec >= 60) add(run[n - 1].i, 'prüfbedürftig', 'uebergang', txt);
+      }
+      run = [];
+    };
+    ms.forEach(({ m }, i) => { if (m && m.load[k] >= 3) run.push({ i, l: m.load[k], sec: tlL[i].move + tlL[i].side }); else flush(); });
+    flush();
+  });
+  // Varianten: Pflicht-Variante nicht festgelegt, Variante unbekannt, Variante nicht freigegeben (eigener Prüfstand)
+  ms.forEach(({ it, m }, i) => {
+    if (!m) return;
+    if (m.variantRequired && !it.variant) issues.push({ i, status: 'prüfbedürftig', cat: 'daten', key: 'var:' + m.id, text: m.name + ': Variante nicht festgelegt (' + m.variants.map(v => v.name).join(' / ') + ')' });
+    else if (m.variantMissing) add(i, 'prüfbedürftig', 'format', m.name + ': unbekannte Variante ' + m.variantMissing);
+    else if (m.variantKey && m.variantReview !== 'frei') issues.push({ i, status: 'prüfbedürftig', cat: 'daten', key: 'var:' + m.id + '#' + m.variantKey, text: 'Variante ' + m.name });
+  });
   // Seitenlogik: jede einseitig ausgeführte Bewegung braucht die Gegenseite (gleich oft, gleiche Dosis)
   const sides = {};
   ms.forEach(({ it, m }, i) => { if (!m || !it.side) return; const x = sides[m.id] = sides[m.id] || { R: [], L: [], name: m.name }; x[it.side].push({ i, dose: it.dose }); });
@@ -271,8 +333,13 @@ function validate(items, opt, review) {
   if (opt.videoTarget && !opt.realtime && Math.abs(dur.videoSec - opt.videoTarget) > Math.max(5, opt.videoTarget * 0.2)) add(null, 'prüfbedürftig', 'zeit', 'Videolänge ' + dur.videoSec + ' Sek. statt ' + opt.videoTarget + ' Sek.');
   if (opt.texts) checkClaims(opt.texts, dur).forEach(c => add(null, 'prüfbedürftig', 'inhalt', c.text));
   const label = status === 'erlaubt' || status === 'mit Zwischenschritt' ? 'PLAUSIBEL' : status === 'prüfbedürftig' ? 'PRÜFBEDÜRFTIG' : 'UNGEEIGNET';
-  const unapproved = issues.filter(x => x.cat === 'daten' && !x.key).length, unapprovedTrans = issues.filter(x => x.cat === 'daten' && x.key).length;
-  return { status, label, issues, trans, unapproved, unapprovedTrans, ...dur };
+  // Identische Hinweise nur einmal anzeigen (mit Anzahl)
+  const seen = {};
+  for (let k = issues.length - 1; k >= 0; k--) { const x = issues[k]; const id = x.status + '|' + x.cat + '|' + x.text + '|' + (x.key || ''); if (seen[id]) { seen[id].n = (seen[id].n || 1) + 1; issues.splice(k, 1); } else seen[id] = x; }
+  issues.forEach(x => { if (x.n > 1) x.text += ' (' + x.n + '×)'; });
+  const unapproved = issues.filter(x => x.cat === 'daten' && !x.key).length, unapprovedTrans = issues.filter(x => x.cat === 'daten' && x.key && !x.key.startsWith('var:')).length;
+  const unapprovedVar = issues.filter(x => x.cat === 'daten' && x.key && x.key.startsWith('var:')).length;
+  return { status, label, issues, trans, unapproved, unapprovedTrans, unapprovedVar, ...dur };
 }
 // ---------- Zeit und Dosierung: eine Datenquelle ----------
 // Die Dosis jeder Bewegung im konkreten Ergebnis (item.dose) ist verbindlich. Bibliothekswerte sind nur Ausgangswerte.
@@ -295,7 +362,9 @@ function moveSec(m, fmt, opt, val, side) {
 const sideSec = (m, side) => m.side === 'js' && !side ? T_SIDE : 0; // Seitenwechsel innerhalb der Bewegung (nur wenn beide Seiten in einem Schritt)
 function itemSec(m, fmt, opt, val, side) { return moveSec(m, fmt, opt, val, side) + sideSec(m, side); }
 // Übergang VOR einer Bewegung: 4 Sek. je Positionsschritt, 2 Sek. ohne Positionswechsel
-const transSec = (t) => !t ? 0 : ((t.steps || []).length ? T_STEP * t.steps.length : T_SAME) + (t.sideSwitch && !(t.steps || []).length ? T_SIDE - T_SAME : 0);
+// Übergang VOR einer Bewegung: Summe der Dauer je Übergangsschritt (bewegungsspezifisch je Verbindung, Standard nach Qualität 3/4/6 Sek.),
+// ohne Positionswechsel 2 Sek., mit Seitenwechsel ohne Positionswechsel 3 Sek., direkt an ein Verbindungselement anschließend 0 Sek.
+const transSec = (t) => !t ? 0 : t.free ? 0 : (t.steps || []).length ? t.steps.reduce((s, x) => s + (x.sec || T_STEP), 0) : (t.sideSwitch ? T_SIDE : T_SAME);
 // Statement-Anteil an der Videolänge: nur wenn es direkt gesprochen wird und nicht über der Bewegung liegt
 function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !== 'über der Bewegung' ? (plan.sec || 0) : 0; }
 // Zeitaufschlüsselung je Bewegung. Jede Sekunde wird genau einmal gezählt:
@@ -305,9 +374,12 @@ function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !
 function timeline(items, opt, review, trans) {
   opt = opt || {}; const fmt = opt.format || 'S';
   return items.map((it, i) => {
-    const m = eff(it.id, review); if (!m) return { move: 0, side: 0, trans: 0, total: 0 };
-    const t = i > 0 && trans ? transSec(trans[i - 1]) : 0;
-    const mv = moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side);
+    const m = effItem(it, review); if (!m) return { move: 0, side: 0, trans: 0, total: 0 };
+    const tr = i > 0 && trans ? trans[i - 1] : null; const ts = transSec(tr);
+    // Seitenwechsel getrennt ausweisen: in der Bewegung (beide Seiten in einem Schritt) und zwischen zwei Schritten (Wechsel rechts/links).
+    // Ein Übergang mit Seitenwechsel zählt vollständig als Seitenwechsel, nicht zusätzlich als Übergang.
+    const sw = tr && tr.sideSwitch ? ts : 0, t = ts - sw;
+    const mv = moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side) + sw;
     return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
   });
 }
@@ -316,10 +388,31 @@ function durations(items, opt, review, trans) {
   const tl = timeline(items, opt, review, trans);
   const sum = (k) => tl.reduce((s, x) => s + x[k], 0);
   const ex = sum('total');
-  const clips = opt.realtime ? ex : items.reduce((s, it, i) => s + (eff(it.id, review) ? (it.clip != null ? it.clip : 3) : 0), 0);
+  const clips = opt.realtime ? ex : items.reduce((s, it, i) => s + (effItem(it, review) ? (it.clip != null ? it.clip : 3) : 0), 0);
   const st = statementSec(opt.statementPlan);
   const vid = opt.realtime ? ex + st : clips + T_INTRO + st;
   return { exerciseSec: ex, videoSec: Math.round(vid), statementSec: st, moveSec: sum('move'), sideSec: sum('side'), transSec: sum('trans'), introSec: opt.realtime ? 0 : T_INTRO, clipSec: clips, timeline: tl };
+}
+// Ebene D: Kombination in ausführbare Schritte auflösen. Verschachtelte Kombinationen (z. B. Flow Link) werden eingesetzt.
+// Schritte mit `open` (z. B. Wave Unload) sind nicht definiert: sie erscheinen als offen und werden nie ausgeführt.
+function comboItems(c, depth) {
+  const items = [], open = [];
+  (c.steps || []).forEach(st => {
+    if (st.open) { open.push(st.open); return; }
+    if (st.combo) { const sub = BY_COMBO[st.combo]; if (!sub || (depth || 0) > 3) { open.push(st.combo); return; } const r = comboItems(sub, (depth || 0) + 1); r.items.forEach(x => items.push({ ...x, side: x.side || st.side, fromCombo: st.combo })); r.open.forEach(o => open.push(o)); return; }
+    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), note: st.note || '' });
+  });
+  return { items, open };
+}
+// Prüfung einer Kombination als vollständiger Ablauf (Engine), plus Status der fachlichen Prüfung (labLibReview['combo:<id>']).
+function validateCombo(id, review, libReview, fmt) {
+  const c = BY_COMBO[id]; if (!c) return null;
+  const { items, open } = comboItems(c);
+  const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3 };
+  const v = validate(items, opt, review);
+  const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
+  const r = (libReview || {})['combo:' + id];
+  return { ...v, items, open, start: first ? first.pos : null, end: last ? endPos(last) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: (r && r.status) || 'offen' };
 }
 // Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
 function corridor(target, realtime) { const tol = realtime ? Math.max(4, target * 0.08) : Math.max(15, target * 0.15); return [target - tol, target + tol]; }
@@ -327,7 +420,7 @@ function corridor(target, realtime) { const tol = realtime ? Math.max(4, target 
 // Reicht das nicht, werden Bewegungen entfernt (nie unter minMoves). Liefert Hinweise für die Anzeige.
 function fitToTarget(items, opt, review) {
   opt = opt || {}; const fmt = opt.format || 'S', target = opt.targetSec, notes = [];
-  const dOf = (it) => { const m = eff(it.id, review); return m && doseFor(m, fmt, opt); };
+  const dOf = (it) => { const m = effItem(it, review); return m && doseFor(m, fmt, opt); };
   let list = items.map(it => { const d = dOf(it); return d ? { ...it, dose: naturalDose(d, it.dose != null ? it.dose : (d.min + d.max) / 2) } : it; });
   if (!target) return { items: list, notes };
   const [lo, hi] = corridor(target, opt.realtime);
@@ -363,7 +456,7 @@ function fitToTarget(items, opt, review) {
 // Nur Übergänge und Zeiten (ohne Freigabe-Hinweise), für die Anpassung
 function validateShape(items, opt, review) {
   opt = withEdges(opt, review);
-  const ms = items.map(it => eff(it.id, review)); const trans = [];
+  const ms = items.map(it => effItem(it, review)); const trans = [];
   ms.forEach((m, i) => { if (i > 0) trans.push(m && ms[i - 1] ? transition(ms[i - 1], m, opt, items[i - 1].side, items[i].side) : null); });
   return durations(items, opt, review, trans);
 }
@@ -371,7 +464,7 @@ function validateShape(items, opt, review) {
 const GROUP = { RU: 'Rücken', SE: 'Seite', BA: 'Bauch', UD: 'Bauch', VF: 'Knie/Vierfüßler', KN: 'Knie/Vierfüßler', FS: 'Knie/Vierfüßler', LL: 'Knie/Vierfüßler', TA: 'Knie/Vierfüßler', BE: 'Stütz', PL: 'Stütz', UA: 'Stütz', DD: 'Stütz', SPH: 'Stütz', SPU: 'Stütz',
   SI: 'Sitz', S9: 'Sitz', KR: 'Sitz', RT: 'Sitz', HO: 'Hocke', ST: 'Stand', STB: 'Stand', EB: 'Stand', LU: 'Stand', W1: 'Stand', W2: 'Stand', TRI: 'Stand', STU: 'Stuhl' };
 function groupByPosition(items, review) {
-  const g = items.map(it => { const m = eff(it.id, review); return m ? GROUP[m.pos] || m.pos : '?'; });
+  const g = items.map(it => { const m = effItem(it, review); return m ? GROUP[m.pos] || m.pos : '?'; });
   const order = []; g.forEach(x => { if (!order.includes(x)) order.push(x); });
   const sorted = order.flatMap(o => items.filter((_, i) => g[i] === o));
   const changed = sorted.some((it, i) => it !== items[i]);
@@ -414,5 +507,5 @@ function doseText(m, fmt, val, opt, side) {
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();

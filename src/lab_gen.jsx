@@ -49,7 +49,9 @@ function labCandidates(p, rv) {
   const opt = { format: p.format, excl: p.excl, equip: p.equip, level: p.level };
   const noForce = p.level < 3 ? ['Balance', 'Umkehrhaltungen', 'Armbalancen'] : [];
   return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
-    && LAB.excluded(m, opt).length === 0 && (!p.onlyApproved || m.review === 'frei'));
+    && LAB.excluded(m, opt).length === 0 && (!p.onlyApproved || m.review === 'frei')
+    // Bibliothek V3: neue Bewegungen erst nach fachlicher Freigabe; Bewegungen mit Pflicht-Variante erst, wenn der Generator Varianten wählen kann (P1-d)
+    && !(m.lib === 3 && m.review !== 'frei') && !m.variantRequired);
 }
 function labMoveLine(m, fmt) {
   const d = LAB.doseFor(m, fmt) || {};
@@ -97,7 +99,7 @@ function labDistributeClips(moves, p, rv) {
   const target = Math.max(moves.length * 2, (p.videoSec || 30) - LAB.T_INTRO - (p._stmtSec || 0));
   const sum = moves.reduce((s, x) => s + (x.clip || 0), 0);
   if (moves.every(x => x.clip != null) && Math.abs(sum - target) <= target * 0.2) return moves;
-  const w = moves.map(x => { const m = LAB.eff(x.id, rv); return m && (LAB.doseFor(m, p.format) || {}).t === 'w' ? 1.3 : 1; });
+  const w = moves.map(x => { const m = LAB.effItem(x, rv); return m && (LAB.doseFor(m, p.format) || {}).t === 'w' ? 1.3 : 1; });
   const tw = w.reduce((a, b) => a + b, 0);
   const out = moves.map((x, i) => ({ ...x, clip: Math.max(2, Math.round(target * w[i] / tw)) }));
   const diff = target - out.reduce((s, x) => s + x.clip, 0);
@@ -143,7 +145,9 @@ function labContentProblems(r, p, dur, statements) {
 // Prüfstand für Bewegungen (labReview) und Übergänge (labEdgeReview, eigener Schlüssel im App-Zustand)
 const labRv = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {} });
 // Name mit Seite und Dosis (Seite nur bei einseitig ausgeführten Schritten)
-const labSideName = (x) => x.side ? ' · ' + LAB.SIDE_NAME[x.side] : '';
+// Seite mit eindeutigem Bezug (Bibliothek V3, sideRef): „rechtes Bein vorn“ statt nur „rechts“
+const LAB_SIDE_REF = { 'vorderes Bein': (w) => w + 'es Bein vorn', Standbein: (w) => 'auf dem ' + w + 'en Bein', 'Stützseite': (w, s) => 'Stütze ' + s };
+const labSideName = (x, m) => { if (!x.side) return ''; const s = LAB.SIDE_NAME[x.side], w = x.side === 'R' ? 'recht' : 'link'; const f = m && LAB_SIDE_REF[m.sideRef]; return ' · ' + (f ? f(w, s) : s); };
 const labDoseOf = (m, p, x) => LAB.doseText(m, p.format, LAB.resolvedDose(m, p.format, {}, x.dose), {}, x.side);
 const LAB_SIDE_IN = { rechts: 'R', links: 'L' };
 const labStatements = (state) => state.content.filter(c => c.format === 'Statement' && (c.hook || c.title)).map(c => c.hook || c.title).slice(0, 40);
@@ -159,8 +163,8 @@ function labCaller(usage, run) {
 async function labContentPart(p, items, concept, notes, state, call) {
   const rv = labRv(state), statements = labStatements(state);
   const v = LAB.validate(items, labOpt(p), rv);
-  const manuscript = items.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return (i + 1) + '. ' + x.id + ' (unbekannt)'; const t = i > 0 ? v.trans[i - 1] : null;
-    return (t && t.steps && t.steps.length ? '   Übergang: ' + t.steps.map(z => z.text).join(', dann ') + '\n' : '') + (i + 1) + '. ' + m.name + labSideName(x) + ' – ' + labDoseOf(m, p, x) + ' – ' + LAB.POS[m.pos] + (t && t.sideSwitch ? ' (Seitenwechsel davor)' : ''); }).join('\n');
+  const manuscript = items.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return (i + 1) + '. ' + x.id + ' (unbekannt)'; const t = i > 0 ? v.trans[i - 1] : null;
+    return (t && t.steps && t.steps.length ? '   Übergang: ' + t.steps.map(z => z.text).join(', dann ') + '\n' : '') + (i + 1) + '. ' + m.name + labSideName(x, m) + ' – ' + labDoseOf(m, p, x) + ' – ' + LAB.POS[m.pos] + (t && t.sideSwitch ? ' (Seitenwechsel davor)' : ''); }).join('\n');
   const last = LAB.eff((items[items.length - 1] || {}).id, rv);
   const stmtSec = labStatementSec(p);
   const cParams = { format: p.format, formatName: labFmtName(p.format), withStatement: !!p.withStatement, theme: p.theme, situation: p.situation, manuscript, endsIn: last ? LAB.POS[LAB.endPos(last)] : '–',
@@ -240,8 +244,8 @@ function labValidateIdea(idea, state) {
 function labToPiece(idea, state, extra = {}) {
   const r = idea.result, p = idea.params, rv = labRv(state);
   const v = labValidateIdea(idea, state);
-  const shots = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return null; const ov = labOv(x, m, p.format); return { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + labSideName(x) + ' · ' + labDoseOf(m, p, x), speech: '', onscreen: ov, onscreenRequired: !!ov, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] }; }).filter(Boolean);
-  const manus = r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return ''; const ov = labOv(x, m, p.format); return (i + 1) + '. ' + m.name + labSideName(x) + ' – ' + labDoseOf(m, p, x) + (ov ? ' · Bild: „' + ov + '“' : ''); }).join('\n');
+  const shots = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return null; const ov = labOv(x, m, p.format); return { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + labSideName(x, m) + ' · ' + labDoseOf(m, p, x), speech: '', onscreen: ov, onscreenRequired: !!ov, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] }; }).filter(Boolean);
+  const manus = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return ''; const ov = labOv(x, m, p.format); return (i + 1) + '. ' + m.name + labSideName(x, m) + ' – ' + labDoseOf(m, p, x) + (ov ? ' · Bild: „' + ov + '“' : ''); }).join('\n');
   const script = ['JOGA LAB · ' + labFmtLabel(p), r.idea || '',
     v ? 'Video ca. ' + labMin(v.videoSec) + ' · Übung ca. ' + labMin(v.exerciseSec) + ' · Prüfung: ' + v.label + ' · praktisch nicht getestet' : 'Sprechdauer ca. ' + (r.speakSec || p.videoSec) + ' Sek.',
     manus ? '\nBEWEGUNGSMANUSKRIPT\n' + manus : '', r.statement ? '\nSTATEMENT (Vorschlag zur Freigabe)\n' + r.statement + (r.statementPlan ? '\nEinsatz: ' + r.statementPlan.mode + ', ' + r.statementPlan.at + (r.statementPlan.function ? ' – ' + r.statementPlan.function : '') : '') : '', r.coverMotif ? '\nCOVERMOTIV\n' + r.coverMotif : '', r.voiceover ? '\nVOICEOVER\n' + r.voiceover : '',
@@ -260,8 +264,8 @@ function LabShootView({ idea, state, onClose }) {
     <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 18 }}>{r.title}</b><button className="btn btn-sm" onClick={onClose}>Schließen</button></div>
     {r.hook && <div style={{ fontSize: 22, fontWeight: 800, margin: '12px 0', color: 'var(--accent)' }}>{r.hook}</div>}
     {r.statement && r.statementPlan && r.statementPlan.at === 'Anfang' && <div style={{ fontSize: 20, margin: '8px 0' }}>{r.statementPlan.mode === 'direkt' ? 'In die Kamera: ' : r.statementPlan.mode === 'voiceover' ? 'Voiceover: ' : 'Overlay: '}{r.statement}</div>}
-    {r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); if (!m) return null; return <div key={i} style={{ borderTop: '1px solid #333', padding: '12px 0' }}>
-      <div style={{ fontSize: 24, fontWeight: 800 }}>{i + 1}. {m.name}{labSideName(x)}</div>
+    {r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return null; return <div key={i} style={{ borderTop: '1px solid #333', padding: '12px 0' }}>
+      <div style={{ fontSize: 24, fontWeight: 800 }}>{i + 1}. {m.name}{labSideName(x, m)}</div>
       <div style={{ fontSize: 22 }}>{labDoseOf(m, p, x)}{m.side === 'js' && !x.side ? ' · Seitenwechsel' : ''}</div>
       {labOv(x, m, p.format) && <div style={{ fontSize: 18, color: '#ffb24d' }}>Bild: „{labOv(x, m, p.format)}“</div>}
       <div style={{ fontSize: 15, color: '#aaa' }}>{LAB.POS[m.pos]}{clipOf(x, i) ? ' · ' + clipOf(x, i) + ' Sek. im Video' : ''}</div>
@@ -354,12 +358,12 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
     </div>
     {p.format !== 'MS' && <div className="sheet" data-lab-manus>
       <h2>Bewegungsmanuskript</h2>
-      {r.moves.map((x, i) => { const m = LAB.eff(x.id, rv); const t = v && i > 0 ? v.trans[i - 1] : null;
+      {r.moves.map((x, i) => { const m = LAB.effItem(x, rv); const t = v && i > 0 ? v.trans[i - 1] : null;
         return <div key={i} data-lab-row={i} className="card slim" style={{ marginTop: 6 }}>
           {t && t.status !== 'erlaubt' && <div className="meta" style={{ color: LAB_STATUS_COL[t.status], textTransform: 'none', letterSpacing: 0 }}>↓ {t.status}: {t.text.join(' · ')}</div>}
           {t && t.status === 'erlaubt' && t.text.length > 0 && <div className="meta" data-lab-trans-text style={{ textTransform: 'none', letterSpacing: 0 }}>↓ {t.text.join(' · ')}</div>}
           {!m ? <div style={{ color: '#d0502f' }}>Unbekannte Bewegung „{x.id}“ (nicht in der Bibliothek)</div> : <>
-            <div className="row between" style={{ margin: 0 }}><b>{i + 1}. {m.name}{labSideName(x)}</b><span className="meta">{LAB.POS[m.pos]}</span></div>
+            <div className="row between" style={{ margin: 0 }}><b>{i + 1}. {m.name}{labSideName(x, m)}</b><span className="meta">{LAB.POS[m.pos]}</span></div>
             <div className="row wrap" style={{ margin: '4px 0 0', gap: 6, alignItems: 'center' }}>
               <input data-lab-dose type="number" value={LAB.resolvedDose(m, p.format, {}, x.dose)} onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, dose: e.target.value === '' ? null : Number(e.target.value) } : y))} style={{ width: 64 }} />
               <span className="meta">{(LAB.doseFor(m, p.format) || {}).t === 'w' ? 'Wdh.' : 'Sek.'}{x.side ? '' : m.side === 'js' ? ' je Seite' : m.count && m.count !== 'offen' ? ' ' + m.count : ''}</span>
