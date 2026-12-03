@@ -242,9 +242,10 @@ t('Kombinationen: Sonnengruß A Stand → Stand, Flow Link als Verbindungselemen
   const b = L.validateCombo('k-sun-b', {}, {}); assert.ok(b.issues.some(x => /Variante nicht festgelegt/.test(x.text))); assert.ok(L.BY_COMBO['k-sun-b'].openNotes.length >= 2);
   assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 2 } }).comboReview, 'frei');
 });
-t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freigabe', () => {
-  L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
-  L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, 'offen'); assert.ok(c.source && c.source.length); });
+t('Neue V3-Datensätze: offen, mit Herkunft und Paket; frei nur mit ausdrücklicher schriftlicher Freigabe', () => {
+  const ok = new Set(L.LIB.approvals.map(a => a.key));
+  L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, ok.has(m.id) ? 'frei' : 'offen', m.id); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
+  L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, ok.has('combo:' + c.id) ? 'frei' : 'offen', c.id); assert.ok(c.source && c.source.length); });
 });
 
 // ---------- Rückmeldung zu PR #27 ----------
@@ -340,9 +341,9 @@ t('Ausschluss nicht freigegebener Varianten und Korrekturbedarf', () => {
   assert.ok(L.validate([{ id: 'ya1' }], { format: 'F' }, { ya1: { status: 'korrektur' } }).issues.some(x => x.cat === 'daten'));
 });
 t('Bestehende Freigaben bleiben; nur korrigierte Datensätze liegen erneut vor', () => {
-  const rv = { ya1: { status: 'frei', v: L0.BY_ID.ya1.v }, st8: { status: 'frei', v: L0.BY_ID.st8.v }, 'combo:k-pendel': { status: 'frei', v: 1 } };
+  const rv = { ya1: { status: 'frei', v: L0.BY_ID.ya1.v }, st8: { status: 'frei', v: L0.BY_ID.st8.v }, 'combo:k-flowlink-flight': { status: 'frei', v: 2 } };
   assert.strictEqual(L.eff('ya1', rv).review, 'frei'); assert.strictEqual(L.eff('st8', rv).review, 'offen'); assert.ok(L.eff('st8', rv).changed);
-  assert.strictEqual(L.validateCombo('k-pendel', {}, rv).comboReview, 'frei', 'unveränderte Kombination bleibt frei');
+  assert.strictEqual(L.validateCombo('k-flowlink-flight', {}, rv).comboReview, 'frei', 'unveränderte Kombination bleibt frei');
   assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 1 } }).comboReview, 'offen', 'geänderter Ablauf liegt erneut vor');
 });
 t('Rückwärtskompatibel: ältere Ideen (Chaturanga ohne Variante, 90/90 in Daily Moves, Rotation ohne Variante) prüfbar ohne Absturz', () => {
@@ -350,7 +351,7 @@ t('Rückwärtskompatibel: ältere Ideen (Chaturanga ohne Variante, 90/90 in Dail
   ['M', 'F', 'S'].forEach(f => { const v = L.validate(old, { format: f }, {}); assert.strictEqual(v.timeline.length, 4); assert.ok(Number.isFinite(v.exerciseSec)); });
 });
 t('Sonnengruß B: Original nicht ausführbar, offene Entscheidungen sichtbar, Ground kein Standard; Kombinationen verweisen auf konkrete Bewegungen und Varianten', () => {
-  const b = L.validateCombo('k-sun-b', {}, {}); assert.strictEqual(b.label, 'UNVOLLSTÄNDIG'); assert.ok(b.open.every(x => /Flow Link/.test(x)));
+  const b = L.validateCombo('k-sun-b', {}, {}); assert.strictEqual(b.label, 'UNVOLLSTÄNDIG'); assert.ok(b.open.every(x => /Flow Link|Chaturanga: Variante/.test(x)) && b.open.some(x => /Chaturanga/.test(x)));
   assert.ok(!L.BY_COMBO['k-flowlink'].aliases.includes('Vinyasa')); assert.ok(/kein bestätigter Standard/.test(L.BY_COMBO['k-flowlink'].derivedFrom));
   ['k-sun-a', 'k-sun-a-plus', 'k-sun-b-ground', 'k-sun-b-flight', 'k-flowlink', 'k-flowlink-flight'].forEach(id => L.validateCombo(id, {}, {}).items.forEach(it => { const m = L.BY_ID[it.id]; assert.ok(m, id + ' ' + it.id); if (m.variantRequired) assert.ok(it.variant, id + ' ' + it.id + ' braucht Variante'); }));
   assert.strictEqual(L.libCheck().filter(x => x.rule === 'kombination' && x.level === 'fehler').length, 0);
@@ -424,5 +425,64 @@ t('Freigaben-Import: neu/gleich/Konflikt/veraltet/unbekannt; Konflikte nur auf W
   assert.strictEqual(live.labReview.ya5.status, 'frei', 'Eingabe unverändert (Sicherung möglich)');
   const old = L.exportReview({ labReview: { st8: { status: 'frei', v: 2 } } }, {}); assert.strictEqual(L.planImport(old, {}).items[0].action, 'veraltet', 'Freigabe einer alten Version wird nicht übernommen');
   assert.ok(L.planImport({ type: 'x' }, {}).error);
+});
+
+// ---------- Bündel A – Verbindungen und Wellen ----------
+const A_MOVES = L.MOVES.filter(m => m.pkg === 'A'), A_COMBOS = L.COMBOS.filter(c => c.pkg === 'A');
+t('Bündel A: neue Datensätze offen, mit Quelle; keine Konsistenzfehler; abgeleitete Ausführungen gesperrt', () => {
+  assert.ok(A_MOVES.length >= 15 && A_COMBOS.length >= 7);
+  A_MOVES.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(m.lib, 3); });
+  assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
+  ['a-pivot', 'a-ruvf'].forEach(id => { assert.ok(L.BY_ID[id].practical && !L.BY_ID[id].genLock, id); });
+  assert.ok(L.BY_ID['a-rockgetup'].repLock && L.BY_ID['a-rockgetup'].cycleDerived && !L.BY_ID['a-rockgetup'].cycle); assert.strictEqual(L.BY_ID['a-rockgetup'].doses.M.max, 1);
+  assert.match(L.BY_ID['a-rockgetup'].cycleDerived.back, /nicht auf die Halswirbelsäule/i); assert.strictEqual(L.BY_ID['a-rockgetup'].variants.length, 3);
+  A_MOVES.filter(m => Object.values(m.doses).some(d => d && d.t === 'w' && d.max > 1)).forEach(m => assert.ok(m.cycle, m.id + ': Wiederholungen brauchen Rückweg'));
+});
+t('Bündel A: Welle Ground über Knie-Stütz und Vierfüßler wie in der Quelle; Flight direkt Chaturanga → Upward Dog', () => {
+  const g = L.validateCombo('k-a-welle-ground', {}, {}); const r = (i) => g.trans[i - 1].route.join('>');
+  assert.strictEqual(r(3), 'PL>KP>BA'); assert.strictEqual(r(4), 'BA>VF>DD'); assert.strictEqual(g.startState, 'VB'); assert.strictEqual(g.exerciseSec, g.moveSec + g.sideSec + g.transSec);
+  const f = L.validateCombo('k-a-welle-flight', {}, {}); assert.strictEqual(f.timeline[3].trans, 0); assert.strictEqual(f.trans[3].steps.length, 1);
+});
+t('Bündel A: Erste Verbindung Stand → Stand über Knie-Plank, Verbindungselemente ohne Doppelzeit', () => {
+  const v = L.validateCombo('k-a-verbindung', {}, {}); assert.strictEqual(v.start, 'ST'); assert.strictEqual(v.end, 'ST');
+  assert.deepStrictEqual(v.trans.map(t => t.route.join('>')), ['KP>BA', 'BA>KP', 'VB']); assert.strictEqual(v.timeline[3].trans, 0);
+});
+t('Bündel A: Pivot wechselt die Seite ohne zusätzlichen Seitenwechsel; Pendel mit Horse Stance, offen bis Kniehaltung geklärt', () => {
+  const p = L.validateCombo('k-a-pivot', {}, {}); assert.ok(p.timeline.every(z => z.side === 0)); assert.notStrictEqual(p.label, 'UNGEEIGNET');
+  assert.match(L.BY_ID['a-pivot'].desc, /breiten neutralen Stand/); assert.ok(!/180/.test(L.BY_ID['a-pivot'].desc));
+  const d = L.validateCombo('k-pendel', {}, {}); assert.strictEqual(d.label, 'UNVOLLSTÄNDIG'); assert.ok(d.open.every(x => /Deep Lunge: Variante/.test(x)));
+  assert.strictEqual(L.BY_ID['a-horse'].state, 'STB-H'); assert.strictEqual(L.statePos('STB-H'), 'STB');
+});
+t('Bündel A: Zählweisen eindeutig (Sekunden, wo die Quelle keine Zählweise nennt)', () => {
+  assert.strictEqual(L.BY_ID['a-walkingdog'].doses.M.t, 's'); assert.strictEqual(L.BY_ID['a-horseshift'].doses.M.t, 's');
+  assert.match(L.doseText(L.BY_ID['a-crossgetup'], 'M', 3), /je Seite/); assert.ok(L.BY_ID['a-bodycircles'].countDef);
+});
+
+t('Bündel A Rückmeldung 03.12.: Pendel-Varianten, Horse-Wechsel, Body-Wave-Varianten, Freigabepaket', () => {
+  const dyn = L.validateCombo('k-pendel-dyn', {}, {}), gr = L.validateCombo('k-pendel-ground', {}, {});
+  assert.ok(dyn.items.filter(x => x.id === 'v3-deeplunge').every(x => x.variant === 'hoch')); assert.ok(gr.items.filter(x => x.id === 'v3-deeplunge').every(x => x.variant === 'knie'));
+  assert.notStrictEqual(dyn.label, 'UNVOLLSTÄNDIG'); assert.ok(gr.transSec > dyn.transSec, 'Ground: Knie anheben/ablegen als zusätzliche Übergänge');
+  assert.ok(/keine bestätigte Rekonstruktion/.test(L.BY_COMBO['k-pendel-dyn'].derivedFrom)); assert.strictEqual(L.validateCombo('k-pendel', {}, {}).label, 'UNVOLLSTÄNDIG', 'Videoreferenz bleibt offen');
+  const h = L.validateCombo('k-a-horsewechsel', {}, {}); assert.deepStrictEqual(h.trans.map(t => t.route.join('>')), ['W2>STB', 'STB>W2']); assert.ok(h.timeline.every(z => z.side === 0));
+  const bw = L.BY_ID['a-bodywave']; assert.ok(bw.variantRequired); assert.deepStrictEqual(bw.variants.map(v => v.src), ['Journeys', 'Werkstatt']);
+  assert.deepStrictEqual(L.COMBOS.filter(c => c.pack === 'A1').map(c => c.id).sort(), ['k-a-ignite', 'k-a-verbindung', 'k-a-vfdd', 'k-a-welle-flight', 'k-a-welle-ground']);
+  assert.strictEqual(L.BY_ID['a-ruvf'].side, 'js'); assert.match(L.BY_ID['a-ruvf'].desc, /Gewicht kontrolliert/);
+  assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
+});
+
+t('Schriftliche Freigaben 03.12. in den Daten: wirksam ohne App-Eintrag, nur bestätigte Felder, App-Prüfstände haben Vorrang', () => {
+  const h = L.eff('a-horse', {}); assert.strictEqual(h.review, 'frei'); assert.match(h.reviewVia, /03\.12\./);
+  assert.strictEqual(h.prov.doses, 'bestätigt'); assert.strictEqual(h.prov.load, 'abgeleitet', 'Belastung nicht pauschal bestätigt'); assert.strictEqual(h.prov.pos, 'abgeleitet');
+  assert.strictEqual(L.effItem({ id: 'a-rockgetup', variant: 'hocke' }, {}).variantReview, 'frei');
+  ['k-a-welle-ground', 'k-a-welle-flight', 'k-a-verbindung', 'k-a-vfdd', 'k-a-ignite'].forEach(id => assert.strictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  ['k-pendel-dyn', 'k-pendel-ground', 'k-a-pivot', 'k-a-horsewechsel', 'k-pendel'].forEach(id => assert.notStrictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  assert.strictEqual(L.eff('a-horse', { 'a-horse': { status: 'korrektur', note: 'x' } }).review, 'korrektur'); assert.strictEqual(L.eff('a-horse', { 'a-horse': { status: 'offen' } }).review, 'offen');
+  assert.strictEqual(L.eff('a-horse', { 'a-horse': { fields: { lvl: 3 } } }).review, 'offen', 'Feldkorrektur verlangt neue Freigabe');
+  assert.ok(L.BY_ID['a-rockgetup'].repLock); assert.strictEqual(L.eff('a-pivot', {}).review, 'frei'); assert.ok(!L.eff('a-pivot', {}).practicalOk); assert.ok(L.eff('a-pivot', { 'a-pivot': { practicalOk: true } }).practicalOk);
+  assert.strictEqual(L.eff('a-pivot', { 'a-pivot': { practicalOk: true } }).review, 'frei');
+  const d = L.BY_ID['a-horse'].doses; L.BY_ID['a-horse'].doses = { ...d, M: { t: 's', min: 10, max: 20 } };
+  assert.strictEqual(L.eff('a-horse', {}).review, 'offen', 'geänderter Datensatz: schriftliche Freigabe gilt nicht mehr'); L.BY_ID['a-horse'].doses = d;
+  assert.strictEqual(L.exportReview({}, {}).records.length, 0, 'Datenfreigaben brauchen keinen Export');
+  assert.strictEqual(L.eff('ya1', {}).review, 'offen', 'andere Bewegungen unberührt');
 });
 console.log(n, 'Tests bestanden');

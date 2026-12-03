@@ -168,26 +168,48 @@ const COMBOS = LIB ? LIB.combos.slice() : [];
 const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
 // Bewegung mit Freigaben/Korrekturen aus dem App-Zustand zusammenführen. Korrigierte Felder gelten als bestätigt.
 // Wurde eine Bewegung nach der Freigabe geändert (höhere Version v), liegt sie wieder zur Prüfung vor.
+// ---------- Schriftliche fachliche Freigaben in den Daten (03.12.) ----------
+// Gelten nur, solange der Datensatz unverändert ist (Fingerabdruck) und in der App kein eigener Prüfstand gesetzt wurde.
+// Eigene Freigaben, Korrekturen, Ablehnungen oder Feldkorrekturen in der App haben immer Vorrang.
+// scope: nur diese Felder gelten als bestätigt; alles Übrige bleibt abgeleitet gekennzeichnet.
+const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : 'move';
+function dataApproval(key) {
+  const a = (LIB ? LIB.approvals || [] : []).find(x => x.key === key); if (!a) return null;
+  const rec = reviewRecord(KIND_OF_KEY(key), key); if (!rec || rec.fp !== a.fp) return { ...a, stale: true };
+  return a;
+}
+// Wirksamer Prüfstand: Eintrag aus der App, sonst gültige schriftliche Freigabe
+function reviewOf(key, review) {
+  const r = (review || {})[key];
+  if (r && (r.status || Object.keys(r.fields || {}).length)) return r;
+  const a = dataApproval(key);
+  if (a && !a.stale) return { ...(r || {}), status: 'frei', v: key.startsWith('combo:') ? (BY_COMBO[key.slice(6)] || {}).v || 1 : key.includes('#') ? 1 : (BY_ID[key] || {}).v || 1, via: a.via, scope: a.scope, data: true };
+  return r;
+}
 function eff(id, review) {
   const m = BY_ID[id]; if (!m) return null;
-  const r = (review || {})[id];
+  const r = reviewOf(id, review);
   if (!r) return { ...m, review: 'offen', changed: false };
   const stale = r.status === 'frei' && (r.v || 1) < (m.v || 1);
   const out = { ...m, ...(r.fields || {}), prov: { ...m.prov }, review: stale ? 'offen' : (r.status || 'offen'), changed: stale };
+  if (r.practicalOk) out.practicalOk = true;
   Object.keys(r.fields || {}).forEach(k => { out.prov[k] = 'bestätigt'; });
-  if (out.review === 'frei') Object.keys(out.prov).forEach(k => { out.prov[k] = 'bestätigt'; });
+  if (out.review === 'frei' && r.data) { (r.scope || []).forEach(k => { if (out.prov[k]) out.prov[k] = 'bestätigt'; }); out.reviewVia = r.via; out.reviewScope = r.scope; }
+  else if (out.review === 'frei') Object.keys(out.prov).forEach(k => { out.prov[k] = 'bestätigt'; });
   return out;
 }
 // Schritt mit Ausführungsvariante: Variante überschreibt Name, Beschreibung, Position, Ein-/Ausstieg, Stützpunkte, Level, Belastung, Dosis.
 // Prüfstand der Variante: review['<id>#<variante>'] (eigener Status).
 const VAR_FIELDS = ['name', 'desc', 'pos', 'inp', 'out', 'support', 'lvl', 'load', 'doses', 'state', 'endState', 'sideRef', 'conn'];
 function effItem(it, review) {
-  const m = eff(it.id, review); if (!m) return null;
+  const m0 = eff(it.id, review); if (!m0) return null;
+  // via: Pflicht-Zwischenposition laut Quelle (z. B. „über den Vierfüßler in den Down Dog“)
+  const m = it.via ? { ...m0, viaPos: it.via } : m0;
   if (!it.variant || !m.variants) return m;
   const v = m.variants.find(x => x.key === it.variant); if (!v) return { ...m, variantMissing: it.variant };
   const out = { ...m, variantKey: v.key, baseName: m.name };
   VAR_FIELDS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; });
-  const r = (review || {})[m.id + '#' + v.key];
+  const r = reviewOf(m.id + '#' + v.key, review);
   out.variantReview = (r && r.status) || 'offen';
   if (v.handPos && it.hand && v.handPos[it.hand]) { out.hand = it.hand; out.name = v.name + ' (Hand ' + it.hand + ')'; }
   return out;
@@ -241,7 +263,9 @@ function transition(a, b, opt, sa, sb) {
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
-  const r = fullPath(a, b, er, sw); out.route = r;
+  let r = fullPath(a, b, er, sw);
+  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
+  out.route = r;
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
   for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key, sec: e.sec, kind: e.kind }); if (e.review !== 'frei') out.unapproved.push(e.key); }
   // Choreografisches Verbindungselement (Rolle C): Ist die Position bereits kompatibel (kein Positionsschritt, kein Seitenwechsel),
@@ -426,8 +450,10 @@ function comboItems(c, depth) {
   const items = [], open = [];
   (c.steps || []).forEach(st => {
     if (st.open || st.missing) { open.push(st.open || st.missing); return; }
+    // Pflicht-Variante ohne Festlegung: Schritt bleibt offen, die Kombination ist nicht ausführbar
+    if (st.ref && BY_ID[st.ref] && BY_ID[st.ref].variantRequired && !st.variant) open.push(BY_ID[st.ref].name + ': Variante nicht festgelegt');
     if (st.combo) { const sub = BY_COMBO[st.combo]; if (!sub || (depth || 0) > 3) { open.push(st.combo); return; } const r = comboItems(sub, (depth || 0) + 1); r.items.forEach(x => items.push({ ...x, side: x.side || st.side, fromCombo: st.combo })); r.open.forEach(o => open.push(o)); return; }
-    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), ...(st.phase ? { phase: st.phase, phaseSrc: st.phaseSrc || 'Quelle' } : {}), note: st.note || '' });
+    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), ...(st.phase ? { phase: st.phase, phaseSrc: st.phaseSrc || 'Quelle' } : {}), ...(st.via ? { via: st.via } : {}), ...(st.hand ? { hand: st.hand } : {}), note: st.note || '' });
   });
   return { items, open };
 }
@@ -438,10 +464,11 @@ function validateCombo(id, review, libReview, fmt) {
   const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3 };
   const v = validate(items, opt, review);
   const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
-  const r = (libReview || {})['combo:' + id];
+  const r = reviewOf('combo:' + id, libReview);
   const stale = r && r.status === 'frei' && (r.v || 1) < (c.v || 1);
   // Fehlende oder undefinierte Bausteine: Ablauf ist unvollständig und damit nicht ausführbar
   if (open.length) { v.status = 'prüfbedürftig'; v.label = 'UNVOLLSTÄNDIG'; }
+  else if (items.some(it => (BY_ID[it.id] || {}).genLock)) v.label = 'GESPERRT BIS ZUR PRÜFUNG';
   return { ...v, items, open, comboStale: !!stale, start: first ? first.pos : null, end: last ? endPos(last) : null, startState: first ? first.state : null, endState: last ? (last.endState || last.state) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: stale ? 'offen' : ((r && r.status) || 'offen') };
 }
 // Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
@@ -628,5 +655,5 @@ function applyImport(plan, state, takeConflicts, at) {
   });
   return { state: next, log };
 }
-return { exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { reviewOf, dataApproval, exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
