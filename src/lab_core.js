@@ -359,8 +359,8 @@ function validate(items, opt, review) {
   const sides = {};
   ms.forEach(({ it, m }, i) => { if (!m || !it.side) return; const x = sides[m.id] = sides[m.id] || { R: [], L: [], name: m.name }; x[it.side].push({ i, dose: it.dose }); });
   Object.values(sides).forEach(x => {
-    if (x.R.length !== x.L.length) add((x.R.length > x.L.length ? x.R : x.L).slice(-1)[0].i, 'prüfbedürftig', 'seite', x.name + ': ' + (x.R.length > x.L.length ? 'links' : 'rechts') + ' fehlt (' + x.R.length + '× rechts, ' + x.L.length + '× links)');
-    else x.R.forEach((r, k) => { const l = x.L[k]; if (r.dose != null && l.dose != null && r.dose !== l.dose) add(l.i, 'prüfbedürftig', 'seite', x.name + ': rechts ' + r.dose + ', links ' + l.dose); });
+    if (x.R.length !== x.L.length && !opt.oneSide) add((x.R.length > x.L.length ? x.R : x.L).slice(-1)[0].i, 'prüfbedürftig', 'seite', x.name + ': ' + (x.R.length > x.L.length ? 'links' : 'rechts') + ' fehlt (' + x.R.length + '× rechts, ' + x.L.length + '× links)');
+    else x.R.forEach((r, k) => { const l = x.L[k]; if (l && r.dose != null && l.dose != null && r.dose !== l.dose) add(l.i, 'prüfbedürftig', 'seite', x.name + ': rechts ' + r.dose + ', links ' + l.dose); });
   });
   // Format: Daily Moves überwiegend dynamisch
   const known = ms.filter(x => x.m).map(x => x.m);
@@ -461,7 +461,8 @@ function comboItems(c, depth) {
 function validateCombo(id, review, libReview, fmt) {
   const c = BY_COMBO[id]; if (!c) return null;
   const { items, open } = comboItems(c);
-  const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3 };
+  // oneSide: die Kombination beschreibt eine Seite, die Gegenseite folgt gespiegelt (Zeit = eine Seite)
+  const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3, oneSide: !!c.oneSide };
   const v = validate(items, opt, review);
   const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
   const r = reviewOf('combo:' + id, libReview);

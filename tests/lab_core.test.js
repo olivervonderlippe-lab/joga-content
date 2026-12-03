@@ -485,4 +485,25 @@ t('Schriftliche Freigaben 03.12. in den Daten: wirksam ohne App-Eintrag, nur bes
   assert.strictEqual(L.exportReview({}, {}).records.length, 0, 'Datenfreigaben brauchen keinen Export');
   assert.strictEqual(L.eff('ya1', {}).review, 'offen', 'andere Bewegungen unberührt');
 });
+
+// ---------- Bündel B – Stehende Flows ----------
+t('Bündel B: neue Datensätze mit Quelle, offen, keine Konsistenzfehler; Wiederholungen nur mit Rückweg; keine Duplikate bestehender Haltungen', () => {
+  const B = L.MOVES.filter(m => m.pkg === 'B'); assert.ok(B.length >= 14);
+  B.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(L.eff(m.id, {}).review, 'offen', m.id); });
+  B.filter(m => !m.openQ && Object.values(m.doses).some(d => d && d.t === 'w' && d.max > 1)).forEach(m => assert.ok(m.cycle, m.id));
+  assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
+  ['Warrior I', 'Warrior II', 'High Lunge', 'Chair', 'Side Angle', 'Reverse Warrior', 'Triangle'].forEach(n => assert.strictEqual(L.MOVES.filter(m => m.name === n).length, 1, n));
+  assert.ok(L.BY_ID['b-squatwaves'].openQ, 'Squat Waves: Ausführung offen');
+});
+t('Bündel B: Warrior Flow nutzt bestehende Bewegungen, beide Seiten, Ende Kindshaltung; Fold ↔ Low Lunge direkt', () => {
+  const w = L.validateCombo('k-b-warrior', {}, {}); assert.strictEqual(w.label, 'PLAUSIBEL'); assert.strictEqual(w.end, 'FS'); assert.ok(w.items.every(it => !/^b-/.test(it.id)));
+  assert.deepStrictEqual(w.trans.slice(0, 3).map(t => t.route.join('>')), ['DD>LU', 'LU>W1', 'W1>W2']);
+  const sp = L.validateCombo('k-b-spiral', {}, {}); assert.strictEqual(sp.trans[2].route.join('>'), 'VB>LL'); assert.strictEqual(sp.exerciseSec, sp.moveSec + sp.sideSec + sp.transSec);
+});
+t('Bündel B: Twist-Kette dreht rechts/links über die Mitte; Traveling Lunge Wave offen bis Kniehaltung geklärt; einseitige Kombinationen ohne Seitenfehler', () => {
+  const k = L.validateCombo('k-b-twistkette', {}, {}); assert.deepStrictEqual(k.items.map(x => x.side || '-'), ['-', 'R', '-', 'L', '-']); assert.strictEqual(k.label, 'PLAUSIBEL');
+  assert.strictEqual(L.validateCombo('k-b-traveling', {}, {}).label, 'UNVOLLSTÄNDIG');
+  ['k-b-spiral', 'k-b-dragon', 'k-b-linie'].forEach(id => assert.ok(!L.validateCombo(id, {}, {}).issues.some(x => x.cat === 'seite' && /fehlt/.test(x.text)), id));
+  assert.ok(L.BY_ID['b-halfsplit'].variants.some(v => v.key === 'fold'), 'Hamstring Fold als Variante, kein Duplikat');
+});
 console.log(n, 'Tests bestanden');
