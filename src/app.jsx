@@ -6758,9 +6758,9 @@ function App() {
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
-    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Änderungen in der Testumgebung gehen dabei verloren.')) return;
+    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Erhalten bleiben deine fachlichen Prüfstände der Testumgebung (Freigaben, Korrekturen, Übergänge, Atemwerte); alle übrigen Testdaten werden ersetzt.')) return;
     clearTimeout(timer.current); dirty.current = false; setSync('kopiert');
-    try { await api.seedFromLive(); await load(); } catch (e) { setSync('Kopie fehlgeschlagen: ' + e.message); }
+    try { const d = await api.seedFromLive(); await load(); if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n')); } catch (e) { setSync('Kopie fehlgeschlagen: ' + e.message); }
   };
 
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;

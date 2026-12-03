@@ -48,17 +48,53 @@ function LabFieldEdit({ m, k, onSave, onCancel }) {
   return <div data-lab-edit className="card slim" style={{ marginTop: 6, borderColor: 'var(--accent)' }}>{input}<div className="row" style={{ marginTop: 6 }}><Btn small kind="primary" onClick={() => onSave(v)}>Übernehmen</Btn><Btn small onClick={onCancel}>Abbrechen</Btn></div></div>;
 }
 
-function LabMoveCard({ m, setReview }) {
+// Bibliothek V3: Herkunft (wörtliche Quelle) neben den abgeleiteten Feldern
+function LabSource({ src }) {
+  if (!src || !src.length) return null;
+  return <div data-lab-source className="card slim" style={{ marginTop: 6, background: 'var(--panel2)' }}>
+    <div className="meta">Quelle (wörtlich)</div>
+    {src.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 2 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{x.ref}: </span>{x.text}</div>)}
+  </div>;
+}
+// Ausführungsvarianten mit eigenen Eigenschaften und eigenem Prüfstand (review['<id>#<key>'])
+function LabVariants({ m, rv, setReview }) {
+  if (!m.variants || !m.variants.length) return null;
+  return <div data-lab-variants style={{ marginTop: 6 }}>
+    <div className="meta">Varianten{m.variantRequired ? ' · Variante muss im Ablauf festgelegt werden' : ''}</div>
+    {m.variants.map(v => { const k = m.id + '#' + v.key, st = (rv[k] || {}).status || 'offen'; const diff = [v.pos && v.pos !== m.pos ? 'Position ' + LAB.POS[v.pos] : '', v.state && v.state !== (v.pos || m.pos) ? 'Zustand ' + LAB.stateName(v.state) : '', v.endState ? 'endet in ' + LAB.stateName(v.endState) : '', v.inp ? 'Einstieg aus ' + v.inp.map(x => LAB.POS[x]).join('/') : '', v.out ? 'weiter nach ' + v.out.map(x => LAB.POS[x]).join('/') : '', v.sideRef ? 'Seite = ' + v.sideRef : '', v.lvl ? 'Level ' + v.lvl : '', v.load ? 'Belastung ' + Object.keys(LAB_AREA).map(a => LAB_AREA[a] + ' ' + v.load[a]).join(' · ') : '', v.doses ? 'Dosis ' + Object.keys(LAB.FMT).filter(f => v.doses[f]).map(f => LAB.FMT[f].replace('Daily ', '') + ' ' + labDose(v.doses[f])).join(', ') : ''].filter(Boolean).join(' · ');
+      return <div key={v.key} data-lab-variant={k} className="card slim" style={{ marginTop: 4, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+        <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 14 }}>{v.name}</b><span className="meta">{st}</span></div>
+        <div style={{ fontSize: 13 }}>{v.desc}</div>
+        {v.next && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{v.next}</div>}
+        {v.handPos && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Handposition: {Object.values(v.handPos).join(' / ')}. {v.handPosNote}</div>}
+        {(rv[k] || {}).note && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Korrekturbedarf: {(rv[k] || {}).note}</div>}
+        {diff && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>abgeleitet: {diff}</div>}
+        <div className="row" style={{ marginTop: 4 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setReview(k, r => ({ ...r, status: 'frei', v: 1 }))}>✓ Variante freigeben</Btn><Btn small onClick={() => { const n = prompt('Korrekturbedarf für „' + v.name + '“ (kurz beschreiben):', (rv[k] || {}).note || ''); if (n != null) setReview(k, r => ({ ...r, status: 'korrektur', note: n })); }}>Korrektur</Btn><Btn small onClick={() => setReview(k, r => ({ ...r, status: 'abgelehnt' }))}>✗</Btn>{st !== 'offen' && <Btn small onClick={() => setReview(k, () => ({ status: 'offen' }))}>Zurücksetzen</Btn>}</div>
+      </div>; })}
+  </div>;
+}
+// Prüfkategorie für die gezielte Paketfreigabe (Korrektur 02.12.)
+const labCat = (m) => m.review === 'frei' ? 'frei' : m.review === 'korrektur' ? 'korrektur' : m.review === 'abgelehnt' ? 'abgelehnt' : (m.openQ || m.count === 'offen') ? 'fachlich offen' : 'ungeprüft';
+const LAB_CAT_COL = { frei: '#3a9d5d', korrektur: '#c9a227', abgelehnt: '#d0502f', 'fachlich offen': '#d0502f', 'ungeprüft': undefined };
+function LabMoveCard({ m, setReview, rv, picked, onPick }) {
   const [edit, setEdit] = useState(null);
   const [more, setMore] = useState(false);
   const srcLabel = m.src.split(',').map(s => s.startsWith('fb:') ? 'Flow Builder' : s.startsWith('yin:') ? 'Journeys Yin' : s === 'ref001' ? 'Referenz 001' : s).filter((x, i, a) => a.indexOf(x) === i).join(' + ');
-  const border = m.review === 'frei' ? '#3a9d5d' : m.review === 'abgelehnt' ? '#d0502f' : undefined;
+  const cat = labCat(m); const border = LAB_CAT_COL[cat];
+  const rr = (rv || {})[m.id] || {};
   return (
     <div data-lab-move={m.id} className="card slim" style={{ marginTop: 8, borderColor: border, opacity: m.review === 'abgelehnt' ? 0.6 : 1 }}>
       <div className="row between" style={{ margin: 0, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
-          <div className="hook">{m.name}</div>
-          <div className="meta">{m.fam} · {srcLabel} · Prio {m.prio}{m.review === 'frei' ? ' · freigegeben' : m.review === 'abgelehnt' ? ' · abgelehnt' : ''}{m.v > 1 && m.review === 'offen' ? ' · überarbeitet' : ''}</div>
+          <div className="row" style={{ margin: 0, gap: 6, alignItems: 'center' }}>{onPick && <input type="checkbox" data-lab-pick={m.id} disabled={cat === 'fachlich offen' || cat === 'frei' || LAB.isOpen(m)} checked={!!picked} onChange={() => onPick(m.id)} title={cat === 'fachlich offen' ? 'Fachlich offen: einzeln entscheiden' : LAB.isOpen(m) ? 'Offene Annahmen (rot) zuerst korrigieren' : 'Für die Paketfreigabe auswählen'} />}<div className="hook">{m.name}</div></div>
+          <div className="meta" data-lab-cat={cat}>{m.fam} · {m.lib ? 'Bibliothek V3 · ' + m.pkg : srcLabel} · Prio {m.prio} · {cat}{m.changed ? ' · nach Freigabe geändert' : ''}</div>
+          {m.patch && <div className="meta" data-lab-patch style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Geändert {m.patch}: {m.patchWhy}</div>}
+          {m.openQ && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Fachlich offen: {m.openQ}</div>}
+          {rr.status === 'korrektur' && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Korrekturbedarf: {rr.note || '–'}</div>}
+          <div className="meta" data-lab-libinfo style={{ textTransform: 'none', letterSpacing: 0 }}>Ebene {m.layer}{(m.roles || []).length > 1 ? ' (auch ' + m.roles.filter(x => x !== m.layer).map(x => x === 'C' ? 'Verbindungselement' : x).join(', ') + ')' : ''} · {m.family}{m.sub ? ' / ' + m.sub : ''}{m.sideRef ? ' · Seite = ' + m.sideRef : ''}{m.jogaName && m.jogaName !== m.name ? ' · JOGA: ' + m.jogaName : ''}{(m.aliases || []).length ? ' · auch: ' + m.aliases.join(', ') : ''}</div>
+          <div className="meta" data-lab-state style={{ textTransform: 'none', letterSpacing: 0 }}>Körperzustand: {LAB.stateName(m.state)}{m.endState && m.endState !== m.state ? ' → endet in ' + LAB.stateName(m.endState) : ''}{m.weight ? ' · Gewicht: ' + m.weight : (LAB.STATES[m.state] || {}).weight ? ' · Gewicht: ' + LAB.STATES[m.state].weight : ''}</div>
+          {(m.oneWay || m.cycle || m.dynVariant || m.staticOf || m.decided || m.derivedText || m.countDef || m.repLock) && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{[m.oneWay, m.cycle ? 'Rückbewegung: ' + m.cycle.back + (m.cycle.note ? ' (' + m.cycle.note + ')' : '') : '', m.dynVariant ? 'Dynamische Variante: ' + (LAB.BY_ID[m.dynVariant] || {}).name : '', m.staticOf ? 'Statische Haltung: ' + (LAB.BY_ID[m.staticOf] || {}).name : '', m.decided, m.derivedText, m.countDef ? 'Zählweise: ' + m.countDef : '', m.repLock, m.genLock].filter(Boolean).join(' · ')}</div>}
+          {m.cycleProposal && <div className="meta" data-lab-proposal style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Rückweg – {m.cycleProposal}</div>}
         </div>
       </div>
       <div className="row wrap" style={{ margin: '6px 0 0', gap: 5 }}>
@@ -69,8 +105,11 @@ function LabMoveCard({ m, setReview }) {
       {(m.note || m.desc || (m.cues || []).length > 0) && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6, cursor: 'pointer' }} onClick={() => setMore(!more)}>
         {m.note && m.note !== m.desc ? <span style={{ color: 'var(--text)' }}>{m.note} </span> : null}{more ? <>{m.desc && <div>{m.desc}</div>}{(m.cues || []).map((c, i) => <div key={i}>– {c}</div>)}</> : (m.desc || (m.cues || []).length) ? <span style={{ color: 'var(--accent)' }}>Beschreibung ›</span> : null}
       </div>}
+      <LabSource src={m.source} />
+      <LabVariants m={m} rv={rv || {}} setReview={setReview} />
       <div className="row" style={{ marginTop: 8 }}>
         <Btn small kind={m.review === 'frei' ? 'primary' : undefined} onClick={() => setReview(m.id, r => ({ ...r, status: 'frei', v: m.v || 1 }))}>✓ Freigeben</Btn>
+        <Btn small onClick={() => { const n = prompt('Korrekturbedarf für „' + m.name + '“ (kurz beschreiben):', rr.note || ''); if (n != null) setReview(m.id, r => ({ ...r, status: 'korrektur', note: n })); }}>Korrekturbedarf</Btn>
         <Btn small onClick={() => setReview(m.id, r => ({ ...r, status: 'abgelehnt' }))}>✗ Ablehnen</Btn>
         {m.review !== 'offen' && <Btn small onClick={() => setReview(m.id, r => ({ ...r, status: 'offen' }))}>Zurücksetzen</Btn>}
       </div>
@@ -82,17 +121,18 @@ const LAB_Q = { 1: 'organisch', 2: 'funktionell', 3: 'umständlich' };
 // Ein Übergang (eine Richtung) in der Prüfliste: Text und Qualität korrigierbar, freigeben oder ablehnen
 function LabEdgeCard({ e, setEdge, pick, picked }) {
   const [edit, setEdit] = useState(false);
-  const [txt, setTxt] = useState(e.text), [q, setQ] = useState(e.q);
+  const [txt, setTxt] = useState(e.text), [q, setQ] = useState(e.q), [sec, setSec] = useState(e.sec);
   const col = e.review === 'frei' ? '#5a9e5a' : e.review === 'abgelehnt' ? '#d0502f' : undefined;
   return <div className="card slim" data-lab-edge={e.key} style={{ marginTop: 6, borderColor: col }}>
     <div className="row between" style={{ margin: 0, alignItems: 'center' }}>
       <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{e.review === 'offen' && <input type="checkbox" checked={picked} onChange={() => pick(e.key)} style={{ width: 18, height: 18 }} />}<b>{LAB.POS[e.from]} → {LAB.POS[e.to]}</b></label>
-      <span className="meta">{e.origin === 'neu' ? 'NEU · ' : ''}{LAB_Q[e.q]} · {e.review}</span>
+      <span className="meta">{e.origin === 'neu' ? 'NEU · ' : e.origin === 'v3' ? 'NEU V3 · ' : ''}{LAB_Q[e.q]} · {e.sec} Sek. · {e.review}</span>
     </div>
     {!edit ? <div style={{ fontSize: 14, marginTop: 2 }}>{e.text}</div> : <div>
       <textarea rows={2} value={txt} onChange={x => setTxt(x.target.value)} />
-      <div className="row wrap" style={{ margin: '4px 0' }}>{[1, 2, 3].map(k => <Tag key={k} on={q === k} onClick={() => setQ(k)}>{LAB_Q[k]}</Tag>)}</div>
-      <div className="row"><Btn small kind="primary" onClick={() => { setEdge(e.key, r => ({ ...r, text: txt.trim() || undefined, q, status: 'frei' })); setEdit(false); }}>Korrigiert freigeben</Btn><Btn small onClick={() => setEdit(false)}>Abbrechen</Btn></div>
+      <div className="row wrap" style={{ margin: '4px 0' }}>{[1, 2, 3].map(k => <Tag key={k} on={q === k} onClick={() => { setQ(k); setSec(LAB.Q_SEC[k]); }}>{LAB_Q[k]}</Tag>)}</div>
+      <div className="row wrap" style={{ margin: '4px 0', alignItems: 'center' }} data-lab-edgesec><span className="meta">Dauer</span>{[2, 3, 4, 5, 6, 8].map(k => <Tag key={k} on={sec === k} onClick={() => setSec(k)}>{k} Sek.</Tag>)}</div>
+      <div className="row"><Btn small kind="primary" onClick={() => { setEdge(e.key, r => ({ ...r, text: txt.trim() || undefined, q, sec, status: 'frei' })); setEdit(false); }}>Korrigiert freigeben</Btn><Btn small onClick={() => setEdit(false)}>Abbrechen</Btn></div>
     </div>}
     {!edit && <div className="row wrap" style={{ marginTop: 4 }}>
       <Btn small kind={e.review === 'frei' ? 'primary' : undefined} onClick={() => setEdge(e.key, r => ({ ...r, status: 'frei' }))}>✓ Freigeben</Btn>
@@ -135,7 +175,7 @@ function LabTransitionTest({ state, update }) {
     <div className="sheet" data-lab-edges>
       <h2>Übergänge prüfen</h2>
       <div className="hint">{nFree} von {edges.length} Übergängen fachlich freigegeben. Alle Übergänge sind abgeleitet; „NEU“ = in P1-c ergänzt. Nicht freigegebene Übergänge werden genutzt, aber im Ergebnis als „nicht freigegeben“ ausgewiesen. Abgelehnte werden nicht mehr verwendet.</div>
-      <div className="row wrap" style={{ margin: '6px 0' }}>{['offen', 'frei', 'abgelehnt', 'alle'].map(x => <Tag key={x} on={st === x} onClick={() => setSt(x)}>{x}</Tag>)}<span style={{ width: 8 }} />{[['alle', 'alle'], ['neu', 'neu'], ['v1', 'bisher']].map(([k, l]) => <Tag key={k} on={orig === k} onClick={() => setOrig(k)}>{l}</Tag>)}</div>
+      <div className="row wrap" style={{ margin: '6px 0' }}>{['offen', 'frei', 'abgelehnt', 'alle'].map(x => <Tag key={x} on={st === x} onClick={() => setSt(x)}>{x}</Tag>)}<span style={{ width: 8 }} />{[['alle', 'alle'], ['neu', 'neu (P1-c)'], ['v3', 'neu (V3)'], ['v1', 'bisher']].map(([k, l]) => <Tag key={k} on={orig === k} onClick={() => setOrig(k)}>{l}</Tag>)}</div>
       <input placeholder="Suchen (Position oder Text)" value={q} onChange={e => setQ(e.target.value)} />
       {st === 'offen' && list.length > 0 && <div className="row wrap" style={{ marginTop: 6 }}>
         <Btn small onClick={() => setPicked(list.map(e => e.key))}>Alle angezeigten auswählen</Btn>
@@ -148,20 +188,140 @@ function LabTransitionTest({ state, update }) {
   </div>;
 }
 
+// P1: Terminologie. Bestätigt wird nur die Namenszuordnung; der Prüfstand der Bewegung bleibt unverändert (E2).
+function LabAliasList({ state, setLib }) {
+  const lr = state.labLibReview || {}, rv = state.labReview || {};
+  const list = LAB.LIB ? LAB.LIB.aliases.filter(a => LAB.BY_ID[a.id]) : [];
+  const open = list.filter(a => ((lr['alias:' + a.id] || {}).status || 'offen') === 'offen');
+  const clear = open.filter(a => /Glossar/.test(a.basis));
+  const bulk = () => { if (!clear.length) return; if (!confirm('Folgende ' + clear.length + ' Zuordnungen bestätigen (nur Namen, Ausführung und Prüfstand der Bewegungen bleiben unverändert):\n\n' + clear.map(a => LAB.BY_ID[a.id].name + ' = ' + a.jogaName).join('\n'))) return; setLib(clear.map(a => 'alias:' + a.id), 'frei'); };
+  return <div data-lab-aliases>
+    <div className="sheet" style={{ padding: 10 }}>
+      <div className="hint">P1 Terminologie: JOGA-Namen und Aliasse für bestehende Bewegungen. Quelle ist das Glossar JOGA_TO_YOGA in JOGA Journeys. Eine Namensergänzung ändert nichts an der Ausführung und setzt keinen Prüfstand zurück.</div>
+      {clear.length > 0 && <Btn small kind="primary" onClick={bulk}>Alle {clear.length} Glossar-Zuordnungen bestätigen</Btn>}
+    </div>
+    {list.map(a => { const m = LAB.eff(a.id, rv), st = (lr['alias:' + a.id] || {}).status || 'offen';
+      return <div key={a.id} data-lab-alias={a.id} className="card slim" style={{ marginTop: 6, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+        <div className="row between" style={{ margin: 0 }}><b>{m.name} = {a.jogaName}</b><span className="meta">{st}</span></div>
+        {(a.aliases || []).length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>weitere Namen: {a.aliases.join(', ')}</div>}
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: /Glossar/.test(a.basis) ? LAB_PROV_COL.übernommen : LAB_PROV_COL.abgeleitet }}>{a.basis}{a.note ? ' · ' + a.note : ''}</div>
+        {a.compare && <div data-lab-compare style={{ marginTop: 4 }}>{Object.entries(a.compare).map(([k, t]) => <div key={k} style={{ fontSize: 13 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k}: </span>{t}</div>)}</div>}
+        {a.held ? <div className="meta" data-lab-held style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>{a.held}</div> : <div className="row" style={{ marginTop: 4 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setLib(['alias:' + a.id], 'frei')}>✓ Bestätigen</Btn><Btn small onClick={() => setLib(['alias:' + a.id], 'abgelehnt')}>✗</Btn>{st !== 'offen' && <Btn small onClick={() => setLib(['alias:' + a.id], 'offen')}>Zurücksetzen</Btn>}</div>}
+      </div>; })}
+  </div>;
+}
+// Kombination (Ebene D) als vollständiger Ablauf: Schritte, Engine-Prüfung, Zeiten, Quelle. Eigener Prüfstand labLibReview['combo:<id>'].
+function LabComboCard({ c, state, setLib }) {
+  const rv = { ...(state.labReview || {}), __edges: state.labEdgeReview || {}, __breath: (state.labSettings || {}).breath || {} };
+  const v = LAB.validateCombo(c.id, rv, state.labLibReview || {});
+  const st = v.comboReview;
+  const lines = v.items.map((it, i) => { const m = LAB.effItem(it, rv); const t = i > 0 ? v.trans[i - 1] : null; const z = v.timeline[i];
+    return <div key={i} style={{ fontSize: 13, marginTop: 3 }}>
+      {t && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.free ? 'direkt (Verbindungselement)' : t.steps.length ? t.steps.map(x => x.text).join(', dann ') : 'gleiche Position'}{it.phase && !t.free && !t.sideSwitch ? ' · in der Atemphase' : ''}{z && (z.trans || (t.sideSwitch && z.side)) ? ' · ' + (z.trans || z.side) + ' Sek.' : ''}{t.sideSwitch ? ' · Seitenwechsel' : ''}</div>}
+      <b>{i + 1}. {m ? m.name : it.id}</b>{it.side ? ' · ' + LAB.SIDE_NAME[it.side] : ''}{it.fromCombo ? <span className="meta"> (aus {LAB.BY_COMBO[it.fromCombo].name})</span> : null}{it.breaths ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {it.breaths} Atemzüge ({it.rhythm || 'normal'}) = {z ? z.move : ''} Sek.</span> : null}{it.phase ? <span className="meta" data-lab-phase style={{ textTransform: 'none', letterSpacing: 0 }}> · {[].concat(it.phase).map(ph => ph === 'ein' ? 'Einatmen' : 'Ausatmen').join(' + ')} = {z ? String(z.move).replace('.', ',') : ''} Sek.{it.phaseSrc === 'abgeleitet' ? ' (abgeleitet)' : ''}</span> : null}{m && m.variantKey ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {LAB.stateName(m.endState || m.state)}</span> : null}{it.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> – {it.note}</span> : null}
+    </div>; });
+  const probs = v.issues.filter(x => x.cat !== 'daten');
+  return <div data-lab-combo={c.id} className="card slim" style={{ marginTop: 8, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+    <div className="hook">{c.name}</div>
+    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Ebene D{(c.roles || []).includes('C') ? ' (auch Verbindungselement ' + LAB.POS[c.conn.from] + ' → ' + LAB.POS[c.conn.to] + ')' : ''} · {c.family} · {c.pkg}{c.parent ? ' · Variante von ' + LAB.BY_COMBO[c.parent].name : ''} · {st}</div>
+    <div className="meta" data-lab-combostates style={{ textTransform: 'none', letterSpacing: 0 }}>Einstieg: {LAB.stateName(v.startState)} · Ausstieg: {LAB.stateName(v.endState)} ({LAB.POS[v.end]}) · Seitenlogik: {c.sideLogic} · Runden laut Quelle: {c.rounds || 1} · Prinzipien: {(c.principles || []).join(', ')} · Formate: {(c.formats || []).map(f => LAB_FMT[f]).join(', ')} · teilbar: {c.excerptable ? 'ja' : 'nein'}</div>
+    <div style={{ marginTop: 6 }}>{lines}</div>
+    <div className="meta" data-lab-combotime style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Eine Runde (Mini-Flow-Dosis): {String(v.exerciseSec).replace('.', ',')} Sek. = Bewegung {String(v.moveSec).replace('.', ',')} + Seitenwechsel {v.sideSec} + Übergänge {v.transSec} · Level bis {v.lvl}</div>
+    <div className="meta" data-lab-combostatus style={{ textTransform: 'none', letterSpacing: 0, color: LAB_STATUS_COL[v.status] }}>Technische Prüfung: {v.label}</div>
+    {probs.map((x, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>· {x.text}</div>)}
+    {(v.unapproved + v.unapprovedTrans + v.unapprovedVar) > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Noch nicht fachlich freigegeben: {v.unapproved} Bewegungen, {v.unapprovedVar} Varianten/Variantenwahl, {v.unapprovedTrans} Übergänge</div>}
+    {(c.openNotes || []).length > 0 && <div data-lab-opennotes style={{ marginTop: 4 }}>{c.openNotes.map((x, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>offen: {x}</div>)}</div>}
+    {v.open.length > 0 && <div className="meta" style={{ color: LAB_PROV_COL.offen }}>Nicht definiert (nicht ausführbar): {v.open.join(', ')}</div>}
+    {c.note && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{c.note}</div>}
+    {c.derivedFrom && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>{c.derivedFrom}</div>}
+    {c.candidate && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Vorgemerkt aus Referenzvideo. Nicht ausführbar, solange Bausteine fehlen. Der Generator nutzt es nicht.</div>}
+    {v.comboStale && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Ablauf wurde nach deiner Freigabe geändert – bitte erneut prüfen.</div>}
+    <LabSource src={c.source} />
+    <div className="row" style={{ marginTop: 8 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setLib(['combo:' + c.id], 'frei', { v: c.v || 1 })}>✓ Ablauf freigeben</Btn><Btn small onClick={() => setLib(['combo:' + c.id], 'abgelehnt')}>✗ Ablehnen</Btn>{st !== 'offen' && <Btn small onClick={() => setLib(['combo:' + c.id], 'offen')}>Zurücksetzen</Btn>}</div>
+    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Die Freigabe des Ablaufs gibt nicht die einzelnen Bewegungen, Varianten oder Übergänge frei. Diese werden in ihren Paketen bzw. unter ÜBERGÄNGE geprüft.</div>
+  </div>;
+}
+// Sicherung und Übernahme fachlicher Prüfstände (03.12.): Export als Datei, Import mit Vorschau, Sicherung und Protokoll.
+const labDownload = (obj, name) => { const b = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+const LAB_ACT = { neu: 'wird übernommen', gleich: 'bereits gleich', konflikt: 'Konflikt – nur auf Wunsch', veraltet: 'seit Prüfung geändert – bleibt offen', unbekannt: 'hier unbekannt – übersprungen' };
+function labFromRecords(recs) { const out = { labReview: {}, labLibReview: {}, labEdgeReview: {}, breath: null };
+  recs.forEach(r => { if (r.kind === 'setting') out.breath = r.entry; else out[{ move: 'labReview', variant: 'labReview', alias: 'labLibReview', combo: 'labLibReview', edge: 'labEdgeReview' }[r.kind]][r.key] = r.entry; }); return out; }
+function LabTransfer({ state, update }) {
+  const [plan, setPlan] = useState(null); const [take, setTake] = useState([]); const [msg, setMsg] = useState(''); const [last, setLast] = useState(null);
+  const env = (typeof api !== 'undefined' && api.env) || 'lokal'; const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const exp = () => { const f = LAB.exportReview(state, { env }); labDownload(f, 'joga-lab-freigaben-' + env + '-' + stamp() + '.json'); setMsg(f.count + ' Prüfstände exportiert (nur Freigaben, Korrekturen, Übergänge, Atemwerte – keine Ideen oder Produktionen).'); };
+  const onFile = (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader();
+    rd.onload = () => { try { const p = LAB.planImport(JSON.parse(rd.result), state); if (p.error) { setMsg(p.error); setPlan(null); } else { setPlan(p); setTake([]); setMsg(''); } } catch (err) { setMsg('Datei nicht lesbar: ' + err.message); } }; rd.readAsText(f); e.target.value = ''; };
+  const apply = () => {
+    const n = (plan.counts.neu || 0) + take.length; if (!n) { setMsg('Nichts zu übernehmen.'); return; }
+    if (!confirm(n + ' Prüfstände in diese Umgebung (' + env + ') übernehmen? Vorher wird eine Sicherung heruntergeladen und gespeichert. Bestehende Einträge werden nur bei ausdrücklich gewählten Konflikten ersetzt; gelöscht wird nichts.')) return;
+    const backup = LAB.exportReview(state, { env, backup: true }); labDownload(backup, 'joga-lab-sicherung-' + env + '-' + stamp() + '.json');
+    let log = null;
+    update(s => { const r = LAB.applyImport(plan, s, take); log = r.log; return { ...r.state, labReviewBackups: [{ at: backup.exportedAt, file: backup }, ...(s.labReviewBackups || [])].slice(0, 3), labImportLog: [r.log, ...(s.labImportLog || [])].slice(0, 10) }; });
+    setTimeout(() => setLast(log), 0); setPlan(null);
+  };
+  const restore = (b) => { if (!confirm('Prüfstände auf die Sicherung vom ' + b.at.slice(0, 16).replace('T', ' ') + ' zurücksetzen? Danach gesetzte Prüfstände gehen verloren.')) return;
+    const c = labFromRecords(b.file.records); update(s => ({ ...s, labReview: c.labReview, labLibReview: c.labLibReview, labEdgeReview: c.labEdgeReview, labSettings: { ...(s.labSettings || {}), breath: c.breath || {} }, labImportLog: [{ at: new Date().toISOString(), restored: b.at }, ...(s.labImportLog || [])].slice(0, 10) })); setMsg('Sicherung wiederhergestellt.'); };
+  const logs = state.labImportLog || [], backups = state.labReviewBackups || [];
+  const L = (k) => (plan.items || []).filter(x => x.action === k);
+  return <div data-lab-transfer style={{ marginTop: 8 }}>
+    <div className="hint">Fachliche Prüfstände sichern und in eine andere Umgebung übernehmen. Umgebung hier: <b>{env}</b>. Übernommen wird nur, was seit der Prüfung fachlich unverändert ist; Konflikte nur auf ausdrücklichen Wunsch.</div>
+    <div className="row wrap" style={{ marginTop: 6 }}><Btn small kind="primary" onClick={exp}>Freigaben exportieren</Btn>
+      <label className="btn btn-sm" style={{ cursor: 'pointer' }}>Freigaben importieren …<input type="file" accept="application/json,.json" data-lab-import onChange={onFile} style={{ display: 'none' }} /></label></div>
+    {msg && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{msg}</div>}
+    {plan && <div className="card slim" data-lab-plan style={{ marginTop: 8 }}>
+      <b>Vorschau</b> <span className="meta">Export vom {String(plan.exportedAt || '').slice(0, 16).replace('T', ' ')} · Umgebung {plan.env || '?'}</span>
+      <div style={{ fontSize: 13, marginTop: 4 }}>{Object.keys(LAB_ACT).map(k => <div key={k}>{plan.counts[k] || 0} · {LAB_ACT[k]}</div>)}</div>
+      {L('konflikt').length > 0 && <div style={{ marginTop: 6 }}><b>Konflikte</b>{L('konflikt').map(x => <label key={x.key} style={{ display: 'block', fontSize: 13 }}><input type="checkbox" data-lab-take={x.key} checked={take.includes(x.key)} onChange={() => setTake(t => t.includes(x.key) ? t.filter(y => y !== x.key) : [...t, x.key])} /> {x.name}: {x.reason}</label>)}</div>}
+      {L('veraltet').length > 0 && <div style={{ marginTop: 6, fontSize: 13 }}><b>Nicht übernommen (geändert)</b>{L('veraltet').map(x => <div key={x.key}>{x.name}: {x.reason}</div>)}</div>}
+      {L('neu').length > 0 && <div style={{ marginTop: 6, fontSize: 13 }}><b>Wird übernommen</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{L('neu').slice(0, 80).map(x => x.name + ' (' + (x.imp.status || 'Einstellung') + ')').join(' · ')}{L('neu').length > 80 ? ' …' : ''}</div></div>}
+      <div className="row wrap" style={{ marginTop: 8 }}><Btn small kind="primary" onClick={apply}>Sichern und übernehmen ({(plan.counts.neu || 0) + take.length})</Btn><Btn small onClick={() => setPlan(null)}>Abbrechen</Btn></div>
+    </div>}
+    {last && <div className="card slim" data-lab-log style={{ marginTop: 8, fontSize: 13 }}><b>Ergebnis</b><div>übernommen: {last.applied.length} · Konflikte übernommen: {last.conflictsTaken.length} · Konflikte behalten: {last.conflictsKept.length} · geändert, offen geblieben: {last.stale.length} · unbekannt: {last.unknown.length} · schon gleich: {last.same}</div></div>}
+    {logs.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Protokoll</b>{logs.map((l, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{String(l.at).slice(0, 16).replace('T', ' ')} · {l.restored ? 'Sicherung vom ' + String(l.restored).slice(0, 16).replace('T', ' ') + ' wiederhergestellt' : 'Import (Export ' + String(l.from || '').slice(0, 10) + ', ' + (l.env || '?') + '): ' + l.applied.length + ' übernommen, ' + l.conflictsTaken.length + ' Konflikte übernommen, ' + l.conflictsKept.length + ' behalten, ' + l.stale.length + ' geändert'}</div>)}</div>}
+    {backups.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Sicherungen</b>{backups.map((b, i) => <div key={i} className="row" style={{ margin: '2px 0', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{b.at.slice(0, 16).replace('T', ' ')} · {b.file.count} Einträge</span><Btn small onClick={() => labDownload(b.file, 'joga-lab-sicherung-' + b.at.slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Laden</Btn><Btn small onClick={() => restore(b)}>Wiederherstellen</Btn></div>)}</div>}
+  </div>;
+}
+// Ergebnis der automatisierten Konsistenzprüfung (ändert keine Daten)
+function LabCheckList({ check }) {
+  const RULE = { 'statisch-wdh': 'Statisch mit Wiederholungen', 'einweg-wdh': 'Wiederholungen ohne Rückbewegung', zaehlweise: 'Zählweise unklar', seitenbezug: 'Seitenangabe nicht eindeutig', zustand: 'Körperzustand', variante: 'Varianten', kombination: 'Kombinationen', 'wave-unload': 'Wave Unload' };
+  const groups = {}; check.forEach(x => { (groups[x.rule] = groups[x.rule] || []).push(x); });
+  return <div data-lab-check style={{ marginTop: 8 }}>
+    <div className="hint">Automatische Prüfung der gesamten Bibliothek. Fehler widersprechen einer Regel; Hinweise sind fachlich zu klären. Es wird nichts automatisch geändert.</div>
+    {!check.length && <div className="meta">Keine Auffälligkeiten.</div>}
+    {Object.entries(groups).map(([r, xs]) => <div key={r} className="card slim" style={{ marginTop: 6 }}>
+      <b>{RULE[r] || r} ({xs.length})</b>
+      {xs.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 2 }}><span style={{ color: x.level === 'fehler' ? LAB_PROV_COL.offen : LAB_PROV_COL.abgeleitet }}>{x.level}</span> · {x.name}: {x.text}</div>)}
+    </div>)}
+  </div>;
+}
 function LabView({ state, update, onClose, gotoContent, start }) {
   const [sub, setSub] = useState(start === 'pruefen' ? 'pruefen' : 'gen');
   const [prio, setPrio] = useState(1);
-  const [st, setSt] = useState('offen');
+  const [st, setSt] = useState('ungeprüft');
   const [q, setQ] = useState('');
+  const [pkg, setPkg] = useState('');
+  const [picked, setPicked] = useState([]);
   const rv = state.labReview || {};
+  const setLib = (keys, status, extra) => update(s => { const all = { ...(s.labLibReview || {}) }; keys.forEach(k => { all[k] = { status, at: todayISO(), ...(extra || {}) }; }); return { ...s, labLibReview: all }; });
+  const br = { ...LAB.BREATH, ...((state.labSettings || {}).breath || {}) };
+  const setBreath = (k, val) => update(s => ({ ...s, labSettings: { ...(s.labSettings || {}), breath: { ...((s.labSettings || {}).breath || {}), [k]: val } } }));
   const setReview = (id, fn) => update(s => { const all = { ...(s.labReview || {}) }; all[id] = { ...fn(all[id] || {}), at: todayISO() }; return { ...s, labReview: all }; });
   const all = LAB.MOVES.map(m => LAB.eff(m.id, rv));
   const count = (p) => { const l = all.filter(m => p === 0 || m.prio === p); return [l.filter(m => m.review === 'frei').length, l.length]; };
   const ql = q.trim().toLowerCase();
-  const list = all.filter(m => (prio === 0 || m.prio === prio) && (st === 'alle' || m.review === st) && (!ql || (m.name + ' ' + m.fam + ' ' + (m.pub || '')).toLowerCase().includes(ql)));
-  const clean = list.filter(m => m.review === 'offen' && !LAB.isOpen(m) && !Object.values(m.prov).includes('abgeleitet'));
-  const cleanDerived = list.filter(m => m.review === 'offen' && !LAB.isOpen(m));
-  const bulk = (arr) => { if (!arr.length || !confirm(arr.length + ' Bewegungen freigeben?')) return; update(s => { const r = { ...(s.labReview || {}) }; arr.forEach(m => { r[m.id] = { ...(r[m.id] || {}), status: 'frei', v: m.v || 1, at: todayISO() }; }); return { ...s, labReview: r }; }); };
+  const inPkg = (m) => pkg === 'K' ? (m.pkg === 'K' || !!m.patch) : pkg ? m.pkg === pkg : (prio === 0 || m.prio === prio);
+  const cats = {}; all.forEach(m => { const c = labCat(m); cats[c] = (cats[c] || 0) + 1; });
+  const list = all.filter(m => inPkg(m) && (st === 'alle' || labCat(m) === st) && (!ql || (m.name + ' ' + m.fam + ' ' + (m.pub || '') + ' ' + (m.jogaName || '') + ' ' + (m.aliases || []).join(' ')).toLowerCase().includes(ql)));
+  // Gezielte Paketfreigabe: nur ausdrücklich ausgewählte, geprüfte Bewegungen. Fachlich offene sind nicht auswählbar.
+  // Varianten, Übergänge und andere Bewegungen bleiben unberührt.
+  const pick = (id) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
+  const pickedMoves = all.filter(m => picked.includes(m.id) && labCat(m) !== 'fachlich offen' && !LAB.isOpen(m));
+  const bulk = (arr) => { if (!arr.length) return;
+    // Transparenz: welche Datensätze, welche Felder sind übernommen bzw. abgeleitet
+    const detail = arr.slice(0, 25).map(m => '• ' + m.name + (Object.entries(m.prov).filter(([, v]) => v === 'abgeleitet').length ? ' – abgeleitet: ' + Object.entries(m.prov).filter(([, v]) => v === 'abgeleitet').map(([k]) => (LAB_FIELDS.find(f => f[0] === k) || [k, k])[1]).join(', ') : ' – nur übernommene Daten')).join('\n');
+    if (!confirm(arr.length + ' Bewegungen freigeben. Freigegeben werden alle angezeigten Felder dieser Datensätze (Varianten und Übergänge NICHT):\n\n' + detail + (arr.length > 25 ? '\n… und ' + (arr.length - 25) + ' weitere' : ''))) return; update(s => { const r = { ...(s.labReview || {}) }; arr.forEach(m => { r[m.id] = { ...(r[m.id] || {}), status: 'frei', v: m.v || 1, at: todayISO(), via: 'Paket' }; }); return { ...s, labReview: r }; }); setPicked([]); };
+  const check = LAB.libCheck();
   const [f1, n1] = count(1), [f2, n2] = count(2), [fa, na] = count(0);
   return (
     <section data-lab>
@@ -185,16 +345,25 @@ function LabView({ state, update, onClose, gotoContent, start }) {
             <span style={{ color: LAB_PROV_COL.übernommen }}>■</span> übernommen oder bestätigt · <span style={{ color: LAB_PROV_COL.abgeleitet }}>■</span> von Claude abgeleitet · <span style={{ color: LAB_PROV_COL.offen }}>■</span> offene Annahme. Feld antippen zum Korrigieren.
           </div>
           <div className="meta" style={{ marginTop: 6 }} data-lab-progress>Prio 1: {f1}/{n1} · Prio 2: {f2}/{n2}</div>
-          <div className="row wrap" style={{ marginTop: 6 }}>{[[1, 'PRIO 1'], [2, 'PRIO 2'], [3, 'PRIO 3'], [0, 'ALLE']].map(([p, l]) => <Tag key={p} on={prio === p} onClick={() => setPrio(p)}>{l}</Tag>)}</div>
-          <div className="row wrap">{[['offen', 'OFFEN'], ['frei', 'FREIGEGEBEN'], ['abgelehnt', 'ABGELEHNT'], ['alle', 'ALLE']].map(([p, l]) => <Tag key={p} on={st === p} onClick={() => setSt(p)}>{l}</Tag>)}</div>
+          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['K', 'GEÄNDERT 02./03.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
+          <div className="row wrap" data-lab-breath style={{ marginTop: 6, alignItems: 'center', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Atemzyklus (Planungswert, Sek.):</span>
+            {['dynamisch', 'normal', 'ruhig'].map(k => <label key={k} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k} <input type="number" min="2" max="15" value={br[k]} onChange={e => setBreath(k, Number(e.target.value) || LAB.BREATH[k])} style={{ width: 48 }} /></label>)}
+            <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Standard: normal = {br.normal} Sek. je Atemzug (Ein + Aus), Ein- oder Ausatmung allein = {String(br.normal / 2).replace('.', ',')} Sek. Nur Rechenwert, kein Atemtempo.</span></div>
+          {!pkg && <div className="row wrap" style={{ marginTop: 6 }}>{[[1, 'PRIO 1'], [2, 'PRIO 2'], [3, 'PRIO 3'], [0, 'ALLE']].map(([p, l]) => <Tag key={p} on={prio === p} onClick={() => setPrio(p)}>{l}</Tag>)}</div>}
+          <div className="row wrap" data-lab-cats>{[['ungeprüft', 'UNGEPRÜFT'], ['korrektur', 'KORREKTURBEDARF'], ['fachlich offen', 'FACHLICH OFFEN'], ['frei', 'FREIGEGEBEN'], ['abgelehnt', 'ABGELEHNT'], ['alle', 'ALLE']].map(([p, l]) => <Tag key={p} on={st === p} onClick={() => setSt(p)}>{l}{p !== 'alle' ? ' (' + (cats[p] || 0) + ')' : ''}</Tag>)}</div>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Suchen: Name, Familie …" style={{ marginTop: 6 }} />
-          <div className="row wrap" style={{ marginTop: 8 }}>
-            {clean.length > 0 && <Btn small kind="primary" onClick={() => bulk(clean)}>Alle grünen freigeben ({clean.length})</Btn>}
-            {cleanDerived.length > 0 && <Btn small onClick={() => bulk(cleanDerived)}>Alle ohne rote Punkte freigeben ({cleanDerived.length})</Btn>}
+          <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Paketfreigabe: Kästchen bei den Bewegungen ankreuzen, die du fachlich geprüft hast. Fachlich offene Bewegungen bleiben offen und blockieren nichts. Varianten werden einzeln freigegeben.</div>
+          <div className="row wrap" style={{ marginTop: 6 }} data-lab-package>
+            <Btn small kind="primary" onClick={() => bulk(pickedMoves)}>Auswahl freigeben ({pickedMoves.length})</Btn>
+            {picked.length > 0 && <Btn small onClick={() => setPicked([])}>Auswahl leeren</Btn>}
           </div>
         </div>
-        <div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
-        {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} />)}
+        {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
+        {pkg === 'CHK' && <LabCheckList check={check} />}
+        {pkg === 'TX' && <LabTransfer state={state} update={update} />}
+        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
+        {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} rv={rv} picked={picked.includes(m.id)} onPick={pick} />)}</>}
+        {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
         {list.length > 60 && <div className="hint">Die ersten 60 von {list.length}. Suche oder Filter nutzen.</div>}
       </>}
     </section>

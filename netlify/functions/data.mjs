@@ -28,9 +28,13 @@ export function makeHandler(getStore) {
       if (env !== 'test') return json({ error: 'Nur in der Testumgebung möglich' }, 403, env);
       const raw = await getStore(BASE).get(KEY); // Live nur lesen
       if (!raw) return json({ error: 'Keine Live-Daten gefunden' }, 404, env);
-      await store.set(KEY, raw);
-      await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: raw.length });
-      return json({ ok: true, copiedAt: new Date().toISOString(), bytes: raw.length }, 200, env);
+      // Fachliche Prüfstände der Testumgebung bleiben erhalten (03.12.). Bei abweichenden Einträgen gilt der Teststand;
+      // die Abweichungen werden gemeldet, nicht still überschrieben.
+      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), parseOr(await store.get(KEY)));
+      const out = JSON.stringify(data);
+      await store.set(KEY, out);
+      await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts });
+      return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts }, 200, env);
     }
 
     if (req.method === 'PUT') {
@@ -42,6 +46,25 @@ export function makeHandler(getStore) {
 
     return new Response('Method not allowed', { status: 405, headers: { 'x-joga-data': env } });
   };
+}
+
+const parseOr = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+const REVIEW_KEYS = ['labReview', 'labLibReview', 'labEdgeReview'];
+const KEEP_KEYS = ['labReviewBackups', 'labImportLog'];
+const norm = (e) => JSON.stringify(Object.keys(e || {}).filter(k => k !== 'at' && k !== 'via').sort().map(k => [k, e[k]]));
+// Live-Daten übernehmen, Prüfstände und Protokolle der Testumgebung behalten
+export function mergeKeepReview(live, test) {
+  const data = { ...live }; let kept = 0; const conflicts = [];
+  if (!test) return { data, kept, conflicts };
+  REVIEW_KEYS.forEach(box => {
+    if (!test[box] && !live[box]) return;
+    const t = test[box] || {}, l = live[box] || {}; const merged = { ...l };
+    Object.entries(t).forEach(([k, e]) => { if (l[k] && norm(l[k]) !== norm(e)) conflicts.push(box + ':' + k); merged[k] = e; kept++; });
+    data[box] = merged;
+  });
+  const tb = (test.labSettings || {}).breath; if (tb && Object.keys(tb).length) { const lb = (live.labSettings || {}).breath; if (lb && JSON.stringify(lb) !== JSON.stringify(tb)) conflicts.push('labSettings:breath'); data.labSettings = { ...(live.labSettings || {}), breath: tb }; kept++; }
+  KEEP_KEYS.forEach(k => { if (test[k]) data[k] = test[k]; });
+  return { data, kept, conflicts };
 }
 
 export default makeHandler((name) => blobStore(name));
