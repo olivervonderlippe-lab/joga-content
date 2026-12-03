@@ -38,7 +38,7 @@ Format: ${p.formatName}
 Thema: ${p.theme || 'frei'} · Alltagssituation: ${p.situation || 'frei'} · Körperbereich: ${p.focus || 'frei'} · Level: ${p.level}
 Zielübungsdauer: ${p.targetSec} Sek.${p.realtime ? ' (Echtzeit: das Video zeigt die Übung vollständig, Video = Übung)' : ' (das Video zeigt Ausschnitte, ca. ' + p.videoSec + ' Sek.)'}
 Die App rechnet so (und passt danach nur in natürlichen Stufen an): Wiederholungen × Sek. pro Wdh. (× 2 bei je Seite), Haltezeit (× 2 bei je Seite), plus 3 Sek. je Seitenwechsel, plus 4 Sek. je Positionsschritt im Übergang (2 Sek., wenn die Position gleich bleibt). Übergänge kosten bei kurzen Flows viel Zeit: lieber weniger Bewegungen und wenige Positionswechsel als zu lang.
-${p.format === 'F' ? 'Mini Flow: 4 bis 8 Bewegungen, jede aus dem Ausstieg der vorherigen erreichbar, mit nachvollziehbarer Choreografie.' : 'Gruppiere nach Lage (erst alles in Rückenlage, dann Vierfüßler, dann Stand usw.). 3 bis 7 Bewegungen.'}
+${p.format === 'F' ? 'Mini Flow: 4 bis 8 verschiedene Bewegungen, jede aus dem Ausstieg der vorherigen erreichbar, mit nachvollziehbarer Choreografie. Seitenlogik: Einseitige Bewegungen (Seite js/alt) können als Seitenblock geplant werden: erst mehrere Bewegungen mit side „rechts“ hintereinander (z. B. Ausfallschritt → Warrior II → Triangle), dann derselbe Block mit side „links“, gleiche Reihenfolge und Dosis. Jede rechte Bewegung braucht ihr linkes Gegenstück. side „beide“ (oder weglassen) = beide Seiten direkt nacheinander in einem Schritt. Beidseitige Bewegungen (bi) haben keine Seite.' : 'Gruppiere nach Lage (erst alles in Rückenlage, dann Vierfüßler, dann Stand usw.). 3 bis 7 Bewegungen. Je-Seite-Bewegungen normalerweise mit side „beide“.'}
 ${p.feedback ? 'Probleme im vorigen Vorschlag, bitte beheben: ' + p.feedback : ''}
 Bewegungsliste (id | Name | Haltung | Einstieg | Ausstieg | Art | Seite | Dosisbereich | Sek. pro Wdh. | Familie | Belastung H/K/S/R | ✓ = freigegeben):
 ${p.moves}
@@ -90,7 +90,7 @@ export const SCHEMAS = {
   },
   labSequenz: {
     type: 'object',
-    properties: { concept: S, moves: { type: 'array', minItems: 3, maxItems: 9, items: { type: 'object', properties: { id: S, dose: { type: 'number' } }, required: ['id', 'dose'] } } },
+    properties: { concept: S, moves: { type: 'array', minItems: 3, maxItems: 14, items: { type: 'object', properties: { id: S, dose: { type: 'number' }, side: { type: 'string', enum: ['beide', 'rechts', 'links'] } }, required: ['id', 'dose'] } } },
     required: ['concept', 'moves'],
   },
   labContent: {

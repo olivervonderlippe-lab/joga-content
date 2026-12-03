@@ -129,4 +129,55 @@ t('Mini Flow 60 Sek. Echtzeit: Übergänge zählen bei der Anpassung mit', () =>
 t('Zeitangaben als Zahlwort werden erkannt', () => {
   assert.deepStrictEqual(L.timeClaims('Drei Minuten. Eine halbe Minute. zwanzig Sekunden. Seit Minuten').map(x => x.sec), [180, 30, 20]);
 });
+
+// ---------- P1-b/c: Seitenlogik, Blöcke, Übergangsgraph ----------
+const oF = { format: 'F', realtime: true, level: 3 };
+t('Down Dog → Beast: direkt über Knie beugen, nicht über die Hocke', () => {
+  const tr = L.transition(e('ya1'), e('af5'), oF); assert.deepStrictEqual(tr.route, ['DD', 'BE']); assert.ok(/Knie beugen/.test(tr.steps[0].text));
+});
+t('Beast → Warrior II: über den Ausfallschritt, nicht über Hocke und Stand', () => {
+  const tr = L.transition(e('af5'), e('ya4'), oF); assert.ok(!tr.route.includes('HO') && !tr.route.includes('ST'), tr.route.join('>')); assert.ok(tr.route.includes('LU'));
+});
+t('Seitenblock: Warrior II rechts → Triangle rechts ohne Seitenwechsel', () => {
+  const tr = L.transition(e('ya4'), e('ya5'), oF, 'R', 'R'); assert.strictEqual(tr.steps.length, 1); assert.ok(!tr.sideSwitch);
+});
+t('Seitenwechsel zwischen zwei Positionen mit führendem Bein läuft über eine neutrale Position', () => {
+  const tr = L.transition(e('ya5'), e('ya4'), oF, 'R', 'L'); assert.ok(tr.sideSwitch);
+  assert.ok(tr.route.slice(1, -1).some(p => !L.LEAD.includes(p)), tr.route.join('>'));
+});
+t('Einseitige Schritte: halbe Zeit, kein Seitenwechsel in der Bewegung', () => {
+  const m = e('ya4'); assert.strictEqual(L.moveSec(m, 'F', {}, 5, 'R'), 5); assert.strictEqual(L.moveSec(m, 'F', {}, 5), 10);
+  assert.strictEqual(L.sideSec(m, 'R'), 0); assert.strictEqual(L.sideSec(m), 3);
+});
+t('Fehlende Gegenseite und ungleiche Dosis werden gemeldet', () => {
+  let v = L.validate([{ id: 'ya4', side: 'R' }, { id: 'ya5', side: 'R' }, { id: 'ya4', side: 'L' }], oF, rv);
+  assert.ok(v.issues.some(x => x.cat === 'seite' && /Triangle: links fehlt/.test(x.text)));
+  v = L.validate([{ id: 'ya4', side: 'R', dose: 5 }, { id: 'ya4', side: 'L', dose: 8 }], oF, rv);
+  assert.ok(v.issues.some(x => x.cat === 'seite' && /rechts 5, links 8/.test(x.text)));
+  v = L.validate([{ id: 'ya1', side: 'R' }], oF, rv); assert.ok(v.issues.some(x => x.cat === 'seite' && /beidseitig/.test(x.text)));
+});
+t('Vollständiger gespiegelter Block: keine Seitenfehler, Dosis rechts = links nach Anpassung', () => {
+  const items = [{ id: 'ya1' }, { id: 'ya4', side: 'R' }, { id: 'ya5', side: 'R' }, { id: 'ya4', side: 'L' }, { id: 'ya5', side: 'L' }];
+  const f = L.fitToTarget(items, { ...oF, targetSec: 60 }, rv); const v = L.validate(f.items, { ...oF, targetSec: 60 }, rv);
+  assert.ok(!v.issues.some(x => x.cat === 'seite'), JSON.stringify(v.issues.filter(x => x.cat === 'seite')));
+});
+t('Übergang ohne Freigabe: als Daten-Hinweis, ändert das technische Label nicht', () => {
+  const items = [{ id: 'ya1' }, { id: 'af5' }];
+  const v = L.validate(items, oF, rv); assert.ok(v.unapprovedTrans >= 1); assert.notStrictEqual(v.label, 'UNGEEIGNET');
+  const v2 = L.validate(items, oF, { __edges: { 'DD>BE': { status: 'frei' } } }); assert.strictEqual(v2.unapprovedTrans, 0); assert.strictEqual(v2.label, v.label);
+});
+t('Abgelehnter Übergang wird nicht mehr verwendet', () => {
+  const tr = L.transition(e('ya1'), e('af5'), { ...oF, edgeReview: { 'DD>BE': { status: 'abgelehnt' } } });
+  assert.notDeepStrictEqual(tr.route, ['DD', 'BE']);
+});
+t('Korrigierter Übergangstext aus der Prüfung wird angezeigt', () => {
+  const tr = L.transition(e('ya1'), e('af5'), { ...oF, edgeReview: { 'DD>BE': { status: 'frei', text: 'Knie beugen, Gesäß zurück' } } });
+  assert.strictEqual(tr.steps[0].text, 'Knie beugen, Gesäß zurück');
+});
+t('Alte gespeicherte Ideen ohne Seitenangabe rechnen wie bisher (beide Seiten je Schritt)', () => {
+  const v = L.validate([{ id: 'ya4', dose: 5 }], { format: 'F', realtime: true }, rv); assert.strictEqual(v.timeline[0].move, 10); assert.strictEqual(v.timeline[0].side, 3);
+});
+t('Overlay bei einseitigem Schritt nennt die Seite statt „je Seite“', () => {
+  assert.strictEqual(L.overlayText({ label: 'Öffnen', dose: 5, side: 'R' }, e('ya4'), 'F'), 'Öffnen. 5 Sek. rechts');
+});
 console.log(n, 'Tests bestanden');
