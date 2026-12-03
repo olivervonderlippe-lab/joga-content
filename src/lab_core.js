@@ -182,7 +182,9 @@ function eff(id, review) {
 // Prüfstand der Variante: review['<id>#<variante>'] (eigener Status).
 const VAR_FIELDS = ['name', 'desc', 'pos', 'inp', 'out', 'support', 'lvl', 'load', 'doses', 'state', 'endState', 'sideRef', 'conn'];
 function effItem(it, review) {
-  const m = eff(it.id, review); if (!m) return null;
+  const m0 = eff(it.id, review); if (!m0) return null;
+  // via: Pflicht-Zwischenposition laut Quelle (z. B. „über den Vierfüßler in den Down Dog“)
+  const m = it.via ? { ...m0, viaPos: it.via } : m0;
   if (!it.variant || !m.variants) return m;
   const v = m.variants.find(x => x.key === it.variant); if (!v) return { ...m, variantMissing: it.variant };
   const out = { ...m, variantKey: v.key, baseName: m.name };
@@ -241,7 +243,9 @@ function transition(a, b, opt, sa, sb) {
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
-  const r = fullPath(a, b, er, sw); out.route = r;
+  let r = fullPath(a, b, er, sw);
+  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
+  out.route = r;
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
   for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key, sec: e.sec, kind: e.kind }); if (e.review !== 'frei') out.unapproved.push(e.key); }
   // Choreografisches Verbindungselement (Rolle C): Ist die Position bereits kompatibel (kein Positionsschritt, kein Seitenwechsel),
@@ -426,8 +430,10 @@ function comboItems(c, depth) {
   const items = [], open = [];
   (c.steps || []).forEach(st => {
     if (st.open || st.missing) { open.push(st.open || st.missing); return; }
+    // Pflicht-Variante ohne Festlegung: Schritt bleibt offen, die Kombination ist nicht ausführbar
+    if (st.ref && BY_ID[st.ref] && BY_ID[st.ref].variantRequired && !st.variant) open.push(BY_ID[st.ref].name + ': Variante nicht festgelegt');
     if (st.combo) { const sub = BY_COMBO[st.combo]; if (!sub || (depth || 0) > 3) { open.push(st.combo); return; } const r = comboItems(sub, (depth || 0) + 1); r.items.forEach(x => items.push({ ...x, side: x.side || st.side, fromCombo: st.combo })); r.open.forEach(o => open.push(o)); return; }
-    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), ...(st.phase ? { phase: st.phase, phaseSrc: st.phaseSrc || 'Quelle' } : {}), note: st.note || '' });
+    items.push({ id: st.ref, ...(st.variant ? { variant: st.variant } : {}), ...(st.side ? { side: st.side } : {}), ...(st.dose != null ? { dose: st.dose } : {}), ...(st.breaths ? { breaths: st.breaths, rhythm: st.rhythm || 'normal' } : {}), ...(st.phase ? { phase: st.phase, phaseSrc: st.phaseSrc || 'Quelle' } : {}), ...(st.via ? { via: st.via } : {}), ...(st.hand ? { hand: st.hand } : {}), note: st.note || '' });
   });
   return { items, open };
 }
@@ -442,6 +448,7 @@ function validateCombo(id, review, libReview, fmt) {
   const stale = r && r.status === 'frei' && (r.v || 1) < (c.v || 1);
   // Fehlende oder undefinierte Bausteine: Ablauf ist unvollständig und damit nicht ausführbar
   if (open.length) { v.status = 'prüfbedürftig'; v.label = 'UNVOLLSTÄNDIG'; }
+  else if (items.some(it => (BY_ID[it.id] || {}).genLock)) v.label = 'GESPERRT BIS ZUR PRÜFUNG';
   return { ...v, items, open, comboStale: !!stale, start: first ? first.pos : null, end: last ? endPos(last) : null, startState: first ? first.state : null, endState: last ? (last.endState || last.state) : null, lvl: Math.max(0, ...items.map(it => (effItem(it, review) || {}).lvl || 0)), comboReview: stale ? 'offen' : ((r && r.status) || 'offen') };
 }
 // Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
