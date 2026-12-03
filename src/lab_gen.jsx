@@ -48,7 +48,7 @@ const labCost = (e) => (e.in * LAB_PRICE.in + e.out * LAB_PRICE.out + e.cr * LAB
 function labCandidates(p, rv) {
   const opt = { format: p.format, excl: p.excl, equip: p.equip, level: p.level };
   const noForce = p.level < 3 ? ['Balance', 'Umkehrhaltungen', 'Armbalancen'] : [];
-  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.review !== 'korrektur' && m.count !== 'offen' && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
+  return LAB.MOVES.map(m => LAB.eff(m.id, rv)).filter(m => m.review !== 'abgelehnt' && m.review !== 'korrektur' && m.count !== 'offen' && !m.genLock && m.prio <= 2 && m.fmt.includes(p.format) && m.lvl <= p.level && !noForce.includes(m.fam)
     && LAB.excluded(m, opt).length === 0 && (!p.onlyApproved || m.review === 'frei')
     // Bibliothek V3: neue Bewegungen erst nach fachlicher Freigabe; Bewegungen mit Pflicht-Variante erst, wenn der Generator Varianten wählen kann (P1-d)
     && !(m.lib === 3 && m.review !== 'frei') && !m.variantRequired);

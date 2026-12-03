@@ -18,8 +18,13 @@ Grundlage: Import- und Migrationsplan (Abschnitt 3, 4.2, 7) und Referenzvideos. 
 
 Dazu P14 (neu, ohne Quelle): Pivot-Seitenwechsel, dynamische Taube, Pilates Saw, Down Dog Knie zur Nase, dynamischer Hüftbeuger, 6 Bewegungen aus Videos. Einzeln, nach Bestätigung der Arbeitstitel.
 
+## Festgelegte Reihenfolge (03.12.)
+1. PR #27 abschließen, Freigaben sichern, mergen, nach Live übernehmen · 2. Bündel A · 3. Bündel B · 4. P1-d Choreografie-Engine · 5. erste echte Generierungstests · 6. Bündel C · 7. P1-e Statement-Engine · 8. P2 Vielfalt und Variation · 9. Bündel D nach Generierungsergebnissen, gewichtet auch für Daily Moves, Daily Stretch und hybride Formate.
+
+Prüfform: Kombinationen als zusammenhängende Sequenzen; bei Einzelbewegungen nur neue, abgeleitete oder widersprüchliche Angaben; bestätigte Angaben nicht erneut.
+
 ## Vorschlag: vier Bündel statt zehn Prüfungen
-1. **Bündel A – Verbindungen und Wellen (zuerst):** P9 + P13 + Pivot aus P14 + Horse Stance (für Pendel/HUB). Liefert die Verbindungselemente, ohne die die Engine nur Positionen aneinanderreiht. Ca. 15 Bewegungen, 3 Kombinationen.
+1. **Bündel A – Verbindungen und Wellen (zuerst):** P9 + P13 + Pivot aus P14 + Horse Stance (für Pendel/HUB) + Verbindungselement Rückenlage → Vierfüßler (Gegenrichtung zum Rollen, Entscheidung 03.12.). Liefert die Verbindungselemente, ohne die die Engine nur Positionen aneinanderreiht. Ca. 15 Bewegungen, 3 Kombinationen.
 2. **Bündel B – Stehende Flows mit Rotation und Richtungswechsel:** P4 + P6 + P7. Drei Kombinationen, ca. 18 Bewegungen; nutzt die Bausteine aus A und P2.
 3. **Bündel C – Boden und Animal:** P8 + P11 (+ Zählweisen af7/af9/af10 klären). Ca. 12 Bewegungen, 2 Kombinationen; Wave Unload bleibt offen.
 4. **Bündel D – Lange Ketten und Spezialformate (später):** P5 + P10 + P12. Größter Umfang, geringster Hebel für Mini Flow; Daily Moves und Energy profitieren.

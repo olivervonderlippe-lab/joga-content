@@ -159,7 +159,7 @@ if (LIB) {
   LIB.moves.forEach(m => { MOVES.push(m); BY_ID[m.id] = m; });
   // Korrekturen 02.12.: Änderungen an bestehenden Bewegungen. Ausführungsänderung → neue Version (erneute Prüfung, E2).
   LIB.patches.forEach(p => { const m = BY_ID[p.id]; if (!m) return; const { fmtAdd, prov, ...set } = p.set;
-    Object.assign(m, set); if (prov) m.prov = { ...prov }; if (fmtAdd && !m.fmt.includes(fmtAdd)) m.fmt = m.fmt.concat([fmtAdd]); m.v = p.v; m.patch = '02.12.'; m.patchWhy = p.why; });
+    Object.assign(m, set); if (prov) m.prov = { ...prov }; if (fmtAdd && !m.fmt.includes(fmtAdd)) m.fmt = m.fmt.concat([fmtAdd]); m.v = p.v; m.patch = p.date || '02.12.'; m.patchWhy = p.why; });
   Object.entries(LIB.meta).forEach(([id, x]) => { const m = BY_ID[id]; if (m) Object.assign(m, x); });
 }
 MOVES.forEach(m => { if (!m.state) m.state = m.pos; });
@@ -274,7 +274,7 @@ function doseFor(m, fmt, opt) {
 // Prüfkategorien getrennt: Bewegungsdaten (fachliche Freigabe), Übergang, Zeit, Dosierung, Inhalt, Format, Ausschluss.
 // Das technische Ergebnis (label) hängt nur an Übergang, Zeit, Dosierung, Format, Ausschluss und Inhalt.
 // Die fachliche Freigabe der Bewegungsdaten und die praktische Erprobung werden daneben ausgewiesen, nicht vermischt.
-const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang', seite: 'Seitenlogik', zeit: 'Zeitvorgabe', dosierung: 'Dosierung', inhalt: 'Inhalt', format: 'Format', ausschluss: 'Ausschluss' };
+const CAT = { daten: 'Bewegungsdaten nicht freigegeben', uebergang: 'Übergang', seite: 'Seitenlogik', zeit: 'Zeitvorgabe', dosierung: 'Dosierung', inhalt: 'Inhalt', format: 'Format', ausschluss: 'Ausschluss', gesperrt: 'Gesperrt' };
 // Kantenprüfung liegt im App-Zustand unter labEdgeReview und wird als review.__edges mitgegeben
 const withEdges = (opt, review) => ({ ...(opt || {}), edgeReview: (opt && opt.edgeReview) || (review || {}).__edges || null });
 function validate(items, opt, review) {
@@ -289,6 +289,7 @@ function validate(items, opt, review) {
     if (m.review === 'abgelehnt') add(i, 'nicht zulässig', 'ausschluss', m.name + ' wurde abgelehnt');
     else if (m.review !== 'frei') add(i, 'prüfbedürftig', 'daten', m.name);
     if (m.variantKey && !m.hand && ((m.variants || []).find(v => v.key === m.variantKey) || {}).handPos) add(i, 'prüfbedürftig', 'variante', m.name + ': Handposition (innen/außen) nicht festgelegt');
+    if (m.genLock) add(i, 'nicht zulässig', 'gesperrt', m.name + ': ' + m.genLock);
     if (m.count === 'offen') add(i, 'prüfbedürftig', 'dosierung', m.name + ': unklar, ob die Wiederholungen insgesamt oder je Seite gelten');
     const d = it.breaths || it.phase ? { t: 'atem' } : doseFor(m, fmt, opt);
     if (m.dynVariant && !(m.doses || {})[fmt] && !it.breaths && !it.phase) add(i, 'prüfbedürftig', 'dosierung', m.name + ': keine Dosierung für ' + FMT[fmt] + '. Wiederholungen gehören zur dynamischen Variante „' + ((BY_ID[m.dynVariant] || {}).name || m.dynVariant) + '“');
@@ -570,7 +571,7 @@ function libCheck() {
 const REVIEW_SCHEMA = 1;
 const hash = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const pickF = (o, ks) => { const r = {}; ks.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
-const MOVE_FP = ['name', 'desc', 'art', 'side', 'sideRef', 'count', 'pos', 'inp', 'out', 'lvl', 'load', 'doses', 'fmt', 'state', 'endState', 'cycle', 'repLock'];
+const MOVE_FP = ['name', 'desc', 'art', 'side', 'sideRef', 'count', 'pos', 'inp', 'out', 'lvl', 'load', 'doses', 'fmt', 'state', 'endState', 'cycle', 'repLock', 'genLock'];
 function reviewRecord(kind, key) {
   if (kind === 'move') { const m = BY_ID[key]; return m && { name: m.name, v: m.v || 1, fp: hash(JSON.stringify(pickF(m, MOVE_FP))) }; }
   if (kind === 'variant') { const [id, k] = key.split('#'); const m = BY_ID[id]; const v = m && (m.variants || []).find(x => x.key === k); return v && { name: v.name, v: 1, fp: hash(JSON.stringify(v)) }; }
@@ -582,7 +583,8 @@ function reviewRecord(kind, key) {
 }
 const REVIEW_BOX = { move: 'labReview', variant: 'labReview', alias: 'labLibReview', combo: 'labLibReview', edge: 'labEdgeReview' };
 const kindOf = (box, key) => box === 'labReview' ? (key.includes('#') ? 'variant' : 'move') : box === 'labEdgeReview' ? 'edge' : key.startsWith('alias:') ? 'alias' : 'combo';
-const hasContent = (e) => e && ((e.status && e.status !== 'offen') || e.q != null || e.text != null || e.sec != null || e.note);
+// Inhalt = alles außer reinem „offen“ und Zeitstempeln: Status, Notiz, Feldkorrekturen (fields), Übergangskorrekturen (q, text, sec, kind)
+const hasContent = (e) => !!e && Object.keys(e).some(k => !['at', 'via', 'v'].includes(k) && !(k === 'status' && e[k] === 'offen') && !(k === 'fields' && !Object.keys(e.fields || {}).length) && e[k] != null && e[k] !== '');
 const sameEntry = (a, b) => { const c = (x) => JSON.stringify(Object.keys(x || {}).filter(k => !['at', 'via'].includes(k)).sort().map(k => [k, x[k]])); return c(a) === c(b); };
 function exportReview(state, meta) {
   const records = [];

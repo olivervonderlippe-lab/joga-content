@@ -329,7 +329,7 @@ t('Seiten- und Zählweisen eindeutig: Zählweise im Text, Seitenbezug je Variant
   assert.match(L.doseText(L.BY_ID['r001-2'], 'M', 10), /Zyklen \(hin und zurück = 1\)/);
   assert.match(L.doseText(L.BY_ID['v3-hipswitch'], 'M', 8), /je Seite/);
   assert.match(L.doseText(L.BY_ID.al2, 'M', 10), /insgesamt/);
-  const chk = L.libCheck(); assert.ok(chk.some(x => x.rule === 'zaehlweise' && x.id === 'af7')); assert.ok(chk.some(x => x.rule === 'seitenbezug'));
+  const chk = L.libCheck(); assert.ok(!chk.some(x => x.rule === 'zaehlweise')); assert.ok(chk.some(x => x.rule === 'seitenbezug'));
   assert.ok(L.MOVES.filter(m => m.side === 'alt').every(m => !m.sideRef));
   assert.ok(chk.filter(x => x.rule === 'seitenbezug').every(x => L.BY_ID[x.id.split('#')[0]].side === 'js'));
 });
@@ -386,10 +386,20 @@ t('Wiederholungen ohne definierte Rückbewegung gesperrt; Nordic Curl mit Rückw
   assert.ok(/zurückdrücken/.test(L.BY_ID.kr8.cycle.src)); assert.strictEqual(L.libCheck().filter(x => x.rule === 'einweg-wdh').length, 0);
   const v = L.validate([{ id: 'jf1', dose: 3 }], { format: 'F' }, {}); assert.ok(v.issues.some(x => x.cat === 'dosierung'));
 });
-t('Zählweise offen (Side Kick Through, Under Switch, Front Step): bleibt offen, als Fehler gemeldet, in der Prüfung markiert', () => {
-  ['af7', 'af9', 'af10'].forEach(id => assert.strictEqual(L.BY_ID[id].count, 'offen'));
-  assert.deepStrictEqual(L.libCheck().filter(x => x.rule === 'zaehlweise').map(x => x.id).sort(), ['af10', 'af7', 'af9']);
-  assert.ok(L.validate([{ id: 'af10', dose: 6 }], { format: 'M' }, {}).issues.some(x => /insgesamt oder je Seite/.test(x.text)));
+t('Zählweisen 03.12.: Side Kick Through und Front Step je Seite mit Rückkehr in Beast; Under Switch Zyklus, gesperrt bis Rückweg bestätigt', () => {
+  ['af7', 'af10'].forEach(id => { const m = L.BY_ID[id]; assert.strictEqual(m.count, 'je Seite'); assert.ok(m.cycle && m.countDef); assert.ok(!m.genLock); });
+  assert.match(L.doseText(L.BY_ID.af10, 'M', 6), /je Seite/);
+  const u = L.BY_ID.af9; assert.strictEqual(u.count, 'Zyklen'); assert.ok(u.genLock && u.repLock && u.cycleProposal); assert.ok(!u.cycle, 'Rückweg nicht als bestätigt eingetragen');
+  assert.strictEqual(L.validate([{ id: 'af9' }], { format: 'F' }, {}).label, 'UNGEEIGNET');
+  assert.strictEqual(L.libCheck().filter(x => x.rule === 'zaehlweise').length, 0);
+});
+t('Export enthält Feldkorrekturen, Notizen, Variantenfreigaben und Übergangskorrekturen; Import überträgt sie vollständig', () => {
+  const test = { labReview: { ya4: { fields: { lvl: 2, pos: 'W2' } }, ya5: { status: 'korrektur', note: 'Arm höher', fields: { desc: 'X' } }, 'v3-sideangle#hand': { status: 'frei', v: 1 }, 'r001-6#einbein': { status: 'korrektur', note: 'Bein' } },
+    labEdgeReview: { 'DD>BE': { status: 'offen', text: 'Knie sinken', sec: 3 } }, labLibReview: { 'alias:ya3': { status: 'abgelehnt' } } };
+  const f = L.exportReview(test, {}); assert.deepStrictEqual(f.records.map(r => r.key).sort(), ['DD>BE', 'alias:ya3', 'r001-6#einbein', 'v3-sideangle#hand', 'ya4', 'ya5']);
+  const r = L.applyImport(L.planImport(f, {}), {}, []); assert.deepStrictEqual(r.state.labReview.ya4.fields, { lvl: 2, pos: 'W2' }); assert.strictEqual(r.state.labReview.ya5.note, 'Arm höher');
+  assert.strictEqual(r.state.labReview['v3-sideangle#hand'].status, 'frei'); assert.strictEqual(r.state.labEdgeReview['DD>BE'].sec, 3); assert.strictEqual(r.state.labLibReview['alias:ya3'].status, 'abgelehnt');
+  assert.strictEqual(L.eff('ya4', r.state.labReview).lvl, 2, 'Feldkorrektur wirkt nach Import');
 });
 t('Freigaben-Export: nur Prüfstände, mit Version und Fingerabdruck; keine Ideen/Produktionen', () => {
   const st = { labIdeas: [{ id: 'x' }], content: [{ id: 'c' }], labReview: { ya1: { status: 'frei', v: L.BY_ID.ya1.v }, ya4: { status: 'offen' }, 'v3-sideangle#hand': { status: 'korrektur', note: 'Hand' } }, labLibReview: { 'combo:k-sun-a': { status: 'frei', v: 2 }, 'alias:ya3': { status: 'frei' } }, labEdgeReview: { 'DD>BE': { status: 'frei', sec: 2 } }, labSettings: { breath: { normal: 5 } } };
