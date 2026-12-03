@@ -432,8 +432,9 @@ t('Bündel A: neue Datensätze offen, mit Quelle; keine Konsistenzfehler; abgele
   assert.ok(A_MOVES.length >= 15 && A_COMBOS.length >= 7);
   A_MOVES.forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source.length, m.id); assert.strictEqual(m.lib, 3); });
   assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
-  ['a-pivot', 'a-ruvf'].forEach(id => { assert.ok(L.BY_ID[id].genLock && L.BY_ID[id].cycleProposal); });
-  assert.ok(L.BY_ID['a-rockgetup'].repLock); assert.strictEqual(L.BY_ID['a-rockgetup'].doses.M.max, 1);
+  ['a-pivot', 'a-ruvf'].forEach(id => { assert.ok(L.BY_ID[id].practical && !L.BY_ID[id].genLock, id); });
+  assert.ok(L.BY_ID['a-rockgetup'].repLock && L.BY_ID['a-rockgetup'].cycleDerived && !L.BY_ID['a-rockgetup'].cycle); assert.strictEqual(L.BY_ID['a-rockgetup'].doses.M.max, 1);
+  assert.match(L.BY_ID['a-rockgetup'].cycleDerived.back, /nicht auf die Halswirbelsäule/i); assert.strictEqual(L.BY_ID['a-rockgetup'].variants.length, 3);
   A_MOVES.filter(m => Object.values(m.doses).some(d => d && d.t === 'w' && d.max > 1)).forEach(m => assert.ok(m.cycle, m.id + ': Wiederholungen brauchen Rückweg'));
 });
 t('Bündel A: Welle Ground über Knie-Stütz und Vierfüßler wie in der Quelle; Flight direkt Chaturanga → Upward Dog', () => {
@@ -446,12 +447,25 @@ t('Bündel A: Erste Verbindung Stand → Stand über Knie-Plank, Verbindungselem
   assert.deepStrictEqual(v.trans.map(t => t.route.join('>')), ['KP>BA', 'BA>KP', 'VB']); assert.strictEqual(v.timeline[3].trans, 0);
 });
 t('Bündel A: Pivot wechselt die Seite ohne zusätzlichen Seitenwechsel; Pendel mit Horse Stance, offen bis Kniehaltung geklärt', () => {
-  const p = L.validateCombo('k-a-pivot', {}, {}); assert.ok(p.timeline.every(z => z.side === 0)); assert.strictEqual(p.label, 'GESPERRT BIS ZUR PRÜFUNG');
+  const p = L.validateCombo('k-a-pivot', {}, {}); assert.ok(p.timeline.every(z => z.side === 0)); assert.notStrictEqual(p.label, 'UNGEEIGNET');
+  assert.match(L.BY_ID['a-pivot'].desc, /breiten neutralen Stand/); assert.ok(!/180/.test(L.BY_ID['a-pivot'].desc));
   const d = L.validateCombo('k-pendel', {}, {}); assert.strictEqual(d.label, 'UNVOLLSTÄNDIG'); assert.ok(d.open.every(x => /Deep Lunge: Variante/.test(x)));
   assert.strictEqual(L.BY_ID['a-horse'].state, 'STB-H'); assert.strictEqual(L.statePos('STB-H'), 'STB');
 });
 t('Bündel A: Zählweisen eindeutig (Sekunden, wo die Quelle keine Zählweise nennt)', () => {
   assert.strictEqual(L.BY_ID['a-walkingdog'].doses.M.t, 's'); assert.strictEqual(L.BY_ID['a-horseshift'].doses.M.t, 's');
   assert.match(L.doseText(L.BY_ID['a-crossgetup'], 'M', 3), /je Seite/); assert.ok(L.BY_ID['a-bodycircles'].countDef);
+});
+
+t('Bündel A Rückmeldung 03.12.: Pendel-Varianten, Horse-Wechsel, Body-Wave-Varianten, Freigabepaket', () => {
+  const dyn = L.validateCombo('k-pendel-dyn', {}, {}), gr = L.validateCombo('k-pendel-ground', {}, {});
+  assert.ok(dyn.items.filter(x => x.id === 'v3-deeplunge').every(x => x.variant === 'hoch')); assert.ok(gr.items.filter(x => x.id === 'v3-deeplunge').every(x => x.variant === 'knie'));
+  assert.notStrictEqual(dyn.label, 'UNVOLLSTÄNDIG'); assert.ok(gr.transSec > dyn.transSec, 'Ground: Knie anheben/ablegen als zusätzliche Übergänge');
+  assert.ok(/keine bestätigte Rekonstruktion/.test(L.BY_COMBO['k-pendel-dyn'].derivedFrom)); assert.strictEqual(L.validateCombo('k-pendel', {}, {}).label, 'UNVOLLSTÄNDIG', 'Videoreferenz bleibt offen');
+  const h = L.validateCombo('k-a-horsewechsel', {}, {}); assert.deepStrictEqual(h.trans.map(t => t.route.join('>')), ['W2>STB', 'STB>W2']); assert.ok(h.timeline.every(z => z.side === 0));
+  const bw = L.BY_ID['a-bodywave']; assert.ok(bw.variantRequired); assert.deepStrictEqual(bw.variants.map(v => v.src), ['Journeys', 'Werkstatt']);
+  assert.deepStrictEqual(L.COMBOS.filter(c => c.pack === 'A1').map(c => c.id).sort(), ['k-a-ignite', 'k-a-verbindung', 'k-a-vfdd', 'k-a-welle-flight', 'k-a-welle-ground']);
+  assert.strictEqual(L.BY_ID['a-ruvf'].side, 'js'); assert.match(L.BY_ID['a-ruvf'].desc, /Gewicht kontrolliert/);
+  assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
 });
 console.log(n, 'Tests bestanden');

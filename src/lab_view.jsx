@@ -282,6 +282,29 @@ function LabTransfer({ state, update }) {
     {backups.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Sicherungen</b>{backups.map((b, i) => <div key={i} className="row" style={{ margin: '2px 0', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{b.at.slice(0, 16).replace('T', ' ')} · {b.file.count} Einträge</span><Btn small onClick={() => labDownload(b.file, 'joga-lab-sicherung-' + b.at.slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Laden</Btn><Btn small onClick={() => restore(b)}>Wiederherstellen</Btn></div>)}</div>}
   </div>;
 }
+// Kompakte Übersicht eines Bündels (03.12.): je Bewegung und Variante nur Ausführung, abgeleitete Dosierung, Zustände, Besonderheiten.
+function LabCompact({ moves, rv, setReview }) {
+  const doseLine = (d) => Object.keys(LAB.FMT).filter(f => d && d[f]).map(f => LAB.FMT[f].replace('Daily ', '') + ' ' + labDose(d[f])).join(' · ') || '–';
+  const states = (x) => LAB.stateName(x.state || x.pos) + (x.endState && x.endState !== x.state ? ' → ' + LAB.stateName(x.endState) : '');
+  const flags = (m) => [m.genLock, m.repLock, m.practical, m.cycleDerived ? 'Rückweg (abgeleitet): ' + m.cycleDerived.back + ' Offen: ' + m.cycleDerived.open : '', m.cycle ? 'Rückweg: ' + m.cycle.back : '', m.countDef, m.note, m.variantRequired ? 'Ausführbar nur über eine Variante' : ''].filter(Boolean);
+  const Row = ({ k, name, desc, doses, x, fl, st }) => <div data-lab-row={k} style={{ borderTop: '1px solid var(--line, #ddd)', padding: '6px 0' }}>
+    <div className="row" style={{ margin: 0, justifyContent: 'space-between', gap: 6 }}><b style={{ fontSize: 14 }}>{name}</b><span className="meta" style={{ color: st === 'frei' ? '#3a9d5d' : st === 'korrektur' ? '#c9a227' : undefined }}>{st}</span></div>
+    <div style={{ fontSize: 13 }}>{desc}</div>
+    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Dosierung (abgeleitet): {doseLine(doses)} · Zustand: {states(x)}{x.sideRef ? ' · Seite = ' + x.sideRef : ''}{x.count ? ' · Zählweise: ' + x.count : ''}</div>
+    {fl.length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>{fl.join(' · ')}</div>}
+    <div className="row" style={{ marginTop: 2 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setReview(k, r => ({ ...r, status: 'frei', v: k.includes('#') ? 1 : (LAB.BY_ID[k] || {}).v || 1 }))}>✓</Btn>
+      <Btn small onClick={() => { const n = prompt('Korrekturbedarf für „' + name + '“:', (rv[k] || {}).note || ''); if (n != null) setReview(k, r => ({ ...r, status: 'korrektur', note: n })); }}>Korrektur</Btn>
+      {st !== 'offen' && <Btn small onClick={() => setReview(k, r => ({ ...r, status: 'offen' }))}>Zurücksetzen</Btn>}</div>
+  </div>;
+  return <div data-lab-compact style={{ marginTop: 8 }}>
+    <div className="hint">Kompakte Übersicht: nur Ausführung, abgeleitete Dosierung, Zustände und Besonderheiten. Varianten einzeln freigeben; die Freigabe einer Bewegung gibt keine Variante frei.</div>
+    {moves.map(m => <div key={m.id}>
+      {!m.variantRequired && <Row k={m.id} name={m.name} desc={m.desc} doses={m.doses} x={m} fl={flags(m)} st={m.review} />}
+      {m.variantRequired && <div style={{ borderTop: '1px solid var(--line, #ddd)', paddingTop: 6 }}><b style={{ fontSize: 14 }}>{m.name}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{flags(m).join(' · ')}</div></div>}
+      {(m.variants || []).map(v => { const k = m.id + '#' + v.key, x = { ...m, ...v }; return <div key={k} style={{ paddingLeft: 10 }}><Row k={k} name={v.name + (v.src ? ' (' + v.src + ')' : '')} desc={v.desc} doses={v.doses || m.doses} x={x} fl={[]} st={(rv[k] || {}).status || 'offen'} /></div>; })}
+    </div>)}
+  </div>;
+}
 // Ergebnis der automatisierten Konsistenzprüfung (ändert keine Daten)
 function LabCheckList({ check }) {
   const RULE = { 'statisch-wdh': 'Statisch mit Wiederholungen', 'einweg-wdh': 'Wiederholungen ohne Rückbewegung', zaehlweise: 'Zählweise unklar', seitenbezug: 'Seitenangabe nicht eindeutig', zustand: 'Körperzustand', variante: 'Varianten', kombination: 'Kombinationen', 'wave-unload': 'Wave Unload' };
@@ -361,7 +384,12 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
         {pkg === 'TX' && <LabTransfer state={state} update={update} />}
-        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
+        {pkg === 'A' && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack === 'A1'); const done = pack.every(c => ((state.labLibReview || {})['combo:' + c.id] || {}).status === 'frei' && (((state.labLibReview || {})['combo:' + c.id] || {}).v || 1) === (c.v || 1));
+            return <div className="card slim" data-lab-pack style={{ marginTop: 8 }}><b>Freigabepaket: {pack.length} bestätigte Kombinationen</b><div style={{ fontSize: 13 }}>{pack.map(c => c.name).join(' · ')}</div>
+              <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gibt nur die Abläufe frei, nicht die darin neuen Einzelbewegungen.</div>
+              <Btn small kind="primary" onClick={() => { if (!confirm('Abläufe freigeben?\n\n' + pack.map(c => '• ' + c.name + ' (Version ' + (c.v || 1) + ')').join('\n'))) return; update(s => { const all = { ...(s.labLibReview || {}) }; pack.forEach(c => { all['combo:' + c.id] = { status: 'frei', v: c.v || 1, at: todayISO(), via: 'Paket A1' }; }); return { ...s, labLibReview: all }; }); }}>{done ? 'Paket ist freigegeben' : 'Paket freigeben'}</Btn></div>; })()}
+          <LabCompact moves={list} rv={rv} setReview={setReview} /></>}
+        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && pkg !== 'A' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
         {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} rv={rv} picked={picked.includes(m.id)} onPick={pick} />)}</>}
         {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K' || pkg === 'A') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
         {list.length > 60 && <div className="hint">Die ersten 60 von {list.length}. Suche oder Filter nutzen.</div>}
