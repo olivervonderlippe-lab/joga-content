@@ -242,9 +242,10 @@ t('Kombinationen: Sonnengruß A Stand → Stand, Flow Link als Verbindungselemen
   const b = L.validateCombo('k-sun-b', {}, {}); assert.ok(b.issues.some(x => /Variante nicht festgelegt/.test(x.text))); assert.ok(L.BY_COMBO['k-sun-b'].openNotes.length >= 2);
   assert.strictEqual(L.validateCombo('k-sun-a', {}, { 'combo:k-sun-a': { status: 'frei', v: 2 } }).comboReview, 'frei');
 });
-t('Neue V3-Datensätze: offen, mit Herkunft und Paket; keine automatische Freigabe', () => {
-  L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
-  L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, 'offen'); assert.ok(c.source && c.source.length); });
+t('Neue V3-Datensätze: offen, mit Herkunft und Paket; frei nur mit ausdrücklicher schriftlicher Freigabe', () => {
+  const ok = new Set(L.LIB.approvals.map(a => a.key));
+  L.MOVES.filter(m => m.lib === 3).forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, ok.has(m.id) ? 'frei' : 'offen', m.id); assert.ok(m.source && m.source.length, m.id); assert.ok(m.pkg, m.id); });
+  L.COMBOS.forEach(c => { assert.strictEqual(L.validateCombo(c.id, {}, {}).comboReview, ok.has('combo:' + c.id) ? 'frei' : 'offen', c.id); assert.ok(c.source && c.source.length); });
 });
 
 // ---------- Rückmeldung zu PR #27 ----------
@@ -430,7 +431,7 @@ t('Freigaben-Import: neu/gleich/Konflikt/veraltet/unbekannt; Konflikte nur auf W
 const A_MOVES = L.MOVES.filter(m => m.pkg === 'A'), A_COMBOS = L.COMBOS.filter(c => c.pkg === 'A');
 t('Bündel A: neue Datensätze offen, mit Quelle; keine Konsistenzfehler; abgeleitete Ausführungen gesperrt', () => {
   assert.ok(A_MOVES.length >= 15 && A_COMBOS.length >= 7);
-  A_MOVES.forEach(m => { assert.strictEqual(L.eff(m.id, {}).review, 'offen'); assert.ok(m.source.length, m.id); assert.strictEqual(m.lib, 3); });
+  A_MOVES.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(m.lib, 3); });
   assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
   ['a-pivot', 'a-ruvf'].forEach(id => { assert.ok(L.BY_ID[id].practical && !L.BY_ID[id].genLock, id); });
   assert.ok(L.BY_ID['a-rockgetup'].repLock && L.BY_ID['a-rockgetup'].cycleDerived && !L.BY_ID['a-rockgetup'].cycle); assert.strictEqual(L.BY_ID['a-rockgetup'].doses.M.max, 1);
@@ -467,5 +468,21 @@ t('Bündel A Rückmeldung 03.12.: Pendel-Varianten, Horse-Wechsel, Body-Wave-Var
   assert.deepStrictEqual(L.COMBOS.filter(c => c.pack === 'A1').map(c => c.id).sort(), ['k-a-ignite', 'k-a-verbindung', 'k-a-vfdd', 'k-a-welle-flight', 'k-a-welle-ground']);
   assert.strictEqual(L.BY_ID['a-ruvf'].side, 'js'); assert.match(L.BY_ID['a-ruvf'].desc, /Gewicht kontrolliert/);
   assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
+});
+
+t('Schriftliche Freigaben 03.12. in den Daten: wirksam ohne App-Eintrag, nur bestätigte Felder, App-Prüfstände haben Vorrang', () => {
+  const h = L.eff('a-horse', {}); assert.strictEqual(h.review, 'frei'); assert.match(h.reviewVia, /03\.12\./);
+  assert.strictEqual(h.prov.doses, 'bestätigt'); assert.strictEqual(h.prov.load, 'abgeleitet', 'Belastung nicht pauschal bestätigt'); assert.strictEqual(h.prov.pos, 'abgeleitet');
+  assert.strictEqual(L.effItem({ id: 'a-rockgetup', variant: 'hocke' }, {}).variantReview, 'frei');
+  ['k-a-welle-ground', 'k-a-welle-flight', 'k-a-verbindung', 'k-a-vfdd', 'k-a-ignite'].forEach(id => assert.strictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  ['k-pendel-dyn', 'k-pendel-ground', 'k-a-pivot', 'k-a-horsewechsel', 'k-pendel'].forEach(id => assert.notStrictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  assert.strictEqual(L.eff('a-horse', { 'a-horse': { status: 'korrektur', note: 'x' } }).review, 'korrektur'); assert.strictEqual(L.eff('a-horse', { 'a-horse': { status: 'offen' } }).review, 'offen');
+  assert.strictEqual(L.eff('a-horse', { 'a-horse': { fields: { lvl: 3 } } }).review, 'offen', 'Feldkorrektur verlangt neue Freigabe');
+  assert.ok(L.BY_ID['a-rockgetup'].repLock); assert.strictEqual(L.eff('a-pivot', {}).review, 'frei'); assert.ok(!L.eff('a-pivot', {}).practicalOk); assert.ok(L.eff('a-pivot', { 'a-pivot': { practicalOk: true } }).practicalOk);
+  assert.strictEqual(L.eff('a-pivot', { 'a-pivot': { practicalOk: true } }).review, 'frei');
+  const d = L.BY_ID['a-horse'].doses; L.BY_ID['a-horse'].doses = { ...d, M: { t: 's', min: 10, max: 20 } };
+  assert.strictEqual(L.eff('a-horse', {}).review, 'offen', 'geänderter Datensatz: schriftliche Freigabe gilt nicht mehr'); L.BY_ID['a-horse'].doses = d;
+  assert.strictEqual(L.exportReview({}, {}).records.length, 0, 'Datenfreigaben brauchen keinen Export');
+  assert.strictEqual(L.eff('ya1', {}).review, 'offen', 'andere Bewegungen unberührt');
 });
 console.log(n, 'Tests bestanden');

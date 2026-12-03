@@ -309,6 +309,48 @@ const LAB_LIB = (() => {
     'ya15': { state: 'ST' }, 'st1': { state: 'LL' }, 'af3': { state: 'KR' }, 'lab-reverse-table': { state: 'RT' },
     'r001-5': { sideRef: 'Bewegungsrichtung' },
   };
+
+  // ---------- Schriftliche fachliche Freigaben (versioniert über Fingerabdruck) ----------
+  // Bündel A, Freigabe von Oliver am 03.12.2026: 5 Kombinationen, Ausführung und Dosierung der Einzelbewegungen und Varianten.
+  // Nicht bestätigt (bleiben abgeleitet gekennzeichnet): Positionen, Belastung, Level. Pivot und Rückenlage → Vierfüßler: praktische Prüfung offen.
+  // Ändert sich ein Datensatz, passt der Fingerabdruck nicht mehr und die Freigabe gilt nicht mehr.
+  const approvals = [
+    { key: 'a-rolldown', fp: '1e6zgch', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkout', fp: '5bp5qj', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkback', fp: '65yq09', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-rollup', fp: 't80r1e', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-bodywave', fp: '12ies9x', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-standwave', fp: '16vdvj8', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-plankwave', fp: '5ivb2z', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkingdog', fp: '1c8ef4y', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-vfdd', fp: 'qux4t6', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-bodycircles', fp: 'ic0m3m', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-horse', fp: 'hgd5va', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-horseshift', fp: 'fbtdyd', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-pivot', fp: '1cn5l27', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-ruvf', fp: 'ifbhu9', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-crossgetup', fp: '640olr', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-rockgetup', fp: 'c636w', scope: ['desc', 'cues', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkout#plank', fp: '1lr1cq0', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkout#knie', fp: '1wz8aai', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkback#plank', fp: '1b72tsz', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-walkback#knie', fp: '2tg8z0', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-bodywave#knie', fp: 'gr3zj1', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-bodywave#becken', fp: 'l5nkh8', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-plankwave#ground', fp: 'm0j560', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-plankwave#float', fp: '1mr3det', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-crossgetup#zwei', fp: '1qssca2', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-crossgetup#eine', fp: '1ct7mns', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-crossgetup#ohne', fp: '12y8x7c', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-rockgetup#haende', fp: '13nru4q', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-rockgetup#hocke', fp: 'avgurm', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'a-rockgetup#durch', fp: '1q4dhe1', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03.12. (Ausführung und Dosierung)' },
+    { key: 'combo:k-a-welle-ground', fp: '1l3zhav', scope: ['steps'], via: 'Schriftliche Freigabe 03.12. (Ablauf)' },
+    { key: 'combo:k-a-welle-flight', fp: 'yn0wq8', scope: ['steps'], via: 'Schriftliche Freigabe 03.12. (Ablauf)' },
+    { key: 'combo:k-a-verbindung', fp: 'n0dp8g', scope: ['steps'], via: 'Schriftliche Freigabe 03.12. (Ablauf)' },
+    { key: 'combo:k-a-vfdd', fp: 'lc9mgi', scope: ['steps'], via: 'Schriftliche Freigabe 03.12. (Ablauf)' },
+    { key: 'combo:k-a-ignite', fp: 'ver41s', scope: ['steps'], via: 'Schriftliche Freigabe 03.12. (Ablauf)' },
+  ];
   // Zulässige Bedeutungen einer Seitenangabe (rechts/links)
   const sideRefs = ['vorderes Bein', 'bewegtes Bein', 'Stützseite', 'Standbein', 'Bewegungsrichtung', 'gedehnte Seite'];
 
@@ -498,5 +540,5 @@ const LAB_LIB = (() => {
   // alt (abwechselnd): keine Seitenangabe je Schritt, die Zählweise (count) entscheidet
   const sideRefOf = (m) => m.side === 'bi' || m.side === 'alt' ? null : ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA'].includes(m.pos) ? 'vorderes Bein' : m.pos === 'EB' ? 'Standbein' : ['SPH', 'SPU'].includes(m.pos) ? 'Stützseite' : 'arbeitende Seite';
 
-  return { positions, support, states, weight, edges, moves, patches, meta, sideRefs, aliases, combos, principles, breath, familyOf, subOf, sideRefOf };
+  return { approvals, positions, support, states, weight, edges, moves, patches, meta, sideRefs, aliases, combos, principles, breath, familyOf, subOf, sideRefOf };
 })();

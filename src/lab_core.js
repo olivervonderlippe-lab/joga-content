@@ -168,14 +168,34 @@ const COMBOS = LIB ? LIB.combos.slice() : [];
 const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
 // Bewegung mit Freigaben/Korrekturen aus dem App-Zustand zusammenführen. Korrigierte Felder gelten als bestätigt.
 // Wurde eine Bewegung nach der Freigabe geändert (höhere Version v), liegt sie wieder zur Prüfung vor.
+// ---------- Schriftliche fachliche Freigaben in den Daten (03.12.) ----------
+// Gelten nur, solange der Datensatz unverändert ist (Fingerabdruck) und in der App kein eigener Prüfstand gesetzt wurde.
+// Eigene Freigaben, Korrekturen, Ablehnungen oder Feldkorrekturen in der App haben immer Vorrang.
+// scope: nur diese Felder gelten als bestätigt; alles Übrige bleibt abgeleitet gekennzeichnet.
+const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : 'move';
+function dataApproval(key) {
+  const a = (LIB ? LIB.approvals || [] : []).find(x => x.key === key); if (!a) return null;
+  const rec = reviewRecord(KIND_OF_KEY(key), key); if (!rec || rec.fp !== a.fp) return { ...a, stale: true };
+  return a;
+}
+// Wirksamer Prüfstand: Eintrag aus der App, sonst gültige schriftliche Freigabe
+function reviewOf(key, review) {
+  const r = (review || {})[key];
+  if (r && (r.status || Object.keys(r.fields || {}).length)) return r;
+  const a = dataApproval(key);
+  if (a && !a.stale) return { ...(r || {}), status: 'frei', v: key.startsWith('combo:') ? (BY_COMBO[key.slice(6)] || {}).v || 1 : key.includes('#') ? 1 : (BY_ID[key] || {}).v || 1, via: a.via, scope: a.scope, data: true };
+  return r;
+}
 function eff(id, review) {
   const m = BY_ID[id]; if (!m) return null;
-  const r = (review || {})[id];
+  const r = reviewOf(id, review);
   if (!r) return { ...m, review: 'offen', changed: false };
   const stale = r.status === 'frei' && (r.v || 1) < (m.v || 1);
   const out = { ...m, ...(r.fields || {}), prov: { ...m.prov }, review: stale ? 'offen' : (r.status || 'offen'), changed: stale };
+  if (r.practicalOk) out.practicalOk = true;
   Object.keys(r.fields || {}).forEach(k => { out.prov[k] = 'bestätigt'; });
-  if (out.review === 'frei') Object.keys(out.prov).forEach(k => { out.prov[k] = 'bestätigt'; });
+  if (out.review === 'frei' && r.data) { (r.scope || []).forEach(k => { if (out.prov[k]) out.prov[k] = 'bestätigt'; }); out.reviewVia = r.via; out.reviewScope = r.scope; }
+  else if (out.review === 'frei') Object.keys(out.prov).forEach(k => { out.prov[k] = 'bestätigt'; });
   return out;
 }
 // Schritt mit Ausführungsvariante: Variante überschreibt Name, Beschreibung, Position, Ein-/Ausstieg, Stützpunkte, Level, Belastung, Dosis.
@@ -189,7 +209,7 @@ function effItem(it, review) {
   const v = m.variants.find(x => x.key === it.variant); if (!v) return { ...m, variantMissing: it.variant };
   const out = { ...m, variantKey: v.key, baseName: m.name };
   VAR_FIELDS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; });
-  const r = (review || {})[m.id + '#' + v.key];
+  const r = reviewOf(m.id + '#' + v.key, review);
   out.variantReview = (r && r.status) || 'offen';
   if (v.handPos && it.hand && v.handPos[it.hand]) { out.hand = it.hand; out.name = v.name + ' (Hand ' + it.hand + ')'; }
   return out;
@@ -444,7 +464,7 @@ function validateCombo(id, review, libReview, fmt) {
   const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3 };
   const v = validate(items, opt, review);
   const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
-  const r = (libReview || {})['combo:' + id];
+  const r = reviewOf('combo:' + id, libReview);
   const stale = r && r.status === 'frei' && (r.v || 1) < (c.v || 1);
   // Fehlende oder undefinierte Bausteine: Ablauf ist unvollständig und damit nicht ausführbar
   if (open.length) { v.status = 'prüfbedürftig'; v.label = 'UNVOLLSTÄNDIG'; }
@@ -635,5 +655,5 @@ function applyImport(plan, state, takeConflicts, at) {
   });
   return { state: next, log };
 }
-return { exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { reviewOf, dataApproval, exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
