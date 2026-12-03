@@ -389,6 +389,8 @@ t('Wiederholungen ohne definierte Rückbewegung gesperrt; Nordic Curl mit Rückw
 t('Zählweisen 03.12.: Side Kick Through und Front Step je Seite mit Rückkehr in Beast; Under Switch Zyklus, gesperrt bis Rückweg bestätigt', () => {
   ['af7', 'af10'].forEach(id => { const m = L.BY_ID[id]; assert.strictEqual(m.count, 'je Seite'); assert.ok(m.cycle && m.countDef); assert.ok(!m.genLock); });
   assert.match(L.doseText(L.BY_ID.af10, 'M', 6), /je Seite/);
+  assert.deepStrictEqual([L.BY_ID.af7.doses.F.min, L.BY_ID.af7.doses.F.max, L.BY_ID.af7.doses.M.min, L.BY_ID.af7.doses.M.max], [1, 3, 5, 8]); assert.ok(L.BY_ID.af7.fmt.includes('M'));
+  assert.match(L.BY_ID.af9.cycleProposal, /umgekehrter Richtung/);
   const u = L.BY_ID.af9; assert.strictEqual(u.count, 'Zyklen'); assert.ok(u.genLock && u.repLock && u.cycleProposal); assert.ok(!u.cycle, 'Rückweg nicht als bestätigt eingetragen');
   assert.strictEqual(L.validate([{ id: 'af9' }], { format: 'F' }, {}).label, 'UNGEEIGNET');
   assert.strictEqual(L.libCheck().filter(x => x.rule === 'zaehlweise').length, 0);
