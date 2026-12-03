@@ -132,7 +132,7 @@ const LAB_LIB = (() => {
       variants: [
         { key: 'unterarm', name: 'Side Angle – Unterarm am Oberschenkel', state: 'W2-SA', desc: 'Unterarm liegt auf dem vorderen Oberschenkel.', lvl: 1, load: { h: 0, k: 2, s: 1, r: 1 } },
         { key: 'hand', name: 'Side Angle – Hand am Boden', state: 'W2-SAH', desc: 'Untere Hand am Boden innen oder außen am vorderen Fuß.', lvl: 2, load: { h: 1, k: 2, s: 1, r: 1 },
-          handPos: { innen: 'Hand innen am vorderen Fuß', außen: 'Hand außen am vorderen Fuß' }, handPosNote: 'Handposition wird festgehalten, wenn sie für den nächsten Übergang zählt. Welche Übergänge welche Handposition brauchen, ist noch nicht festgelegt.' },
+          handPos: { innen: 'Hand innen am vorderen Fuß', außen: 'Hand außen am vorderen Fuß' }, handPosNote: 'Beide möglich (Entscheidung 03.12.). Im Ablauf je Schritt wählbar (hand: innen/außen); die automatische Wahl nach vorheriger und nächster Bewegung folgt mit der Choreografie-Engine.' },
       ],
       decided: 'Beide Varianten fachlich freigegeben (Prüfung 02.12.). Auswahl durch den Generator nach Level, Ziel, vorheriger Position, Belastung und nächster Bewegung folgt mit P1-d.',
       source: [{ ref: 'Fachliche Prüfung 02.12.', text: 'Beide Varianten freigegeben, eigenständig auswählbar.' }, { ref: J, text: 'Side Angle (Oberkörper neigt über das vordere Bein)' }, { ref: J, text: 'Side Angle, oberer Arm reicht weit nach vorn' }, { ref: J, text: 'Side Angle mit Unterarm am Oberschenkel.' }, { ref: W + ': Flow Plus', text: 'Krieger II → Seitwinkel → Reverse Warrior' }] }),
@@ -162,9 +162,14 @@ const LAB_LIB = (() => {
       note: 'Referenz 001: 1 Minute gehalten. Allgemeiner Standard 10–20 Sek. Bei Level einfach oder „Handgelenke schonen“: Baby-Kobra mit wenig Handdruck oder Sphinx.',
       desc: '1 Minute halten ist für Handgelenke, Schultern und unteren Rücken die stärkste Belastung der Referenz. Zur Handgelenksentlastung je nach Ausführung Baby-Kobra mit wenig Handdruck oder Sphinx – Cobra entlastet die Handgelenke nicht zuverlässig.' } },
     { id: 'lab-babykobra', v: 3, why: 'Mini-Flow-Dosierung ergänzt', set: { doses: { S: { t: 's', min: 30, max: 60 }, M: null, F: { t: 's', min: 3, max: 5 } }, fmtAdd: 'F' } },
-    { id: 'bt3', v: 2, why: 'Dauer als Übergang 4–8 Sek., Richtung präzisiert', set: { doses: { S: { t: 's', min: 15, max: 30 }, M: null, F: { t: 's', min: 4, max: 8 } }, dir: 'Vierfüßler → Rückenlage',
-      note: 'Richtung: vom Vierfüßler über den seitlichen Sitz in die Rückenlage. Mini Flow: als fließender Übergang 4–8 Sek. Daily Stretch: 15–30 Sek. inklusive Strecken und Loslassen am Ende. Über welche Seite gerollt wird und ob die Gegenrichtung (Rücken → Vierfüßler) als eigene Bewegung geführt wird, ist offen.',
-      openQ: 'Rollrichtung (über rechts oder links) und Gegenrichtung nicht festgelegt.' } },
+    { id: 'bt3', v: 3, why: 'Dauer als Übergang 4–8 Sek.; Rollseite rechts oder links (Entscheidung 03.12.)', set: { doses: { S: { t: 's', min: 15, max: 30 }, M: null, F: { t: 's', min: 4, max: 8 } }, dir: 'Vierfüßler → Rückenlage',
+      side: 'js', sideRef: 'Bewegungsrichtung',
+      note: 'Richtung: vom Vierfüßler über den seitlichen Sitz in die Rückenlage. Seite = Seite, zu der das Gesäß neben die Fersen abgesetzt wird (rechts oder links). Mini Flow: fließender Übergang 4–8 Sek. Daily Stretch: 15–30 Sek. inklusive Strecken und Loslassen am Ende. Gegenrichtung (Rücken → Vierfüßler) nicht angelegt: dafür gibt es keine Ausführungsbeschreibung.' } },
+    { id: 'kr8', v: 2, why: 'Vollständige Wiederholung aus der Quelle: auffangen und zurückdrücken', set: { cycle: { back: 'Mit den Händen auffangen und zurück in den Kniestand drücken', src: 'Flow Builder: „Mit Händen auffangen, zurückdrücken“' } } },
+    { id: 'af9', v: 3, why: 'Wiederholung nicht eindeutig definiert: nur eine Ausführung', set: { doses: { S: null, M: null, F: { t: 'w', min: 1, max: 1, spr: 4 } }, repLock: 'Rückweg Crab → Beast nicht beschrieben („Und zurück“): Wiederholungen gesperrt, nur eine Ausführung.' } },
+    { id: 'jf1', v: 3, why: 'Wiederholung nicht eindeutig definiert: nur eine Ausführung', set: { doses: { S: null, M: null, F: { t: 'w', min: 1, max: 1, spr: 6 } }, repLock: 'Endet im Sitz; Rückweg in die Hocke nicht beschrieben: Wiederholungen gesperrt, nur eine Ausführung.' } },
+    { id: 'jf10', v: 3, why: 'Wiederholung nicht eindeutig definiert: nur eine Ausführung', set: { doses: { S: null, M: null, F: { t: 'w', min: 1, max: 1, spr: 5 } }, repLock: 'Endet in Rückenlage; Rückweg in den Sitz nicht beschrieben: Wiederholungen gesperrt, nur eine Ausführung.' } },
+    { id: 'jf11', v: 2, why: 'Wiederholung nicht eindeutig definiert: nur eine Ausführung', set: { doses: { S: null, M: { t: 'w', min: 1, max: 1, spr: 6 }, F: null }, repLock: 'Rückweg aus der Vorverlagerung nicht beschrieben: Wiederholungen gesperrt, nur eine Ausführung.' } },
     { id: 'st4', v: 3, why: 'Couch Stretch vom Low Lunge abgegrenzt', set: { state: 'LL-C',
       note: 'Hinterer Unterschenkel senkrecht an der Wand, Knie in der Ecke zwischen Wand und Boden, vorderer Fuß aufgestellt. Nicht gleich Low Lunge: Der hintere Fuß ist an der Wand fixiert, dadurch deutlich stärkere Dehnung von vorderem Oberschenkel und Hüftbeuger.' } },
   ];
@@ -195,7 +200,8 @@ const LAB_LIB = (() => {
     { id: 'ya17', jogaName: 'Forearm Stand', aliases: ['Pincha'], basis: G },
     { id: 'af2', jogaName: 'Beast Hover', aliases: [], basis: 'Aus Ausführungstexten abgeleitet (Knie 2–3 cm schweben). Nicht im Glossar.',
       compare: { 'Beast (Bestand af2)': 'Grundposition. Auf Händen und Füßen, Knie 2 cm vom Boden.', 'Beast Hover (Journeys-Texte)': 'Knie 2–3 cm schweben.', 'Nicht beschrieben': 'Fußstellung (Ballen/Zehen), Lage der Knie unter der Hüfte, Gewichtsverteilung' },
-      note: 'Gleichsetzung nur bestätigen, wenn die Ausführung identisch ist. Loaded Beast ist ein eigener Zustand (Gewicht nach hinten).' },
+      note: 'Gleichsetzung nur bestätigen, wenn die Ausführung identisch ist. Loaded Beast ist ein eigener Zustand (Gewicht nach hinten).',
+      held: 'Getrennt gehalten (Entscheidung 03.12.): Zusammenführung erst bei eindeutig identischer Ausführung. Der Name wird nicht angewendet.' },
   ];
 
   // ---------- P3: Kombinationen (Ebene D) ----------
@@ -221,6 +227,15 @@ const LAB_LIB = (() => {
       openNotes: ['Quelle nennt zwei Ausatmungen nacheinander (Plank, dann ab zum Boden). Eine Einatmung im Plank ist nicht angegeben und nicht eingerechnet.', 'Atemphasen nach dem Hund (halb hoch, Vorbeuge, aufrichten) nennt die Quelle nicht; abgeleitet nach dem Muster der ersten Hälfte.'],
       note: 'Leichtere Variante laut Quelle (Knie ab, Kobra, Schritt). Härtere Variante: „Sonnengruß A (härter)“.',
       source: [{ ref: W + ': Flow Kern, Sonnengruß A (3 Runden à ca. 70 Sek.)', text: 'Arme hoch, Vorbeuge, halb hoch, Schritt oder Sprung zurück, Plank, Chaturanga oder Knie ab, Kobra, Hund, Schritt nach vorn, halb hoch, Vorbeuge, aufrichten.' }] },
+    { id: 'k-sun-a-atem', pkg: 'P3', v: 1, parent: 'k-sun-a', name: 'Sonnengruß A – Atemvariante', jogaName: 'Sonnengruß A', family: 'Vinyasa Flow', roles: ['D'],
+      derivedFrom: 'Plausible Ausführungsvariante (Entscheidung 03.12.): Einatmung im Plank, Ausatmung beim Absenken. Die Quelle (Sonnengruß A) bleibt unverändert.',
+      steps: [
+        { ref: 'ya15', note: 'Stand' }, { ref: 'v3-upsalute', phase: 'ein', note: 'Einatmen, Arme hoch' }, { ref: 'v3-fold', phase: 'aus', note: 'Ausatmen, Vorbeuge' }, { ref: 'v3-halflift', phase: 'ein', note: 'Einatmen, halb hoch' },
+        { ref: 'lab-highplank', phase: ['aus', 'ein'], phaseSrc: 'abgeleitet', note: 'Ausatmen, Schritt zurück in den Plank; Einatmen im Plank' }, { ref: 'v3-chaturanga', variant: 'knie', phase: 'aus', note: 'Ausatmen, ab zum Boden' }, { ref: 'v3-cobra', phase: 'ein', note: 'Einatmen, Kobra' },
+        { ref: 'ya1', breaths: 5, note: 'Hund, fünf Atemzüge' }, { ref: 'v3-halflift', phase: 'ein', phaseSrc: 'abgeleitet', note: 'Schritt nach vorn, halb hoch' }, { ref: 'v3-fold', phase: 'aus', phaseSrc: 'abgeleitet', note: 'Vorbeuge' }, { ref: 'v3-upsalute', phase: 'ein', phaseSrc: 'abgeleitet', note: 'aufrichten' }],
+      sideLogic: 'bilateral', rounds: 3, principles: ['WAVE', 'RISE & FALL', 'REWIND', 'CLASSIC'], formats: ['F', 'M'], excerptable: true,
+      openNotes: ['Einatmung im Plank ist abgeleitet, nicht aus der Quelle.'],
+      source: [{ ref: 'Entscheidung 03.12.', text: 'Einatmung im Plank und Ausatmung beim Absenken als plausible Ausführungsvariante hinterlegen; Quelle unverändert.' }] },
     { id: 'k-sun-a-plus', pkg: 'P3', v: 2, parent: 'k-sun-a', name: 'Sonnengruß A (härter)', jogaName: 'Sonnengruß A', family: 'Vinyasa Flow', roles: ['D'],
       steps: [
         { ref: 'ya15', note: 'Stand' }, { ref: 'v3-upsalute', phase: 'ein' }, { ref: 'v3-fold', phase: 'aus' }, { ref: 'v3-halflift', phase: 'ein' }, { ref: 'lab-highplank', phase: 'aus', note: 'Sprung zurück' }, { ref: 'v3-chaturanga', variant: 'voll', phase: 'aus' }, { ref: 'r001-8', phase: 'ein', phaseSrc: 'abgeleitet', note: 'Upward Dog, direkt aus dem tiefen Stütz' },
@@ -237,14 +252,24 @@ const LAB_LIB = (() => {
       openNotes: ['Originalquelle: Low Line (Chaturanga voll oder Knie am Boden) und Flow Link (Ground oder Flight) sind nicht festgelegt. Das Original ist deshalb nicht ausführbar; ausführbar sind die Varianten „Ground“ und „Flight“, deren Zuordnung zum Original abgeleitet ist. Keine davon ist Standard.', 'Ende im Down Dog (Inverted V), nicht im Stand.', 'Atemphasen nennt die Quelle nicht; Zeit über die Dosierung.'],
       source: [{ ref: J + ': Power Athletic, Block SONNENGRUSS B (2×)', text: 'Power Squat → Fold → Strong Line → Low Line → Full Open Line → Inverted V → Rising Lunge rechts → Flow Link → Rising Lunge links → Flow Link.' }, { ref: J, text: '„Der Rising Lunge trägt euch tiefer in die Beinarbeit — Becken nach vorne.“' }] },
     // Ausführungsvarianten von Sonnengruß B (Olivers Entscheidung): Ground über die Knie + Cobra, Flight über Chaturanga + Upward Dog.
-    { id: 'k-sun-b-ground', pkg: 'P3', v: 2, parent: 'k-sun-b', name: 'Sonnengruß B – Ground', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'], derivedFrom: 'Zuordnung zum Original abgeleitet (Quelle legt Ground/Flight nicht fest)',
+    { id: 'k-sun-b-ground', pkg: 'P3', v: 3, parent: 'k-sun-b', name: 'Sonnengruß B – Ground', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'], derivedFrom: 'Zuordnung zum Original abgeleitet (Quelle legt Ground/Flight nicht fest)',
       steps: [
         { ref: 'v3-chair', note: 'Power Squat' }, { ref: 'v3-fold', note: 'Fold' }, { ref: 'lab-highplank', note: 'Strong Line' }, { ref: 'v3-chaturanga', variant: 'knie', note: 'Low Line, Knie am Boden' },
         { ref: 'v3-cobra', note: 'Low Open Line' }, { ref: 'ya1', note: 'Inverted V' }, { ref: 'ya3', side: 'R', note: 'Rising Lunge rechts' }, { combo: 'k-flowlink', note: 'Flow Link Ground' },
         { ref: 'ya3', side: 'L', note: 'Rising Lunge links' }, { combo: 'k-flowlink', note: 'Flow Link Ground' }],
       sideLogic: 'mirror', rounds: 2, principles: ['WAVE', 'MIRROR', 'RISE & FALL'], formats: ['F', 'M'], excerptable: true,
-      openNotes: ['„Geeignete Cobra-Variante“: eingesetzt ist Cobra; alternativ Baby-Kobra (leichter). Bitte festlegen.', 'Ground ist eine abgeleitete Ausführung, kein bestätigter Standard.'],
+      openNotes: ['Ground ist eine abgeleitete Ausführung, kein bestätigter Standard für das Original.'],
+      decided: 'Cobra ist Standard für Ground; Baby-Kobra als leichtere Variante „Sonnengruß B – Ground leicht“ (Entscheidung 03.12.).',
       source: [{ ref: J + ': Power Athletic, Block SONNENGRUSS B (2×)', text: 'Power Squat → Fold → Strong Line → Low Line → Full Open Line → Inverted V → Rising Lunge rechts → Flow Link → Rising Lunge links → Flow Link.' }, { ref: W + ': Sonnengruß A', text: 'Leichter: Knie ab, Kobra statt Upward Dog' }] },
+    { id: 'k-sun-b-ground-leicht', pkg: 'P3', v: 1, parent: 'k-sun-b-ground', name: 'Sonnengruß B – Ground leicht', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'],
+      derivedFrom: 'Wie Ground, Baby-Kobra statt Cobra (Entscheidung 03.12.).',
+      steps: [
+        { ref: 'v3-chair', note: 'Power Squat' }, { ref: 'v3-fold', note: 'Fold' }, { ref: 'lab-highplank', note: 'Strong Line' }, { ref: 'v3-chaturanga', variant: 'knie', note: 'Low Line, Knie am Boden' },
+        { ref: 'lab-babykobra', note: 'Baby-Kobra statt Cobra' }, { ref: 'ya1', note: 'Inverted V' }, { ref: 'ya3', side: 'R', note: 'Rising Lunge rechts' }, { combo: 'k-flowlink', note: 'Flow Link Ground' },
+        { ref: 'ya3', side: 'L', note: 'Rising Lunge links' }, { combo: 'k-flowlink', note: 'Flow Link Ground' }],
+      sideLogic: 'mirror', rounds: 2, principles: ['WAVE', 'MIRROR', 'RISE & FALL'], formats: ['F', 'M'], excerptable: true,
+      openNotes: ['Flow Link enthält weiterhin Cobra (Flow Link Ground ist unverändert).'],
+      source: [{ ref: 'Entscheidung 03.12.', text: 'Sonnengruß B Ground: Cobra als Standard, Baby-Kobra als leichtere Variante.' }] },
     { id: 'k-sun-b-flight', pkg: 'P3', v: 2, parent: 'k-sun-b', name: 'Sonnengruß B – Flight', jogaName: 'Sonnengruß B', family: 'Vinyasa Flow', roles: ['D'], derivedFrom: 'Zuordnung zum Original abgeleitet (Quelle legt Ground/Flight nicht fest)',
       steps: [
         { ref: 'v3-chair', note: 'Power Squat' }, { ref: 'v3-fold', note: 'Fold' }, { ref: 'lab-highplank', note: 'Strong Line' }, { ref: 'v3-chaturanga', variant: 'voll', note: 'Low Line' },

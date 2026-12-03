@@ -205,7 +205,7 @@ function LabAliasList({ state, setLib }) {
         {(a.aliases || []).length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>weitere Namen: {a.aliases.join(', ')}</div>}
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: /Glossar/.test(a.basis) ? LAB_PROV_COL.übernommen : LAB_PROV_COL.abgeleitet }}>{a.basis}{a.note ? ' · ' + a.note : ''}</div>
         {a.compare && <div data-lab-compare style={{ marginTop: 4 }}>{Object.entries(a.compare).map(([k, t]) => <div key={k} style={{ fontSize: 13 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k}: </span>{t}</div>)}</div>}
-        <div className="row" style={{ marginTop: 4 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setLib(['alias:' + a.id], 'frei')}>✓ Bestätigen</Btn><Btn small onClick={() => setLib(['alias:' + a.id], 'abgelehnt')}>✗</Btn>{st !== 'offen' && <Btn small onClick={() => setLib(['alias:' + a.id], 'offen')}>Zurücksetzen</Btn>}</div>
+        {a.held ? <div className="meta" data-lab-held style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>{a.held}</div> : <div className="row" style={{ marginTop: 4 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setLib(['alias:' + a.id], 'frei')}>✓ Bestätigen</Btn><Btn small onClick={() => setLib(['alias:' + a.id], 'abgelehnt')}>✗</Btn>{st !== 'offen' && <Btn small onClick={() => setLib(['alias:' + a.id], 'offen')}>Zurücksetzen</Btn>}</div>}
       </div>; })}
   </div>;
 }
@@ -217,7 +217,7 @@ function LabComboCard({ c, state, setLib }) {
   const lines = v.items.map((it, i) => { const m = LAB.effItem(it, rv); const t = i > 0 ? v.trans[i - 1] : null; const z = v.timeline[i];
     return <div key={i} style={{ fontSize: 13, marginTop: 3 }}>
       {t && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.free ? 'direkt (Verbindungselement)' : t.steps.length ? t.steps.map(x => x.text).join(', dann ') : 'gleiche Position'}{it.phase && !t.free && !t.sideSwitch ? ' · in der Atemphase' : ''}{z && (z.trans || (t.sideSwitch && z.side)) ? ' · ' + (z.trans || z.side) + ' Sek.' : ''}{t.sideSwitch ? ' · Seitenwechsel' : ''}</div>}
-      <b>{i + 1}. {m ? m.name : it.id}</b>{it.side ? ' · ' + LAB.SIDE_NAME[it.side] : ''}{it.fromCombo ? <span className="meta"> (aus {LAB.BY_COMBO[it.fromCombo].name})</span> : null}{it.breaths ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {it.breaths} Atemzüge ({it.rhythm || 'normal'}) = {z ? z.move : ''} Sek.</span> : null}{it.phase ? <span className="meta" data-lab-phase style={{ textTransform: 'none', letterSpacing: 0 }}> · {it.phase === 'ein' ? 'Einatmen' : 'Ausatmen'} = {z ? String(z.move).replace('.', ',') : ''} Sek.{it.phaseSrc === 'abgeleitet' ? ' (abgeleitet)' : ''}</span> : null}{m && m.variantKey ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {LAB.stateName(m.endState || m.state)}</span> : null}{it.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> – {it.note}</span> : null}
+      <b>{i + 1}. {m ? m.name : it.id}</b>{it.side ? ' · ' + LAB.SIDE_NAME[it.side] : ''}{it.fromCombo ? <span className="meta"> (aus {LAB.BY_COMBO[it.fromCombo].name})</span> : null}{it.breaths ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {it.breaths} Atemzüge ({it.rhythm || 'normal'}) = {z ? z.move : ''} Sek.</span> : null}{it.phase ? <span className="meta" data-lab-phase style={{ textTransform: 'none', letterSpacing: 0 }}> · {[].concat(it.phase).map(ph => ph === 'ein' ? 'Einatmen' : 'Ausatmen').join(' + ')} = {z ? String(z.move).replace('.', ',') : ''} Sek.{it.phaseSrc === 'abgeleitet' ? ' (abgeleitet)' : ''}</span> : null}{m && m.variantKey ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {LAB.stateName(m.endState || m.state)}</span> : null}{it.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> – {it.note}</span> : null}
     </div>; });
   const probs = v.issues.filter(x => x.cat !== 'daten');
   return <div data-lab-combo={c.id} className="card slim" style={{ marginTop: 8, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
@@ -238,6 +238,47 @@ function LabComboCard({ c, state, setLib }) {
     <LabSource src={c.source} />
     <div className="row" style={{ marginTop: 8 }}><Btn small kind={st === 'frei' ? 'primary' : undefined} onClick={() => setLib(['combo:' + c.id], 'frei', { v: c.v || 1 })}>✓ Ablauf freigeben</Btn><Btn small onClick={() => setLib(['combo:' + c.id], 'abgelehnt')}>✗ Ablehnen</Btn>{st !== 'offen' && <Btn small onClick={() => setLib(['combo:' + c.id], 'offen')}>Zurücksetzen</Btn>}</div>
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Die Freigabe des Ablaufs gibt nicht die einzelnen Bewegungen, Varianten oder Übergänge frei. Diese werden in ihren Paketen bzw. unter ÜBERGÄNGE geprüft.</div>
+  </div>;
+}
+// Sicherung und Übernahme fachlicher Prüfstände (03.12.): Export als Datei, Import mit Vorschau, Sicherung und Protokoll.
+const labDownload = (obj, name) => { const b = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+const LAB_ACT = { neu: 'wird übernommen', gleich: 'bereits gleich', konflikt: 'Konflikt – nur auf Wunsch', veraltet: 'seit Prüfung geändert – bleibt offen', unbekannt: 'hier unbekannt – übersprungen' };
+function labFromRecords(recs) { const out = { labReview: {}, labLibReview: {}, labEdgeReview: {}, breath: null };
+  recs.forEach(r => { if (r.kind === 'setting') out.breath = r.entry; else out[{ move: 'labReview', variant: 'labReview', alias: 'labLibReview', combo: 'labLibReview', edge: 'labEdgeReview' }[r.kind]][r.key] = r.entry; }); return out; }
+function LabTransfer({ state, update }) {
+  const [plan, setPlan] = useState(null); const [take, setTake] = useState([]); const [msg, setMsg] = useState(''); const [last, setLast] = useState(null);
+  const env = (typeof api !== 'undefined' && api.env) || 'lokal'; const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const exp = () => { const f = LAB.exportReview(state, { env }); labDownload(f, 'joga-lab-freigaben-' + env + '-' + stamp() + '.json'); setMsg(f.count + ' Prüfstände exportiert (nur Freigaben, Korrekturen, Übergänge, Atemwerte – keine Ideen oder Produktionen).'); };
+  const onFile = (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader();
+    rd.onload = () => { try { const p = LAB.planImport(JSON.parse(rd.result), state); if (p.error) { setMsg(p.error); setPlan(null); } else { setPlan(p); setTake([]); setMsg(''); } } catch (err) { setMsg('Datei nicht lesbar: ' + err.message); } }; rd.readAsText(f); e.target.value = ''; };
+  const apply = () => {
+    const n = (plan.counts.neu || 0) + take.length; if (!n) { setMsg('Nichts zu übernehmen.'); return; }
+    if (!confirm(n + ' Prüfstände in diese Umgebung (' + env + ') übernehmen? Vorher wird eine Sicherung heruntergeladen und gespeichert. Bestehende Einträge werden nur bei ausdrücklich gewählten Konflikten ersetzt; gelöscht wird nichts.')) return;
+    const backup = LAB.exportReview(state, { env, backup: true }); labDownload(backup, 'joga-lab-sicherung-' + env + '-' + stamp() + '.json');
+    let log = null;
+    update(s => { const r = LAB.applyImport(plan, s, take); log = r.log; return { ...r.state, labReviewBackups: [{ at: backup.exportedAt, file: backup }, ...(s.labReviewBackups || [])].slice(0, 3), labImportLog: [r.log, ...(s.labImportLog || [])].slice(0, 10) }; });
+    setTimeout(() => setLast(log), 0); setPlan(null);
+  };
+  const restore = (b) => { if (!confirm('Prüfstände auf die Sicherung vom ' + b.at.slice(0, 16).replace('T', ' ') + ' zurücksetzen? Danach gesetzte Prüfstände gehen verloren.')) return;
+    const c = labFromRecords(b.file.records); update(s => ({ ...s, labReview: c.labReview, labLibReview: c.labLibReview, labEdgeReview: c.labEdgeReview, labSettings: { ...(s.labSettings || {}), breath: c.breath || {} }, labImportLog: [{ at: new Date().toISOString(), restored: b.at }, ...(s.labImportLog || [])].slice(0, 10) })); setMsg('Sicherung wiederhergestellt.'); };
+  const logs = state.labImportLog || [], backups = state.labReviewBackups || [];
+  const L = (k) => (plan.items || []).filter(x => x.action === k);
+  return <div data-lab-transfer style={{ marginTop: 8 }}>
+    <div className="hint">Fachliche Prüfstände sichern und in eine andere Umgebung übernehmen. Umgebung hier: <b>{env}</b>. Übernommen wird nur, was seit der Prüfung fachlich unverändert ist; Konflikte nur auf ausdrücklichen Wunsch.</div>
+    <div className="row wrap" style={{ marginTop: 6 }}><Btn small kind="primary" onClick={exp}>Freigaben exportieren</Btn>
+      <label className="btn btn-sm" style={{ cursor: 'pointer' }}>Freigaben importieren …<input type="file" accept="application/json,.json" data-lab-import onChange={onFile} style={{ display: 'none' }} /></label></div>
+    {msg && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{msg}</div>}
+    {plan && <div className="card slim" data-lab-plan style={{ marginTop: 8 }}>
+      <b>Vorschau</b> <span className="meta">Export vom {String(plan.exportedAt || '').slice(0, 16).replace('T', ' ')} · Umgebung {plan.env || '?'}</span>
+      <div style={{ fontSize: 13, marginTop: 4 }}>{Object.keys(LAB_ACT).map(k => <div key={k}>{plan.counts[k] || 0} · {LAB_ACT[k]}</div>)}</div>
+      {L('konflikt').length > 0 && <div style={{ marginTop: 6 }}><b>Konflikte</b>{L('konflikt').map(x => <label key={x.key} style={{ display: 'block', fontSize: 13 }}><input type="checkbox" data-lab-take={x.key} checked={take.includes(x.key)} onChange={() => setTake(t => t.includes(x.key) ? t.filter(y => y !== x.key) : [...t, x.key])} /> {x.name}: {x.reason}</label>)}</div>}
+      {L('veraltet').length > 0 && <div style={{ marginTop: 6, fontSize: 13 }}><b>Nicht übernommen (geändert)</b>{L('veraltet').map(x => <div key={x.key}>{x.name}: {x.reason}</div>)}</div>}
+      {L('neu').length > 0 && <div style={{ marginTop: 6, fontSize: 13 }}><b>Wird übernommen</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{L('neu').slice(0, 80).map(x => x.name + ' (' + (x.imp.status || 'Einstellung') + ')').join(' · ')}{L('neu').length > 80 ? ' …' : ''}</div></div>}
+      <div className="row wrap" style={{ marginTop: 8 }}><Btn small kind="primary" onClick={apply}>Sichern und übernehmen ({(plan.counts.neu || 0) + take.length})</Btn><Btn small onClick={() => setPlan(null)}>Abbrechen</Btn></div>
+    </div>}
+    {last && <div className="card slim" data-lab-log style={{ marginTop: 8, fontSize: 13 }}><b>Ergebnis</b><div>übernommen: {last.applied.length} · Konflikte übernommen: {last.conflictsTaken.length} · Konflikte behalten: {last.conflictsKept.length} · geändert, offen geblieben: {last.stale.length} · unbekannt: {last.unknown.length} · schon gleich: {last.same}</div></div>}
+    {logs.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Protokoll</b>{logs.map((l, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{String(l.at).slice(0, 16).replace('T', ' ')} · {l.restored ? 'Sicherung vom ' + String(l.restored).slice(0, 16).replace('T', ' ') + ' wiederhergestellt' : 'Import (Export ' + String(l.from || '').slice(0, 10) + ', ' + (l.env || '?') + '): ' + l.applied.length + ' übernommen, ' + l.conflictsTaken.length + ' Konflikte übernommen, ' + l.conflictsKept.length + ' behalten, ' + l.stale.length + ' geändert'}</div>)}</div>}
+    {backups.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Sicherungen</b>{backups.map((b, i) => <div key={i} className="row" style={{ margin: '2px 0', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{b.at.slice(0, 16).replace('T', ' ')} · {b.file.count} Einträge</span><Btn small onClick={() => labDownload(b.file, 'joga-lab-sicherung-' + b.at.slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Laden</Btn><Btn small onClick={() => restore(b)}>Wiederherstellen</Btn></div>)}</div>}
   </div>;
 }
 // Ergebnis der automatisierten Konsistenzprüfung (ändert keine Daten)
@@ -303,7 +344,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
             <span style={{ color: LAB_PROV_COL.übernommen }}>■</span> übernommen oder bestätigt · <span style={{ color: LAB_PROV_COL.abgeleitet }}>■</span> von Claude abgeleitet · <span style={{ color: LAB_PROV_COL.offen }}>■</span> offene Annahme. Feld antippen zum Korrigieren.
           </div>
           <div className="meta" style={{ marginTop: 6 }} data-lab-progress>Prio 1: {f1}/{n1} · Prio 2: {f2}/{n2}</div>
-          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['K', 'GEÄNDERT 02.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
+          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['K', 'GEÄNDERT 02.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
           <div className="row wrap" data-lab-breath style={{ marginTop: 6, alignItems: 'center', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Atemzyklus (Planungswert, Sek.):</span>
             {['dynamisch', 'normal', 'ruhig'].map(k => <label key={k} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k} <input type="number" min="2" max="15" value={br[k]} onChange={e => setBreath(k, Number(e.target.value) || LAB.BREATH[k])} style={{ width: 48 }} /></label>)}
             <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Standard: normal = {br.normal} Sek. je Atemzug (Ein + Aus), Ein- oder Ausatmung allein = {String(br.normal / 2).replace('.', ',')} Sek. Nur Rechenwert, kein Atemtempo.</span></div>
@@ -318,7 +359,8 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         </div>
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
-        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
+        {pkg === 'TX' && <LabTransfer state={state} update={update} />}
+        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
         {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} rv={rv} picked={picked.includes(m.id)} onPick={pick} />)}</>}
         {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
         {list.length > 60 && <div className="hint">Die ersten 60 von {list.length}. Suche oder Filter nutzen.</div>}

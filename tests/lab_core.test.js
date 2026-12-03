@@ -365,4 +365,52 @@ t('Einzelkorrekturen: Baby-Kobra Mini Flow 3–5 Sek., Upward Dog Alternative, U
   assert.deepStrictEqual(L.BY_ID.bt3.doses.F, { t: 's', min: 4, max: 8 });
   assert.ok(/nicht nur auf den Fersen/.test(L.BY_ID['v3-chair'].variants[0].desc));
 });
+
+// ---------- Abschluss PR #27 (03.12.) ----------
+t('Entscheidungen 03.12.: Ground mit Cobra + leichte Variante, Atemvariante Sonnengruß A, Beast getrennt, Rollen beidseitig', () => {
+  const g = L.validateCombo('k-sun-b-ground', {}, {}), gl = L.validateCombo('k-sun-b-ground-leicht', {}, {});
+  assert.ok(g.items.some(x => x.id === 'v3-cobra')); assert.ok(gl.items.some(x => x.id === 'lab-babykobra') && !L.BY_COMBO['k-sun-b-ground-leicht'].steps.some(x => x.ref === 'v3-cobra')); assert.notStrictEqual(gl.label, 'UNGEEIGNET');
+  const a = L.validateCombo('k-sun-a', {}, {}), av = L.validateCombo('k-sun-a-atem', {}, {});
+  assert.strictEqual(L.BY_COMBO['k-sun-a'].steps[4].phase, 'aus', 'Quelle unverändert'); assert.strictEqual(a.exerciseSec, 56.5);
+  const pi = av.items.findIndex(x => Array.isArray(x.phase)); assert.strictEqual(av.timeline[pi].move, 5); assert.strictEqual(av.items[pi].phaseSrc, 'abgeleitet'); assert.strictEqual(av.exerciseSec, a.exerciseSec + 2.5);
+  assert.notStrictEqual(L.BY_ID.af2.jogaName, 'Beast Hover'); assert.ok(L.ALIAS.af2.held);
+  assert.strictEqual(L.BY_ID.bt3.side, 'js'); assert.strictEqual(L.BY_ID.bt3.sideRef, 'Bewegungsrichtung');
+});
+t('Side Angle Hand: innen/außen je Schritt wählbar, ohne Wahl prüfbedürftig', () => {
+  const i = L.effItem({ id: 'v3-sideangle', variant: 'hand', hand: 'innen' }, {}); assert.match(i.name, /Hand innen/);
+  const v = L.validate([{ id: 'v3-sideangle', variant: 'hand', side: 'R' }], { format: 'F' }, {}); assert.ok(v.issues.some(x => /Handposition/.test(x.text)));
+  const w = L.validate([{ id: 'v3-sideangle', variant: 'hand', hand: 'außen', side: 'R' }], { format: 'F' }, {}); assert.ok(!w.issues.some(x => /Handposition/.test(x.text)));
+});
+t('Wiederholungen ohne definierte Rückbewegung gesperrt; Nordic Curl mit Rückweg aus der Quelle', () => {
+  ['af9', 'jf1', 'jf10', 'jf11'].forEach(id => { const m = L.BY_ID[id]; assert.ok(m.repLock, id); Object.values(m.doses).filter(Boolean).forEach(d => assert.strictEqual(d.max, 1, id)); });
+  assert.ok(/zurückdrücken/.test(L.BY_ID.kr8.cycle.src)); assert.strictEqual(L.libCheck().filter(x => x.rule === 'einweg-wdh').length, 0);
+  const v = L.validate([{ id: 'jf1', dose: 3 }], { format: 'F' }, {}); assert.ok(v.issues.some(x => x.cat === 'dosierung'));
+});
+t('Zählweise offen (Side Kick Through, Under Switch, Front Step): bleibt offen, als Fehler gemeldet, in der Prüfung markiert', () => {
+  ['af7', 'af9', 'af10'].forEach(id => assert.strictEqual(L.BY_ID[id].count, 'offen'));
+  assert.deepStrictEqual(L.libCheck().filter(x => x.rule === 'zaehlweise').map(x => x.id).sort(), ['af10', 'af7', 'af9']);
+  assert.ok(L.validate([{ id: 'af10', dose: 6 }], { format: 'M' }, {}).issues.some(x => /insgesamt oder je Seite/.test(x.text)));
+});
+t('Freigaben-Export: nur Prüfstände, mit Version und Fingerabdruck; keine Ideen/Produktionen', () => {
+  const st = { labIdeas: [{ id: 'x' }], content: [{ id: 'c' }], labReview: { ya1: { status: 'frei', v: L.BY_ID.ya1.v }, ya4: { status: 'offen' }, 'v3-sideangle#hand': { status: 'korrektur', note: 'Hand' } }, labLibReview: { 'combo:k-sun-a': { status: 'frei', v: 2 }, 'alias:ya3': { status: 'frei' } }, labEdgeReview: { 'DD>BE': { status: 'frei', sec: 2 } }, labSettings: { breath: { normal: 5 } } };
+  const f = L.exportReview(st, { env: 'test' }); const keys = f.records.map(r => r.key).sort();
+  assert.deepStrictEqual(keys, ['DD>BE', 'alias:ya3', 'combo:k-sun-a', 'setting:breath', 'v3-sideangle#hand', 'ya1']);
+  assert.ok(f.records.every(r => r.kind === 'setting' || (r.v && r.fp))); assert.ok(!JSON.stringify(f).includes('labIdeas'));
+});
+t('Freigaben-Import: neu/gleich/Konflikt/veraltet/unbekannt; Konflikte nur auf Wunsch; Live-Daten bleiben; Protokoll', () => {
+  const test = { labReview: { ya1: { status: 'frei', v: L.BY_ID.ya1.v }, ya4: { status: 'frei', v: L.BY_ID.ya4.v }, ya5: { status: 'korrektur', note: 'Arm' }, st8: { status: 'frei', v: L.BY_ID.st8.v } }, labLibReview: { 'combo:k-sun-a': { status: 'frei', v: 2 } }, labEdgeReview: {} };
+  const f = L.exportReview(test, { env: 'test' });
+  // simulierte Veränderungen: st8 inzwischen fachlich geändert, unbekannte ID
+  f.records.find(r => r.key === 'st8').fp = 'alt'; f.records.push({ key: 'gibtsnicht', kind: 'move', v: 1, fp: 'x', entry: { status: 'frei' } });
+  const live = { labIdeas: [{ id: 'L' }], labReview: { ya4: { status: 'frei', v: L.BY_ID.ya4.v, at: '2026-11-01' }, ya5: { status: 'frei', v: L.BY_ID.ya5.v }, ya9: { status: 'frei', v: 1 } } };
+  const p = L.planImport(f, live); const act = Object.fromEntries(p.items.map(x => [x.key, x.action]));
+  assert.deepStrictEqual(act, { ya1: 'neu', ya4: 'gleich', ya5: 'konflikt', st8: 'veraltet', 'combo:k-sun-a': 'neu', gibtsnicht: 'unbekannt' });
+  let r = L.applyImport(p, live, []); assert.strictEqual(r.state.labReview.ya5.status, 'frei', 'Konflikt ohne Wahl: Live bleibt'); assert.strictEqual(r.state.labReview.ya1.status, 'frei'); assert.ok(!r.state.labReview.st8, 'geänderter Datensatz nicht freigegeben');
+  assert.strictEqual(r.state.labReview.ya9.status, 'frei'); assert.deepStrictEqual(r.state.labIdeas, [{ id: 'L' }]); assert.strictEqual(r.state.labLibReview['combo:k-sun-a'].v, 2);
+  assert.deepStrictEqual([r.log.applied.length, r.log.conflictsKept, r.log.stale, r.log.unknown, r.log.same], [2, ['ya5'], ['st8'], ['gibtsnicht'], 1]);
+  r = L.applyImport(p, live, ['ya5']); assert.strictEqual(r.state.labReview.ya5.status, 'korrektur'); assert.deepStrictEqual(r.log.conflictsTaken, ['ya5']);
+  assert.strictEqual(live.labReview.ya5.status, 'frei', 'Eingabe unverändert (Sicherung möglich)');
+  const old = L.exportReview({ labReview: { st8: { status: 'frei', v: 2 } } }, {}); assert.strictEqual(L.planImport(old, {}).items[0].action, 'veraltet', 'Freigabe einer alten Version wird nicht übernommen');
+  assert.ok(L.planImport({ type: 'x' }, {}).error);
+});
 console.log(n, 'Tests bestanden');

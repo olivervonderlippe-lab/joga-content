@@ -155,7 +155,7 @@ MOVES.forEach(m => {
 });
 const ALIAS = {};
 if (LIB) {
-  LIB.aliases.forEach(a => { const m = BY_ID[a.id]; if (!m) return; ALIAS[a.id] = a; m.jogaName = a.jogaName; m.aliases = (a.aliases || []).slice(); m.aliasBasis = a.basis; });
+  LIB.aliases.forEach(a => { const m = BY_ID[a.id]; if (!m) return; ALIAS[a.id] = a; if (a.held) return; m.jogaName = a.jogaName; m.aliases = (a.aliases || []).slice(); m.aliasBasis = a.basis; });
   LIB.moves.forEach(m => { MOVES.push(m); BY_ID[m.id] = m; });
   // Korrekturen 02.12.: Änderungen an bestehenden Bewegungen. Ausführungsänderung → neue Version (erneute Prüfung, E2).
   LIB.patches.forEach(p => { const m = BY_ID[p.id]; if (!m) return; const { fmtAdd, prov, ...set } = p.set;
@@ -189,6 +189,7 @@ function effItem(it, review) {
   VAR_FIELDS.forEach(k => { if (v[k] !== undefined) out[k] = v[k]; });
   const r = (review || {})[m.id + '#' + v.key];
   out.variantReview = (r && r.status) || 'offen';
+  if (v.handPos && it.hand && v.handPos[it.hand]) { out.hand = it.hand; out.name = v.name + ' (Hand ' + it.hand + ')'; }
   return out;
 }
 const isOpen = m => Object.values(m.prov).includes('offen') || m.count === 'offen';
@@ -287,6 +288,7 @@ function validate(items, opt, review) {
     excluded(m, opt).forEach(w => add(i, 'nicht zulässig', 'ausschluss', m.name + ': ' + w));
     if (m.review === 'abgelehnt') add(i, 'nicht zulässig', 'ausschluss', m.name + ' wurde abgelehnt');
     else if (m.review !== 'frei') add(i, 'prüfbedürftig', 'daten', m.name);
+    if (m.variantKey && !m.hand && ((m.variants || []).find(v => v.key === m.variantKey) || {}).handPos) add(i, 'prüfbedürftig', 'variante', m.name + ': Handposition (innen/außen) nicht festgelegt');
     if (m.count === 'offen') add(i, 'prüfbedürftig', 'dosierung', m.name + ': unklar, ob die Wiederholungen insgesamt oder je Seite gelten');
     const d = it.breaths || it.phase ? { t: 'atem' } : doseFor(m, fmt, opt);
     if (m.dynVariant && !(m.doses || {})[fmt] && !it.breaths && !it.phase) add(i, 'prüfbedürftig', 'dosierung', m.name + ': keine Dosierung für ' + FMT[fmt] + '. Wiederholungen gehören zur dynamischen Variante „' + ((BY_ID[m.dynVariant] || {}).name || m.dynVariant) + '“');
@@ -401,7 +403,7 @@ function timeline(items, opt, review, trans) {
     // Seitenwechsel getrennt ausweisen: in der Bewegung (beide Seiten in einem Schritt) und zwischen zwei Schritten (Wechsel rechts/links).
     // Ein Übergang mit Seitenwechsel zählt vollständig als Seitenwechsel, nicht zusätzlich als Übergang.
     const sw = tr && tr.sideSwitch ? ts : 0, t = ts - sw;
-    if (it.phase) { const mv = breathSec(null, opt, review) / 2; const r2 = (x) => Math.round(x * 2) / 2; return { move: r2(mv), side: sw, trans: t, total: r2(mv + sw + t), phase: it.phase }; }
+    if (it.phase) { const mv = breathSec(null, opt, review) / 2 * (Array.isArray(it.phase) ? it.phase.length : 1); const r2 = (x) => Math.round(x * 2) / 2; return { move: r2(mv), side: sw, trans: t, total: r2(mv + sw + t), phase: it.phase }; }
     // Dosis in Atemzügen: Atemzüge × Atemzyklus (dynamisch/normal/ruhig, Planungswerte), je Seite doppelt, wenn beide Seiten in einem Schritt
     const mv = it.breaths ? it.breaths * breathSec(it.rhythm, opt, review) * (m.side === 'js' && !it.side ? 2 : 1) : moveSec(m, fmt, opt, it.dose, it.side), sd = sideSec(m, it.side) + sw;
     return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
@@ -562,5 +564,67 @@ function libCheck() {
   }));
   return out;
 }
-return { STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+// ---------- Sicherung und Übernahme fachlicher Freigaben (Export/Import, 03.12.) ----------
+// Übertragen werden nur Prüfstände: Bewegungen, Varianten, Namen (Alias), Kombinationen, Übergänge, Atem-Planungswert.
+// Keine Ideen, Produktionen oder sonstigen Daten. Zuordnung über stabile IDs + Version + Fingerabdruck der fachlichen Daten.
+const REVIEW_SCHEMA = 1;
+const hash = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const pickF = (o, ks) => { const r = {}; ks.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
+const MOVE_FP = ['name', 'desc', 'art', 'side', 'sideRef', 'count', 'pos', 'inp', 'out', 'lvl', 'load', 'doses', 'fmt', 'state', 'endState', 'cycle', 'repLock'];
+function reviewRecord(kind, key) {
+  if (kind === 'move') { const m = BY_ID[key]; return m && { name: m.name, v: m.v || 1, fp: hash(JSON.stringify(pickF(m, MOVE_FP))) }; }
+  if (kind === 'variant') { const [id, k] = key.split('#'); const m = BY_ID[id]; const v = m && (m.variants || []).find(x => x.key === k); return v && { name: v.name, v: 1, fp: hash(JSON.stringify(v)) }; }
+  if (kind === 'alias') { const a = ALIAS[key.slice(6)]; return a && { name: (BY_ID[a.id] || {}).name + ' = ' + a.jogaName, v: 1, fp: hash(JSON.stringify(pickF(a, ['jogaName', 'aliases', 'held']))) }; }
+  if (kind === 'combo') { const c = BY_COMBO[key.slice(6)]; return c && { name: c.name, v: c.v || 1, fp: hash(JSON.stringify(c.steps)) }; }
+  if (kind === 'edge') { const e = EDGE_DIR[key]; return e && { name: (POS[e.from] || e.from) + ' → ' + (POS[e.to] || e.to), v: 1, fp: hash(JSON.stringify(pickF(e, ['text', 'q', 'kind', 'sec']))) }; }
+  if (kind === 'setting') return { name: 'Atem-Planungswerte', v: 1, fp: '' };
+  return null;
+}
+const REVIEW_BOX = { move: 'labReview', variant: 'labReview', alias: 'labLibReview', combo: 'labLibReview', edge: 'labEdgeReview' };
+const kindOf = (box, key) => box === 'labReview' ? (key.includes('#') ? 'variant' : 'move') : box === 'labEdgeReview' ? 'edge' : key.startsWith('alias:') ? 'alias' : 'combo';
+const hasContent = (e) => e && ((e.status && e.status !== 'offen') || e.q != null || e.text != null || e.sec != null || e.note);
+const sameEntry = (a, b) => { const c = (x) => JSON.stringify(Object.keys(x || {}).filter(k => !['at', 'via'].includes(k)).sort().map(k => [k, x[k]])); return c(a) === c(b); };
+function exportReview(state, meta) {
+  const records = [];
+  ['labReview', 'labLibReview', 'labEdgeReview'].forEach(box => Object.entries(state[box] || {}).forEach(([key, entry]) => {
+    if (key.startsWith('__') || !hasContent(entry)) return; const kind = kindOf(box, key); const rec = reviewRecord(kind, key);
+    records.push({ key, kind, name: rec ? rec.name : key, v: rec ? rec.v : null, fp: rec ? rec.fp : null, entry });
+  }));
+  const br = (state.labSettings || {}).breath; if (br && Object.keys(br).length) records.push({ key: 'setting:breath', kind: 'setting', name: 'Atem-Planungswerte', v: 1, fp: '', entry: br });
+  return { type: 'joga-lab-freigaben', schema: REVIEW_SCHEMA, exportedAt: new Date().toISOString(), ...(meta || {}), count: records.length, records };
+}
+// Vorschau: neu (wird übernommen) · gleich · konflikt (Live hat einen anderen Prüfstand; nur auf ausdrücklichen Wunsch) ·
+// veraltet (Datensatz seit der Prüfung fachlich verändert; wird nicht übernommen, bleibt offen) · unbekannt
+function planImport(file, state) {
+  if (!file || file.type !== 'joga-lab-freigaben') return { error: 'Keine JOGA-LAB-Freigabedatei' };
+  if (file.schema !== REVIEW_SCHEMA) return { error: 'Dateiformat ' + file.schema + ' wird nicht unterstützt' };
+  const items = (file.records || []).map(r => {
+    const cur = reviewRecord(r.kind, r.key); const base = { key: r.key, kind: r.kind, name: cur ? cur.name : r.name, imp: r.entry };
+    if (!cur) return { ...base, action: 'unbekannt', reason: 'Datensatz gibt es hier nicht' };
+    if ((r.kind === 'move' || r.kind === 'combo') && r.entry && r.entry.status === 'frei' && (r.entry.v || 1) !== cur.v) return { ...base, action: 'veraltet', reason: 'Freigabe galt Version ' + (r.entry.v || 1) + ', aktuell Version ' + cur.v + ', bleibt offen' };
+    if (r.kind !== 'setting' && (r.v !== cur.v || r.fp !== cur.fp)) return { ...base, action: 'veraltet', reason: 'Seit der Prüfung fachlich geändert (Version ' + r.v + ' → ' + cur.v + '), bleibt offen' };
+    const live = r.kind === 'setting' ? (state.labSettings || {}).breath : (state[REVIEW_BOX[r.kind]] || {})[r.key];
+    if (r.kind === 'setting' ? !(live && Object.keys(live).length) : !hasContent(live)) return { ...base, action: 'neu', live: live || null };
+    if (sameEntry(live, r.entry)) return { ...base, action: 'gleich', live };
+    return { ...base, action: 'konflikt', live, reason: 'Hier bereits: ' + (live.status || 'Einstellung') + (live.note ? ' (' + live.note + ')' : '') + ' · Datei: ' + (r.entry.status || 'Einstellung') + (r.entry.note ? ' (' + r.entry.note + ')' : '') };
+  });
+  const counts = {}; items.forEach(x => { counts[x.action] = (counts[x.action] || 0) + 1; });
+  return { items, counts, exportedAt: file.exportedAt, env: file.env };
+}
+// Übernahme: nur „neu“ und ausdrücklich gewählte Konflikte. Bestehendes bleibt, nichts wird gelöscht. Liefert neuen Zustand + Protokoll.
+function applyImport(plan, state, takeConflicts, at) {
+  const take = new Set(takeConflicts || []); const next = { ...state }; const log = { at: at || new Date().toISOString(), from: plan.exportedAt, env: plan.env, applied: [], conflictsTaken: [], conflictsKept: [], stale: [], unknown: [], same: 0 };
+  const via = 'Import ' + (plan.exportedAt || '').slice(0, 10);
+  plan.items.forEach(x => {
+    if (x.action === 'gleich') { log.same++; return; }
+    if (x.action === 'veraltet') { log.stale.push(x.key); return; }
+    if (x.action === 'unbekannt') { log.unknown.push(x.key); return; }
+    if (x.action === 'konflikt' && !take.has(x.key)) { log.conflictsKept.push(x.key); return; }
+    if (x.kind === 'setting') next.labSettings = { ...(next.labSettings || {}), breath: { ...x.imp } };
+    else { const box = REVIEW_BOX[x.kind]; next[box] = { ...(next[box] || {}), [x.key]: { ...x.imp, via } }; }
+    (x.action === 'konflikt' ? log.conflictsTaken : log.applied).push(x.key);
+  });
+  return { state: next, log };
+}
+return { exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();

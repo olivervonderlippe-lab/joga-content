@@ -1,7 +1,7 @@
 // P0: Live- und Testdaten getrennt. Läuft ohne Netlify mit einem Speicher im Arbeitsspeicher.
 import assert from 'node:assert/strict';
 import { dataEnv, storeName } from '../netlify/lib/env.mjs';
-import { makeHandler } from '../netlify/functions/data.mjs';
+import { makeHandler, mergeKeepReview } from '../netlify/functions/data.mjs';
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; console.log('ok  ' + name); } catch (e) { console.error('FEHLER  ' + name + '\n' + e.stack); process.exitCode = 1; } };
@@ -53,11 +53,11 @@ await t('Live speichert wie bisher in joga-content', async () => {
   const r = await makeHandler(s.getStore)(req(LIVE, 'PUT', '{"a":1}'), ctx('production', true));
   assert.equal(r.status, 200); assert.equal(s.data['joga-content']['state.json'], '{"a":1}'); assert.ok(!s.data['joga-content-test'] || !s.data['joga-content-test']['state.json']);
 });
-await t('Kopie Live → Test: Live nur gelesen, Test überschrieben', async () => {
+await t('Kopie Live → Test: Live nur gelesen, Testinhalte ersetzt', async () => {
   const s = memStores({ 'joga-content': { 'state.json': '{"live":1}' }, 'joga-content-test': { 'state.json': '{"alt":1}' } });
   const r = await makeHandler(s.getStore)(req(PREVIEW + '?action=seed-from-live', 'POST'), ctx('deploy-preview', false));
   assert.equal(r.status, 200);
-  assert.equal(s.data['joga-content-test']['state.json'], '{"live":1}');
+  assert.deepEqual(JSON.parse(s.data['joga-content-test']['state.json']), { live: 1 });
   assert.equal(s.data['joga-content']['state.json'], '{"live":1}');
   assert.ok(!s.writes.includes('joga-content'));
 });
@@ -76,5 +76,19 @@ await t('Es gibt keinen Weg von Test nach Live', async () => {
   for (const a of ['seed-to-live', 'publish', 'copy']) await makeHandler(s.getStore)(req(LIVE + '?action=' + a, 'POST'), ctx('production', true));
   assert.ok(!s.writes.includes('joga-content'));
 });
+
+await t('Kopie Live → Test behält Testfreigaben und Korrekturen, meldet Abweichungen, Testideen werden ersetzt', async () => {
+  const live = { labIdeas: [{ id: 'L' }], labReview: { ya1: { status: 'frei', v: 2 }, ya4: { status: 'frei', v: 1 } }, labSettings: { breath: { normal: 6 } } };
+  const test = { labIdeas: [{ id: 'T' }], labReview: { ya1: { status: 'korrektur', note: 'Fersen' }, st8: { status: 'frei', v: 3 } }, labEdgeReview: { 'DD>BE': { status: 'frei', sec: 2 } }, labLibReview: { 'combo:k-sun-a': { status: 'frei', v: 2 } }, labSettings: { breath: { normal: 5 } }, labImportLog: [{ at: 'x' }] };
+  const s = memStores({ 'joga-content': { 'state.json': JSON.stringify(live) }, 'joga-content-test': { 'state.json': JSON.stringify(test) } });
+  const r = await makeHandler(s.getStore)(req(PREVIEW + '?action=seed-from-live', 'POST'), ctx('deploy-preview', false));
+  const out = JSON.parse(s.data['joga-content-test']['state.json']); const body = await r.json();
+  assert.deepEqual(out.labIdeas, [{ id: 'L' }], 'Ideen kommen aus Live');
+  assert.equal(out.labReview.ya1.status, 'korrektur'); assert.equal(out.labReview.st8.status, 'frei'); assert.equal(out.labReview.ya4.status, 'frei');
+  assert.equal(out.labEdgeReview['DD>BE'].sec, 2); assert.equal(out.labLibReview['combo:k-sun-a'].v, 2); assert.equal(out.labSettings.breath.normal, 5); assert.deepEqual(out.labImportLog, [{ at: 'x' }]);
+  assert.deepEqual(body.conflicts.sort(), ['labReview:ya1', 'labSettings:breath']);
+  assert.equal(s.data['joga-content']['state.json'], JSON.stringify(live), 'Live unverändert'); assert.ok(!s.writes.includes('joga-content'));
+});
+await t('Zusammenführung ohne Testdaten: reine Live-Kopie', () => { const { data, kept } = mergeKeepReview({ a: 1 }, null); assert.deepEqual(data, { a: 1 }); assert.equal(kept, 0); });
 
 console.log(pass + ' Tests bestanden');
