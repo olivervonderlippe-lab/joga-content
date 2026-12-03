@@ -235,6 +235,7 @@ function LabComboCard({ c, state, setLib }) {
     {v.open.length > 0 && <div className="meta" style={{ color: LAB_PROV_COL.offen }}>Nicht definiert (nicht ausführbar): {v.open.join(', ')}</div>}
     {c.note && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{c.note}</div>}
     {c.derivedFrom && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>{c.derivedFrom}</div>}
+    {c.sideLogicText && <div data-lab-sidelogic style={{ fontSize: 13, marginTop: 4 }}><b>Seitenlogik:</b> {c.sideLogicText}</div>}
     {c.candidate && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Vorgemerkt aus Referenzvideo. Nicht ausführbar, solange Bausteine fehlen. Der Generator nutzt es nicht.</div>}
     {v.comboStale && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Ablauf wurde nach deiner Freigabe geändert – bitte erneut prüfen.</div>}
     <LabSource src={c.source} />

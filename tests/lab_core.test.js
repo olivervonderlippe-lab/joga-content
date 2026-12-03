@@ -489,11 +489,11 @@ t('Schriftliche Freigaben 03.12. in den Daten: wirksam ohne App-Eintrag, nur bes
 // ---------- Bündel B – Stehende Flows ----------
 t('Bündel B: neue Datensätze mit Quelle, offen, keine Konsistenzfehler; Wiederholungen nur mit Rückweg; keine Duplikate bestehender Haltungen', () => {
   const B = L.MOVES.filter(m => m.pkg === 'B'); assert.ok(B.length >= 14);
-  B.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(L.eff(m.id, {}).review, 'offen', m.id); });
+  B.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(L.eff(m.id, {}).review, m.id === 'b-squatwaves' ? 'offen' : 'frei', m.id); });
   B.filter(m => !m.openQ && Object.values(m.doses).some(d => d && d.t === 'w' && d.max > 1)).forEach(m => assert.ok(m.cycle, m.id));
   assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
   ['Warrior I', 'Warrior II', 'High Lunge', 'Chair', 'Side Angle', 'Reverse Warrior', 'Triangle'].forEach(n => assert.strictEqual(L.MOVES.filter(m => m.name === n).length, 1, n));
-  assert.ok(L.BY_ID['b-squatwaves'].openQ, 'Squat Waves: Ausführung offen');
+  const sq = L.BY_ID['b-squatwaves']; assert.deepStrictEqual(sq.variants.map(v => v.key), ['pulse', 'wave']); assert.ok(sq.variantRequired && /keine bestätigte Rekonstruktion/.test(sq.derivedText));
 });
 t('Bündel B: Warrior Flow nutzt bestehende Bewegungen, beide Seiten, Ende Kindshaltung; Fold ↔ Low Lunge direkt', () => {
   const w = L.validateCombo('k-b-warrior', {}, {}); assert.strictEqual(w.label, 'PLAUSIBEL'); assert.strictEqual(w.end, 'FS'); assert.ok(w.items.every(it => !/^b-/.test(it.id)));
@@ -503,7 +503,23 @@ t('Bündel B: Warrior Flow nutzt bestehende Bewegungen, beide Seiten, Ende Kinds
 t('Bündel B: Twist-Kette dreht rechts/links über die Mitte; Traveling Lunge Wave offen bis Kniehaltung geklärt; einseitige Kombinationen ohne Seitenfehler', () => {
   const k = L.validateCombo('k-b-twistkette', {}, {}); assert.deepStrictEqual(k.items.map(x => x.side || '-'), ['-', 'R', '-', 'L', '-']); assert.strictEqual(k.label, 'PLAUSIBEL');
   assert.strictEqual(L.validateCombo('k-b-traveling', {}, {}).label, 'UNVOLLSTÄNDIG');
-  ['k-b-spiral', 'k-b-dragon', 'k-b-linie'].forEach(id => assert.ok(!L.validateCombo(id, {}, {}).issues.some(x => x.cat === 'seite' && /fehlt/.test(x.text)), id));
+  ['k-b-spiral', 'k-b-dragon'].forEach(id => assert.ok(!L.validateCombo(id, {}, {}).issues.some(x => x.cat === 'seite' && /fehlt/.test(x.text)), id));
   assert.ok(L.BY_ID['b-halfsplit'].variants.some(v => v.key === 'fold'), 'Hamstring Fold als Variante, kein Duplikat');
+});
+
+t('Bündel B Abschluss: Traveling Float/Ground, vollständig gespiegelte Linie, Freigaben 03.12.', () => {
+  const f = L.validateCombo('k-b-traveling-float', {}, {}), g = L.validateCombo('k-b-traveling-ground', {}, {});
+  assert.ok(f.items.filter(x => x.id === 'b-llrock').every(x => x.variant === 'hoch')); assert.ok(g.items.filter(x => x.id === 'b-llrock').every(x => x.variant === 'knie'));
+  assert.deepStrictEqual(f.trans.slice(0, 2).map(t => t.route.join('>')), ['VB>LU', 'LU>VB']); assert.deepStrictEqual(g.trans.slice(0, 2).map(t => t.route.join('>')), ['VB>LL', 'LL>VB']);
+  assert.notDeepStrictEqual(L.effItem({ id: 'b-llrock', variant: 'hoch' }, {}).load, L.effItem({ id: 'b-llrock', variant: 'knie' }, {}).load);
+  assert.strictEqual(L.validateCombo('k-b-traveling', {}, {}).label, 'UNVOLLSTÄNDIG', 'Quellenvariante offen');
+  const li = L.validateCombo('k-b-linie', {}, {}); const sides = li.items.map(x => (x.side || '-'));
+  assert.deepStrictEqual(sides, ['-', 'R', 'R', 'R', 'R', 'L', '-', 'L', 'L', 'L', 'L', 'R']); assert.ok(!li.issues.some(x => x.cat === 'seite' && /fehlt/.test(x.text)));
+  assert.ok(L.BY_COMBO['k-b-linie'].sideLogicText && L.BY_COMBO['k-b-linie'].candidate);
+  ['k-b-warrior', 'k-b-twistkette', 'k-b-spiral', 'k-b-dragon'].forEach(id => assert.strictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  ['k-b-traveling-float', 'k-b-traveling-ground', 'k-b-linie'].forEach(id => assert.notStrictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  assert.strictEqual(L.effItem({ id: 'b-cossacksquat', variant: 'l2' }, {}).variantReview, 'frei'); assert.strictEqual(L.effItem({ id: 'b-squatwaves', variant: 'pulse' }, {}).variantReview, 'offen');
+  assert.ok(!/90-Grad-Position;/.test(L.BY_ID['b-hlpulse'].desc) && /keine Pflicht/.test(L.BY_ID['b-hlpulse'].desc));
+  assert.ok(L.LIB.approvals.every(a => { const d = L.dataApproval(a.key); return d && !d.stale; }), 'alle Freigaben gültig');
 });
 console.log(n, 'Tests bestanden');

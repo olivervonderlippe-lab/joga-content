@@ -106,7 +106,7 @@ const NEW_EDGES = [
 ];
 // Qualität je Richtung (Vorschlag, prüfbar): 1 organisch und fließend, 2 funktionell sinnvoll, 3 technisch möglich, aber umständlich.
 // Vorbelegung: Texte mit mehr als drei Teilschritten gelten als umständlich, ausgewählte direkte Wege als organisch.
-const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI', 'PL>KP', 'KP>PL', 'PL>UD']); // PL>UD: aus dem tiefen Stütz direkt in den Upward Dog (Korrektur 02.12.)
+const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI', 'PL>KP', 'KP>PL', 'PL>UD', 'VB>LU']); // PL>UD: aus dem tiefen Stütz direkt in den Upward Dog (Korrektur 02.12.); VB>LU: großer Schritt zurück in den High Lunge (Bündel B, analog bestätigtem Fold ↔ Low Lunge)
 const parts = (t) => t.split(/,| dann /).length;
 const EDGE_LIST = [];
 EDGES.forEach(e => EDGE_LIST.push(e.concat(['v1'])));
