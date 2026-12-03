@@ -7,13 +7,13 @@ export const MODEL = 'claude-sonnet-4-6';
 export const LAB_RULES = `JOGA LAB – Regeln für Content-Ideen.
 Formate: Daily Stretch (Mobilisation, Aktivierung, gehaltene Dehnungen, wenige Positionswechsel), Daily Moves (kurze Routine mit dynamischen Wiederholungen zum Nachmachen), Mini Flow (fließende Sequenz, kurze Haltezeiten, sinnvolle Übergänge), Mini Statement (kurze persönliche Aussage, gesprochen).
 Referenz 001 „Richtig geil am Morgen. Und auch abends.“ (33 Sek. Video, ca. 10 Min. Übung): dynamische Wiederholungen und gehaltene Dehnungen kombiniert, wenige Positionswechsel (alles am Boden, gruppiert nach Lage), konkrete Dosierung im Bild („Arsch hoch 30x“, „1 Minute“), Videolänge und Übungsdauer getrennt, einfache Kamera, direkte Sprache, Bewegung als Körperpflege. Prinzipien übernehmen, Video nicht kopieren.
-Bewegungen: NUR IDs aus der mitgelieferten Liste verwenden. Keine IDs erfinden. Dosierung innerhalb des angegebenen Bereichs für das Format. Nach Ausgangslage gruppieren (z. B. erst Rückenlage, dann Vierfüßler, dann Stand), keine unnötigen Wechsel. Je-Seite-Bewegungen bleiben je Seite. Bei Mini Flow muss jede Bewegung aus dem Ausstieg der vorherigen erreichbar sein.
+Bewegungen: NUR IDs aus der mitgelieferten Liste verwenden. Keine IDs erfinden. Dosierung innerhalb des angegebenen Bereichs für das Format, mit natürlichen Werten, die man ansagen kann (Wiederholungen 5, 6, 8, 10, 12, 15, 20, 30; Sekunden 15, 20, 30, 45, 60; bei kurzen Flows auch 1–3 Wdh. oder 3, 5, 8 Sek.), keine krummen Werte wie 7, 11 oder 17. Nach Ausgangslage gruppieren (z. B. erst Rückenlage, dann Vierfüßler, dann Stand), keine unnötigen Wechsel. Je-Seite-Bewegungen bleiben je Seite. Bei Mini Flow muss jede Bewegung aus dem Ausstieg der vorherigen erreichbar sein.
 Sprache: Interne Übungsnamen bleiben etabliert (Down Dog, Cat Cow, Schulterbrücke). Texteinblendungen sind öffentliche JOGA-Sprache: kurz, verständlich, mit Dosis („Rücken drehen. 10x je Seite.“). Nicht jede Übung braucht einen frechen Namen.
 Statements: Die Statement-Bibliothek ist Stil- und Haltungsreferenz. Entwickle NEUE Gedanken über Bewegung, Körperpflege, Älterwerden, Alltag. Nicht umformulieren, was schon existiert. Keine erfundenen Erlebnisse als Tatsache: persönliche Aussagen sind Vorschläge zur Freigabe. Keine Heilsversprechen, keine medizinischen Behauptungen.
 Caption: keine Emojis, höchstens fünf Hashtags, die Hook nicht wiederholen, keine künstliche Aufforderung, Signature-Sätze nicht erzwingen. Referenz-Caption: „Morgens die Steifheit der Nacht loswerden. Abends die Anspannung des Tages. Ein bisschen Bewegung tut zu beiden Tageszeiten verdammt gut. Probier’s aus und mach es zu deiner täglichen Körperpflege.“
 Formate klar trennen: Daily Stretch = Dehnung und Mobilisation, dynamisch und gehalten gemischt. Daily Moves = funktionelle, überwiegend dynamische Wiederholungen. Mini Flow = zusammenhängende Bewegung mit nachvollziehbarer Choreografie, keine Liste statischer Haltungen. Mini Statement = eigenständiger Gedanke ohne Bewegung.
 Keine künstlichen Balanceübungen, Peak Poses oder Akrobatik erzwingen.
-Felder: Covertext = der kurze Text auf dem Thumbnail (höchstens 6 Wörter), keine Bildbeschreibung. Covermotiv = was auf dem Bild zu sehen ist. Voiceover = genau der Text, der gesprochen wird, keine Regieanweisung. Drehhinweise = Regie (Kamera, Licht, Perspektive). Schnittidee = Schnittdramaturgie. Nicht benötigte Felder leer lassen.
+Felder: Covertext = der kurze Text auf dem Thumbnail (höchstens 6 Wörter), keine Bildbeschreibung. Covermotiv = was auf dem Bild zu sehen ist. Voiceover = genau der Text, der gesprochen wird, keine Regieanweisung. Drehhinweise = Regie (Kamera, Licht, Perspektive). Schnittidee = Schnittdramaturgie. Schnittidee und Musikcharakter immer ausfüllen: Braucht das Video keinen Schnitt oder keine Musik, sag das als bewusste Empfehlung (z. B. „One Take. Kein zusätzlicher Schnitt.“ oder „Keine Musik. Stimme und Sprechpause wirken lassen.“). Andere nicht benötigte Felder leer lassen.
 Keine erfundenen persönlichen Erfahrungen, Beschwerden oder Gewohnheiten von Oliver. Keine pauschalen Gesundheitsversprechen.
 Gib das Ergebnis ausschließlich über das Werkzeug zurück.`;
 
@@ -37,7 +37,7 @@ ${p.format === 'F' ? '5 bis 9 Bewegungen.' : '4 bis 8 Bewegungen.'}`;
 Format: ${p.formatName}
 Thema: ${p.theme || 'frei'} · Alltagssituation: ${p.situation || 'frei'} · Körperbereich: ${p.focus || 'frei'} · Level: ${p.level}
 Zielübungsdauer: ${p.targetSec} Sek.${p.realtime ? ' (Echtzeit: das Video zeigt die Übung vollständig, Video = Übung)' : ' (das Video zeigt Ausschnitte, ca. ' + p.videoSec + ' Sek.)'}
-Rechne: Wiederholungen × Sek. pro Wdh. (× 2 bei je Seite), Haltezeit (× 2 bei je Seite), plus ca. 4 Sek. je Positionswechsel. Die Summe soll die Zieldauer treffen. Lieber weniger Bewegungen als zu lang.
+Die App rechnet so (und passt danach nur in natürlichen Stufen an): Wiederholungen × Sek. pro Wdh. (× 2 bei je Seite), Haltezeit (× 2 bei je Seite), plus 3 Sek. je Seitenwechsel, plus 4 Sek. je Positionsschritt im Übergang (2 Sek., wenn die Position gleich bleibt). Übergänge kosten bei kurzen Flows viel Zeit: lieber weniger Bewegungen und wenige Positionswechsel als zu lang.
 ${p.format === 'F' ? 'Mini Flow: 4 bis 8 Bewegungen, jede aus dem Ausstieg der vorherigen erreichbar, mit nachvollziehbarer Choreografie.' : 'Gruppiere nach Lage (erst alles in Rückenlage, dann Vierfüßler, dann Stand usw.). 3 bis 7 Bewegungen.'}
 ${p.feedback ? 'Probleme im vorigen Vorschlag, bitte beheben: ' + p.feedback : ''}
 Bewegungsliste (id | Name | Haltung | Einstieg | Ausstieg | Art | Seite | Dosisbereich | Sek. pro Wdh. | Familie | Belastung H/K/S/R | ✓ = freigegeben):
@@ -101,16 +101,17 @@ export const SCHEMAS = {
       statementPlan: { type: ['object', 'null'], properties: { mode: { type: 'string', enum: ['direkt', 'voiceover', 'overlay'] }, at: { type: 'string', enum: ['Anfang', 'Ende', 'über der Bewegung'] }, function: S }, required: ['mode', 'at', 'function'] },
       voiceover: NS, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, cut: S, music: S,
     },
-    required: ['title', 'idea', 'hook', 'hooks', 'cover', 'coverMotif', 'overlays', 'statement', 'statementPlan', 'voiceover', 'caption', 'hashtags', 'shooting', 'cut'],
+    required: ['title', 'idea', 'hook', 'hooks', 'cover', 'coverMotif', 'overlays', 'statement', 'statementPlan', 'voiceover', 'caption', 'hashtags', 'shooting', 'cut', 'music'],
   },
   labStatement: {
     type: 'object',
-    properties: { title: S, statement: S, statementType: S, tone: S, alternatives: SA, hook: S, cover: { type: 'string', description: 'Kurzer Text auf dem Thumbnail, höchstens 6 Wörter' }, coverMotif: S, overlays: SA, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, speakSec: { type: 'number' }, personal: { type: 'boolean' } },
-    required: ['title', 'statement', 'hook', 'cover', 'caption', 'shooting'],
+    properties: { title: S, statement: S, statementType: S, tone: S, alternatives: SA, hook: S, cover: { type: 'string', description: 'Kurzer Text auf dem Thumbnail, höchstens 6 Wörter' }, coverMotif: S, overlays: SA, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, cut: S, music: S, speakSec: { type: 'number' }, personal: { type: 'boolean' } },
+    required: ['title', 'statement', 'hook', 'cover', 'caption', 'shooting', 'cut', 'music'],
   },
   labText: { type: 'object', properties: { value: { type: ['string', 'array'], items: S }, alternatives: SA }, required: ['value'] },
 };
-const MAXTOK = { labIdee: 3500, labSequenz: 1200, labContent: 2500, labStatement: 1500, labText: 600 };
+const MAXTOK = { labIdee: 3500, labSequenz: 2000, labContent: 3500, labStatement: 2500, labText: 800 };
+const MAXTOK_RETRY = 8000; // zweiter Versuch, wenn eine Antwort am Limit abgeschnitten wurde
 
 // Kleine Schema-Prüfung (Pflichtfelder, Typen, Arrays), ohne Zusatzbibliothek
 const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : typeof v === x && !Array.isArray(v));
@@ -131,13 +132,24 @@ export function checkSchema(v, sc, path = '') {
 }
 
 // Ein Aufruf. Ergebnis immer als Datensatz mit status 'done' oder 'error' und stage (netz, api, abgeschnitten, format, schema).
+// Wird eine Antwort am Token-Limit abgeschnitten, folgt genau ein zweiter Versuch mit höherem Limit.
+// usageParts weist beide Versuche getrennt aus (für die Kostenübersicht), usage ist die Summe.
+const addUsage = (a, b) => { if (!a) return b; if (!b) return a; const o = { ...a }; Object.keys(b).forEach(k => { if (typeof b[k] === 'number') o[k] = (o[k] || 0) + b[k]; }); return o; };
 export async function runLab(type, params, { key, fetchImpl = fetch } = {}) {
   const t0 = Date.now();
-  const rec = (o) => ({ type, model: MODEL, ms: Date.now() - t0, finishedAt: new Date().toISOString(), ...o });
+  const first = await runOnce(type, params, { key, fetchImpl, maxTokens: MAXTOK[type] });
+  if (!(first.status === 'error' && first.stage === 'abgeschnitten')) return { ...first, ms: Date.now() - t0, usageParts: first.usage ? [{ note: '', usage: first.usage }] : [] };
+  const second = await runOnce(type, params, { key, fetchImpl, maxTokens: Math.max(MAXTOK_RETRY, (MAXTOK[type] || 0) * 2) });
+  const parts = [first.usage && { note: 'abgeschnitten', usage: first.usage }, second.usage && { note: 'Wiederholung nach Abschneiden', usage: second.usage }].filter(Boolean);
+  return { ...second, ms: Date.now() - t0, usage: addUsage(first.usage, second.usage), usageParts: parts, truncRetry: true, firstError: first.error };
+}
+async function runOnce(type, params, { key, fetchImpl, maxTokens }) {
+  const t0 = Date.now();
+  const rec = (o) => ({ type, model: MODEL, ms: Date.now() - t0, finishedAt: new Date().toISOString(), maxTokens, ...o });
   if (!SCHEMAS[type]) return rec({ status: 'error', stage: 'anfrage', error: 'Unbekannter Typ ' + type });
   if (!key) return rec({ status: 'error', stage: 'konfiguration', error: 'ANTHROPIC_API_KEY fehlt in den Netlify-Umgebungsvariablen' });
   const body = {
-    model: MODEL, max_tokens: MAXTOK[type],
+    model: MODEL, max_tokens: maxTokens,
     system: [{ type: 'text', text: JOGA_BRAIN + '\n\n' + LAB_RULES, cache_control: { type: 'ephemeral' } }],
     tools: [{ name: 'ergebnis', description: 'Gibt das fertige Ergebnis strukturiert zurück.', input_schema: SCHEMAS[type] }],
     tool_choice: { type: 'tool', name: 'ergebnis' },
@@ -152,7 +164,7 @@ export async function runLab(type, params, { key, fetchImpl = fetch } = {}) {
   if (!r.ok) return rec({ status: 'error', stage: 'api', httpStatus: r.status, error: (data.error && data.error.message) || ('API-Fehler HTTP ' + r.status), usage, raw: rawText.slice(0, 2000) });
   const tool = (data.content || []).find(b => b.type === 'tool_use');
   const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
-  if (data.stop_reason === 'max_tokens') return rec({ status: 'error', stage: 'abgeschnitten', error: 'Antwort wurde bei ' + MAXTOK[type] + ' Token abgeschnitten', usage, stopReason: data.stop_reason, raw: JSON.stringify(tool ? tool.input : text).slice(0, 2000) });
+  if (data.stop_reason === 'max_tokens') return rec({ status: 'error', stage: 'abgeschnitten', error: 'Antwort wurde bei ' + maxTokens + ' Token abgeschnitten', usage, stopReason: data.stop_reason, raw: JSON.stringify(tool ? tool.input : text).slice(0, 2000) });
   if (!tool || typeof tool.input !== 'object') return rec({ status: 'error', stage: 'format', error: 'Keine strukturierte Antwort erhalten', usage, stopReason: data.stop_reason, raw: (text || rawText).slice(0, 2000) });
   const errs = checkSchema(tool.input, SCHEMAS[type], 'ergebnis');
   if (errs.length) return rec({ status: 'error', stage: 'schema', error: 'Antwort passt nicht zum Schema: ' + errs.slice(0, 6).join('; '), usage, stopReason: data.stop_reason, raw: JSON.stringify(tool.input).slice(0, 2000) });

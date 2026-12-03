@@ -206,7 +206,8 @@ function validate(items, opt, review) {
   if (opt.targetSec) {
     const tgt = opt.realtime ? opt.videoTarget || opt.targetSec : opt.targetSec;
     const ex = dur.exerciseSec;
-    if (Math.abs(ex - tgt) > Math.max(15, tgt * 0.15)) add(null, 'prüfbedürftig', 'zeit', 'Übungsdauer ' + ex + ' Sek. statt ' + tgt + ' Sek.');
+    const [lo, hi] = corridor(tgt, opt.realtime);
+    if (ex < lo || ex > hi) add(null, 'prüfbedürftig', 'zeit', 'Übungsdauer ' + ex + ' Sek. statt ' + tgt + ' Sek.');
   }
   if (opt.videoTarget && !opt.realtime && Math.abs(dur.videoSec - opt.videoTarget) > Math.max(5, opt.videoTarget * 0.2)) add(null, 'prüfbedürftig', 'zeit', 'Videolänge ' + dur.videoSec + ' Sek. statt ' + opt.videoTarget + ' Sek.');
   if (opt.texts) checkClaims(opt.texts, dur).forEach(c => add(null, 'prüfbedürftig', 'inhalt', c.text));
@@ -217,61 +218,86 @@ function validate(items, opt, review) {
 // ---------- Zeit und Dosierung: eine Datenquelle ----------
 // Die Dosis jeder Bewegung im konkreten Ergebnis (item.dose) ist verbindlich. Bibliothekswerte sind nur Ausgangswerte.
 // Fehlt eine Dosis, gilt die Mitte des Bereichs (nicht das Maximum). Alles Weitere (Overlay, Manuskript, Zeiten) wird daraus berechnet.
-const T_SIDE = 3, T_STEP = 4, T_INTRO = 2;
-function resolvedDose(m, fmt, opt, val) { const d = doseFor(m, fmt, opt); if (!d) return null; return val != null ? val : Math.round((d.min + d.max) / 2); }
-function itemSec(m, fmt, opt, val) {
+const T_SIDE = 3, T_STEP = 4, T_SAME = 2, T_INTRO = 2;
+// Natürliche Dosierungen: Werte, die man ansagen und sich merken kann. Kleine Werte für kurze Flows.
+const STEPS_W = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60];
+const STEPS_S = [3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
+function ladder(d) { const all = d.t === 'w' ? STEPS_W : STEPS_S; const l = all.filter(x => x >= d.min && x <= d.max); return l.length ? l : [d.min, d.max].filter((x, i, a) => a.indexOf(x) === i); }
+function naturalDose(d, v) { const l = ladder(d); return l.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, l[0]); }
+function resolvedDose(m, fmt, opt, val) { const d = doseFor(m, fmt, opt); if (!d) return null; return val != null ? val : naturalDose(d, (d.min + d.max) / 2); }
+// Reine Bewegungszeit einer Bewegung inklusive beider Seiten, ohne Seitenwechsel und ohne Übergang
+function moveSec(m, fmt, opt, val) {
   const d = doseFor(m, fmt, opt); if (!d) return 0;
   const v = resolvedDose(m, fmt, opt, val);
   const both = m.side === 'js' || (m.side === 'alt' && m.count === 'je Seite');
-  const s = d.t === 'w' ? v * (d.spr || 3) * (both ? 2 : 1) : v * (m.side === 'js' ? 2 : 1);
-  return s + (m.side === 'js' ? T_SIDE : 0);
+  return d.t === 'w' ? v * (d.spr || 3) * (both ? 2 : 1) : v * (m.side === 'js' ? 2 : 1);
 }
+const sideSec = (m) => m.side === 'js' ? T_SIDE : 0;
+function itemSec(m, fmt, opt, val) { return moveSec(m, fmt, opt, val) + sideSec(m); }
+// Übergang VOR einer Bewegung: 4 Sek. je Positionsschritt, 2 Sek. ohne Positionswechsel
+const transSec = (t) => !t ? 0 : (t.steps || []).length ? T_STEP * t.steps.length : T_SAME;
 // Statement-Anteil an der Videolänge: nur wenn es direkt gesprochen wird und nicht über der Bewegung liegt
 function statementSec(plan) { return plan && plan.mode === 'direkt' && plan.at !== 'über der Bewegung' ? (plan.sec || 0) : 0; }
-function durations(items, opt, review, trans) {
+// Zeitaufschlüsselung je Bewegung. Jede Sekunde wird genau einmal gezählt:
+// move (Bewegung, beide Seiten) + side (Seitenwechsel) + trans (Übergang davor) = total.
+// Übungsdauer = Summe total. Echtzeit-Video = Übungsdauer + direkt gesprochenes Statement.
+// Video mit Ausschnitten = Summe der Clips + Einstieg (2 Sek.) + Statement.
+function timeline(items, opt, review, trans) {
   opt = opt || {}; const fmt = opt.format || 'S';
-  let ex = 0, clips = 0;
-  items.forEach((it, i) => {
-    const m = eff(it.id, review); if (!m) return;
-    ex += itemSec(m, fmt, opt, it.dose);
-    if (i > 0 && trans && trans[i - 1]) ex += T_STEP * Math.max(1, (trans[i - 1].steps || []).length);
-    clips += it.clip != null ? it.clip : 3;
+  return items.map((it, i) => {
+    const m = eff(it.id, review); if (!m) return { move: 0, side: 0, trans: 0, total: 0 };
+    const t = i > 0 && trans ? transSec(trans[i - 1]) : 0;
+    const mv = moveSec(m, fmt, opt, it.dose), sd = sideSec(m);
+    return { move: Math.round(mv), side: sd, trans: t, total: Math.round(mv + sd + t) };
   });
+}
+function durations(items, opt, review, trans) {
+  opt = opt || {};
+  const tl = timeline(items, opt, review, trans);
+  const sum = (k) => tl.reduce((s, x) => s + x[k], 0);
+  const ex = sum('total');
+  const clips = opt.realtime ? ex : items.reduce((s, it, i) => s + (eff(it.id, review) ? (it.clip != null ? it.clip : 3) : 0), 0);
   const st = statementSec(opt.statementPlan);
   const vid = opt.realtime ? ex + st : clips + T_INTRO + st;
-  return { exerciseSec: Math.round(ex), videoSec: Math.round(vid), statementSec: st };
+  return { exerciseSec: ex, videoSec: Math.round(vid), statementSec: st, moveSec: sum('move'), sideSec: sum('side'), transSec: sum('trans'), introSec: opt.realtime ? 0 : T_INTRO, clipSec: clips, timeline: tl };
 }
-// Dosierungen innerhalb der erlaubten Bereiche so anpassen, dass die Zieldauer getroffen wird.
+// Korridor um die Zieldauer: Echtzeit eng (Video = Übung), sonst weiter, weil natürliche Dosierung wichtiger ist als Sekunden.
+function corridor(target, realtime) { const tol = realtime ? Math.max(4, target * 0.08) : Math.max(15, target * 0.15); return [target - tol, target + tol]; }
+// Dosierungen auf natürliche Werte setzen und schrittweise (eine Stufe je Schritt) an die Zieldauer heranführen.
 // Reicht das nicht, werden Bewegungen entfernt (nie unter minMoves). Liefert Hinweise für die Anzeige.
 function fitToTarget(items, opt, review) {
   opt = opt || {}; const fmt = opt.format || 'S', target = opt.targetSec, notes = [];
-  if (!target) return { items, notes };
-  let list = items.map(it => { const m = eff(it.id, review); const d = m && doseFor(m, fmt, opt); return { ...it, dose: m && d ? resolvedDose(m, fmt, opt, it.dose) : it.dose }; });
-  const total = (l) => { const v = validateShape(l, opt, review); return v.exerciseSec; };
-  const scale = (l) => {
-    for (let pass = 0; pass < 3; pass++) {
-      const cur = total(l); if (Math.abs(cur - target) <= target * 0.08) break;
-      const fixed = l.reduce((s, it, i) => s + (i > 0 ? T_STEP : 0), 0);
-      const varPart = cur - fixed; if (varPart <= 0) break;
-      const f = Math.max(0.2, (target - fixed) / varPart);
-      l = l.map(it => { const m = eff(it.id, review); const d = m && doseFor(m, fmt, opt); if (!d) return it;
-        let v = it.dose * f; v = d.t === 'w' ? Math.round(v) : (v >= 20 ? Math.round(v / 5) * 5 : Math.round(v));
-        return { ...it, dose: Math.min(d.max, Math.max(d.min, v)) }; });
+  const dOf = (it) => { const m = eff(it.id, review); return m && doseFor(m, fmt, opt); };
+  let list = items.map(it => { const d = dOf(it); return d ? { ...it, dose: naturalDose(d, it.dose != null ? it.dose : (d.min + d.max) / 2) } : it; });
+  if (!target) return { items: list, notes };
+  const [lo, hi] = corridor(target, opt.realtime);
+  const total = (l) => validateShape(l, opt, review).exerciseSec;
+  const step = (l) => {
+    for (let n = 0; n < 200; n++) {
+      const cur = total(l); if (cur >= lo && cur <= hi) return l;
+      const up = cur < lo; let best = null, bestDiff = Math.abs(cur - target);
+      l.forEach((it, i) => {
+        const d = dOf(it); if (!d) return; const lad = ladder(d); const k = lad.indexOf(it.dose); if (k < 0) return;
+        const nk = up ? k + 1 : k - 1; if (nk < 0 || nk >= lad.length) return;
+        const l2 = l.map((x, j) => j === i ? { ...x, dose: lad[nk] } : x); const diff = Math.abs(total(l2) - target);
+        if (diff < bestDiff) { bestDiff = diff; best = l2; }
+      });
+      if (!best) return l; l = best;
     }
     return l;
   };
-  list = scale(list);
+  list = step(list);
   const minMoves = opt.minMoves || 3;
-  while (total(list) > target * 1.15 && list.length > minMoves) {
+  while (total(list) > hi && list.length > minMoves) {
     let bestI = -1, bestDiff = Infinity;
     for (let i = 0; i < list.length; i++) { if (i === 0 && list.length > 1) continue; const l2 = list.filter((_, k) => k !== i); const d = Math.abs(total(l2) - target); if (d < bestDiff) { bestDiff = d; bestI = i; } }
     if (bestI < 0) break;
     const m = eff(list[bestI].id, review); notes.push((m ? m.name : list[bestI].id) + ' entfernt, damit die Zieldauer passt');
-    list = scale(list.filter((_, k) => k !== bestI));
+    list = step(list.filter((_, k) => k !== bestI));
   }
   const end = total(list);
-  if (end > target * 1.15) notes.push('Zieldauer überschritten: ' + Math.round(end) + ' statt ' + target + ' Sek.');
-  if (end < target * 0.85) notes.push('Zieldauer nicht erreicht: ' + Math.round(end) + ' statt ' + target + ' Sek. Mehr Bewegungen nötig.');
+  if (end > hi) notes.push('Zieldauer überschritten: ' + Math.round(end) + ' statt ' + target + ' Sek.');
+  if (end < lo) notes.push('Zieldauer nicht erreicht: ' + Math.round(end) + ' statt ' + target + ' Sek. Mehr Bewegungen nötig.');
   return { items: list, notes };
 }
 // Nur Übergänge und Zeiten (ohne Freigabe-Hinweise), für die Anpassung
@@ -295,9 +321,17 @@ const NUMRX = /(\b\d+([.,]\d+)?\s*(wiederholungen|wdh\.?|sekunden|sek\.?|minuten
 const stripNums = (t) => (t || '').replace(NUMRX, '').replace(/\s*[.,:;–-]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
 function overlayText(it, m, fmt, opt) { const label = stripNums(it.label != null ? it.label : it.overlay); const d = m ? doseText(m, fmt, resolvedDose(m, fmt, opt, it.dose), opt) : ''; return [label, d].filter(Boolean).join(label && !/[.!?]$/.test(label) ? '. ' : ' '); }
 // Zeit- und Zahlenangaben in Texten gegen die berechneten Werte prüfen
+// Zahlen als Ziffern und als Wörter ("drei Minuten", "eine halbe Minute", "zwanzig Sekunden")
+const NUMW = { ein: 1, eine: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwölf: 12, fünfzehn: 15, zwanzig: 20, dreißig: 30, vierzig: 40, fünfzig: 50, sechzig: 60, neunzig: 90 };
 function timeClaims(text) {
-  const out = []; const rx = /(\d+([.,]\d+)?)\s*(minuten|minute|min\.?|sekunden|sek\.?)/gi; let x;
-  while ((x = rx.exec(text || ''))) { const n = parseFloat(x[1].replace(',', '.')); const unit = /^m/i.test(x[3]) ? 60 : 1; out.push({ sec: n * unit, raw: x[0] }); }
+  const out = []; const rx = /(\d+([.,]\d+)?|[a-zäöüß]+)\s+(halbe\s+)?(minuten|minute|min\.?|sekunden|sek\.?)(?![a-zäöüß])|(\d+([.,]\d+)?)\s*(min\.?|sek\.?|s)(?![a-zäöüß])/gi; let x;
+  while ((x = rx.exec(text || ''))) {
+    const tok = (x[1] || x[5] || '').toLowerCase(); const unitTxt = x[4] || x[7] || '';
+    let n = /^\d/.test(tok) ? parseFloat(tok.replace(',', '.')) : NUMW[tok];
+    if (n == null) continue;
+    if (x[3]) n = n / 2; // "eine halbe Minute"
+    const unit = /^m/i.test(unitTxt) ? 60 : 1; out.push({ sec: n * unit, raw: x[0].trim() });
+  }
   return out;
 }
 function checkClaims(fields, dur) {
@@ -318,5 +352,5 @@ function doseText(m, fmt, val, opt) {
   const per = m.side === 'js' || m.count === 'je Seite' ? ' je Seite' : m.count === 'Zyklen' ? ' (hin und zurück)' : '';
   return n + unit + per;
 }
-return { CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
 })();
