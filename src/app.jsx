@@ -88,7 +88,9 @@ const weekLabel = (w) => w === 0 ? 'Base' : 'W' + w;
 const PIN_KEY = 'joga_pin';
 const api = {
   headers() { return { 'content-type': 'application/json', 'x-joga-pin': localStorage.getItem(PIN_KEY) || '' }; },
-  async load() { const r = await fetch('/api/data', { headers: this.headers() }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw new Error('Laden fehlgeschlagen'); return r.json(); },
+  env: null, // 'live' oder 'test', vom Server gemeldet (Deploy-Previews arbeiten mit getrennten Testdaten)
+  async load() { const r = await fetch('/api/data', { headers: this.headers() }); this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw new Error('Laden fehlgeschlagen'); return r.json(); },
+  async seedFromLive() { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: this.headers() }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Kopieren fehlgeschlagen'); return d; },
   async save(state) { const r = await fetch('/api/data', { method: 'PUT', headers: this.headers(), body: JSON.stringify(state) }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw new Error('Speichern fehlgeschlagen'); return r.json(); },
   async ki(type, params) { const r = await fetch('/api/joga', { method: 'POST', headers: this.headers(), body: JSON.stringify({ type, params }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'KI-Fehler'); return d.lines; },
 };
@@ -6754,6 +6756,13 @@ function App() {
     timer.current = setTimeout(async () => { try { await api.save(state); dirty.current = false; setSync('gespeichert'); } catch (e) { setSync(e.message === 'PIN' ? 'PIN' : 'offline'); } }, 1200);
   }, [state]);
 
+  // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
+  const seedFromLive = async () => {
+    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Änderungen in der Testumgebung gehen dabei verloren.')) return;
+    clearTimeout(timer.current); dirty.current = false; setSync('kopiert');
+    try { await api.seedFromLive(); await load(); } catch (e) { setSync('Kopie fehlgeschlagen: ' + e.message); }
+  };
+
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;
   if (!state) return <div className="gate"><div className="logo">JOGA</div><p>{sync}</p></div>;
 
@@ -6769,6 +6778,10 @@ function App() {
           <button className="btn btn-sm" data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }} style={{ borderColor: lib ? 'var(--accent)' : undefined, color: lib ? 'var(--accent)' : undefined }}>Bibliothek</button>
         </span>
       </div>
+      {api.env === 'test' && <div data-test-env style={{ background: '#2a6f9e', color: '#fff', fontSize: 12, padding: '6px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span><b>TESTUMGEBUNG</b> · eigene Testdaten, Live bleibt unberührt</span>
+        <button className="btn btn-sm" data-seed-live onClick={seedFromLive} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren</button>
+      </div>}
       <main>
         {lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
           : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />

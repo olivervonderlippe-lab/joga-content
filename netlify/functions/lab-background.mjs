@@ -2,15 +2,16 @@
 // Antwortet sofort mit 202, ruft Claude auf und legt das Ergebnis unter lab-jobs/<id> in Netlify Blobs ab.
 import { getStore } from '@netlify/blobs';
 import { runLab } from '../lib/lab-ai.mjs';
+import { dataEnv, storeName } from '../lib/env.mjs';
 
-export default async (req) => {
+export default async (req, context) => {
   const pin = process.env.APP_PIN;
   if (pin && (req.headers.get('x-joga-pin') || '') !== pin) return;
   let body = {};
   try { body = await req.json(); } catch (e) { return; }
   const { jobId, type, params } = body;
   if (!jobId || !/^[a-z0-9-]{6,60}$/i.test(jobId)) return;
-  const store = getStore('joga-lab');
+  const store = getStore(storeName('joga-lab', dataEnv(req, context)));
   await store.setJSON('job/' + jobId, { status: 'running', type, startedAt: new Date().toISOString() });
   let rec;
   try { rec = await runLab(type, params, { key: process.env.ANTHROPIC_API_KEY }); }
