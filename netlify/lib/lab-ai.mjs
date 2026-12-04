@@ -74,7 +74,8 @@ Materialüberblick (was technisch zur Verfügung steht):
 ${p.space}
 Zuletzt entwickelte Leitideen (nicht wiederholen, bewusst anders denken):
 ${(p.recent || []).map(t => '- ' + t).join('\n') || '- keine'}
-${(p.conflicts || []).length ? 'Die App erkennt Widersprüche zwischen Wunsch und Vorgaben: ' + p.conflicts.join('; ') + '. Die gewählten Vorgaben (Format, Situation, Dauer) haben Vorrang. Benenne in conflicts, wie du damit umgehst.\n' : ''}${p.free && p.free.length ? 'Frei zu entwickeln (nicht vorgegeben): ' + p.free.join(', ') + '.\n' : ''}Regeln: Die Leitidee entsteht vor der Bewegungsauswahl. Kein fester Spannungsbogen, kein Standardschema. Prinzipien sind Anregung: frei kombinieren, abwandeln oder eigene entwickeln (z. B. Loop, Welle, Spirale, Pendel, Reise, Progression, Wiederholung mit Variation, Umkehrung, Kontrast, Kraft und Leichtigkeit, Symmetrie und Asymmetrie). Nenne konkret, was die Idee unverwechselbar macht und was ein naheliegender Standardablauf wäre, den du vermeidest. Familien und Ebenen nur aus dem Materialüberblick.`;
+${(p.conflicts || []).length ? 'Die App erkennt Widersprüche zwischen Wunsch und Vorgaben: ' + p.conflicts.join('; ') + '. Die gewählten Vorgaben (Format, Situation, Dauer) haben Vorrang. Benenne in conflicts, wie du damit umgehst.\n' : ''}${p.free && p.free.length ? 'Frei zu entwickeln (nicht vorgegeben): ' + p.free.join(', ') + '.\n' : ''}Sprache: locker und spielerisch heißt nicht unkontrolliert. Keine Aufforderung zu unkontrollierten oder absichtlich wackeligen Bewegungen, keine erfundenen Ausführungen, keine unbelegten physiologischen Wirkungen (z. B. Dekompression, Faszien lösen, Entgiften) und keine Heilversprechen.
+Regeln: Die Leitidee entsteht vor der Bewegungsauswahl. Kein fester Spannungsbogen, kein Standardschema. Prinzipien sind Anregung: frei kombinieren, abwandeln oder eigene entwickeln (z. B. Loop, Welle, Spirale, Pendel, Reise, Progression, Wiederholung mit Variation, Umkehrung, Kontrast, Kraft und Leichtigkeit, Symmetrie und Asymmetrie). Nenne konkret, was die Idee unverwechselbar macht und was ein naheliegender Standardablauf wäre, den du vermeidest. Familien und Ebenen nur aus dem Materialüberblick.`;
   if (type === 'labChoreo') return `Aufgabe: Setze die Leitidee als ${p.formatName} um. Wähle NUR Bausteine aus dem Menü (Code M… = Einzelbewegung, T… = Teilsequenz aus einem Referenzablauf).
 Leitidee: ${JSON.stringify(p.leit)}
 Briefing: Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.realtime ? ' (Echtzeit: Video = Übung)' : ''} · Seiten: ${p.sideMode || 'symmetrisch'}
@@ -84,9 +85,24 @@ Richtwerte (Orientierung, kein Ausschluss; Abweichungen in justify begründen): 
 Zeitmodell der App: Wiederholungen × Sek. pro Wdh., Haltezeit, plus Seitenwechsel und Positionsschritte im Übergang. Die App passt Dosierungen danach in natürlichen Stufen an, entfernt aber keine Bewegungen.
 Teilsequenzen: ganz übernehmen (code T…), side R/L spiegelt einseitige Teilsequenzen. Eine Referenz nicht fast unverändert übernehmen: Eigenständigkeit durch neue Kombination, anderen Ein- oder Ausstieg, Richtungswechsel, Spiegelung, Umkehrung, Rhythmus, Dosis oder Mischung von Familien.
 function je Schritt: Bewegung (tatsächliche Bewegung), Durchgang (kurze Position innerhalb einer Verbindung), Halten (bewusst gehalten), Verbindung (Schritt nur zum Anschließen)${p.format === 'M' ? ', Pause' : ''}.
+Teilsequenzen (T…) sind fertige choreografische Bausteine mit Ablauf, Zuständen, Seitenlogik und Zeit. Nutze sie, wenn sie die Sequenz besser machen, nicht als Pflicht. rounds wiederholt den ganzen Block.
+Sprache: locker und spielerisch heißt nicht unkontrolliert. Keine Aufforderung zu unkontrollierten oder absichtlich wackeligen Bewegungen, keine erfundenen Ausführungen, keine unbelegten physiologischen Wirkungen (z. B. Dekompression, Faszien lösen, Entgiften) und keine Heilversprechen.
 ${p.feedback ? 'Der vorige Entwurf verletzte harte Regeln. Bitte beheben, die Leitidee beibehalten: ' + p.feedback : ''}
-Menü (Code | Name | Stufe | Einstieg → Ausstieg | Art | Seite | Dosisbereich | Familie | Motive):
+${p.revision ? 'GEZIELTE ÜBERARBEITUNG. Ursprüngliche Sequenz (Codes in Reihenfolge): ' + p.revision.original + '\nStärken, die erhalten bleiben sollen: ' + p.revision.strengths + '\nKonkrete Schwächen und Lösungsrichtung: ' + p.revision.weaknesses + '\n' + (p.revision.ideaViable ? 'Die Leitidee bleibt.' : 'Die Leitidee ist so nicht tragfähig: ' + p.revision.ideaNote + ' Passe sie in leitChange begründet an.') + ' Ändere nur, was die Schwächen behebt, und nenne jede Änderung in changes.' : ''}
+Menü (Code | Name | Stufe | Einstieg → Ausstieg | Art | Seite | Dosisbereich | Familie | Motive; Teilsequenzen mit Ablauf):
 ${p.menu}`;
+  // Review der tatsächlichen, technisch geprüften Sequenz (nicht des Entwurfs)
+  if (type === 'labReview') return `Aufgabe: Bewerte die TATSÄCHLICHE Sequenz eines ${p.formatName}, so wie die App sie nach Prüfung und Anpassung ausführen würde. Nicht den Text der KI, sondern die Bewegung.
+Leitidee: ${JSON.stringify(p.leit)}
+Briefing: ${p.brief}
+Tatsächliche Sequenz (Schritt, Bewegung, Seite, Dosis, Art, Zustand danach; ↳ = Übergang, den die App einsetzt):
+${p.sequence}
+Messwerte: ${p.metrics}
+Technische Hinweise: ${p.notes || 'keine'}
+Kriterien für dieses Format (je 1–5): ${p.criteria}
+Übergreifend: keine erfundenen Ausführungen; keine Aufforderung zu unkontrollierten Bewegungen; keine unbelegten physiologischen Wirkungen oder Heilversprechen; Beschreibung muss zur tatsächlichen Ausführung passen; keine Schönschreibung einer schwachen Sequenz.
+${p.language ? 'Sprachliche Funde der App: ' + p.language : ''}
+Regeln: ehrlich und konkret. Schwächen mit Schrittnummern und einer umsetzbaren Lösungsrichtung, die nur Menübausteine braucht. verdict „überarbeiten“, wenn eine Schwäche hoch ist oder die Gesamtnote unter 4 liegt; sonst „behalten“. Prüfe, ob die Leitidee selbst tragfähig ist. description beschreibt sachlich, was tatsächlich passiert (Positionen, Bewegungen, Dosis, Ablauf), ohne Wirkversprechen. ${p.format === 'F' ? 'Mini Flow ist Choreografie.' : 'Kein Maßstab für Choreografie: ' + p.formatName + ' wird nach Nutzen und Ablauf bewertet.'}`;
   if (type === 'labText') return `Aufgabe: Nur das Feld „${p.field}“ neu formulieren${p.style ? ' (' + p.style + ')' : ''}. Bewegungen bleiben unverändert.
 Aktueller Content: ${JSON.stringify(p.current)}
 Statement-Bibliothek (Stilreferenz): 
@@ -141,16 +157,28 @@ export const SCHEMAS = {
   labChoreo: {
     type: 'object',
     properties: {
-      steps: { type: 'array', minItems: 2, maxItems: 16, items: { type: 'object', properties: { code: S, side: { type: ['string', 'null'], enum: ['R', 'L', null] }, dose: { type: ['number', 'null'] }, breaths: { type: ['number', 'null'] },
+      steps: { type: 'array', minItems: 2, maxItems: 16, items: { type: 'object', properties: { code: S, rounds: { type: ['number', 'null'] }, side: { type: ['string', 'null'], enum: ['R', 'L', null] }, dose: { type: ['number', 'null'] }, breaths: { type: ['number', 'null'] },
         function: { type: 'string', enum: ['Bewegung', 'Durchgang', 'Halten', 'Verbindung', 'Pause'] }, why: S }, required: ['code', 'function', 'why'] } },
       realization: { type: 'string', description: 'Wie die Sequenz die Leitidee umsetzt' }, oneSided: { type: 'boolean' }, restSec: { type: ['number', 'null'] },
       justify: { type: 'object', properties: { dynShare: S, holds: S, zeit: S, motiv: S, eigenstaendigkeit: S } },
+      changes: { type: 'array', items: { type: 'object', properties: { what: S, why: S }, required: ['what', 'why'] } }, leitChange: { type: ['string', 'null'] },
     },
     required: ['steps', 'realization', 'oneSided'],
   },
+  labReview: {
+    type: 'object',
+    properties: {
+      criteria: { type: 'array', items: { type: 'object', properties: { name: S, score: { type: 'number' }, note: S }, required: ['name', 'score', 'note'] } },
+      overall: { type: 'number' }, strengths: SA,
+      weaknesses: { type: 'array', items: { type: 'object', properties: { issue: S, steps: { type: 'array', items: { type: 'number' } }, fix: S, severity: { type: 'string', enum: ['hoch', 'mittel', 'gering'] } }, required: ['issue', 'fix', 'severity'] } },
+      ideaViable: { type: 'boolean' }, ideaNote: S, language: SA, verdict: { type: 'string', enum: ['behalten', 'überarbeiten'] },
+      description: { type: 'string', description: 'Sachliche Beschreibung der tatsächlichen Sequenz' },
+    },
+    required: ['criteria', 'overall', 'strengths', 'weaknesses', 'ideaViable', 'verdict', 'description'],
+  },
   labText: { type: 'object', properties: { value: { type: ['string', 'array'], items: S }, alternatives: SA }, required: ['value'] },
 };
-const MAXTOK = { labLeitidee: 2000, labChoreo: 3000, labIdee: 3500, labSequenz: 2000, labContent: 3500, labStatement: 2500, labText: 800 };
+const MAXTOK = { labLeitidee: 2000, labChoreo: 3500, labReview: 3000, labIdee: 3500, labSequenz: 2000, labContent: 3500, labStatement: 2500, labText: 800 };
 const MAXTOK_RETRY = 8000; // zweiter Versuch, wenn eine Antwort am Limit abgeschnitten wurde
 
 // Kleine Schema-Prüfung (Pflichtfelder, Typen, Arrays), ohne Zusatzbibliothek

@@ -81,4 +81,18 @@ t('Freigaben 04.12. (Abschluss PR #31): fünf Abläufe frei, Sperren bleiben, ke
   assert.strictEqual(E.tierOf({ id: 'v3-chair', variant: 'tief' }, {}).tier, 'C'); assert.strictEqual(E.tierOf({ id: 'a-pivot' }, {}).tier, 'C');
   L.LIB.approvals.filter(a => a.key.startsWith('combo:')).forEach(a => assert.ok(!L.dataApproval(a.key).stale, a.key + ' Fingerabdruck aktuell'));
 });
+t('PR 3: Review erhält für alle vier Läufe die vollständige tatsächliche Sequenz; Sprachfunde der Läufe werden erkannt', () => {
+  RUNS.forEach(r => { const o = optOf(r.params); const f = E.fitDoses(kiItems(r), o, {}); const ev = E.evaluate(f.items, o, {}); const tx = E.reviewText(f.items, ev, o, {});
+    assert.strictEqual(tx.sequence.split('\n').filter(l => /^\d+\. /.test(l)).length, f.items.length, r.params.format);
+    assert.ok(tx.criteria === E.CRITERIA[r.params.format].join('; ')); });
+  assert.ok(E.languageCheck([['Leitidee', DM.leit.idea + ' ' + DM.leit.principle]]).some(x => /unkontrolliert/.test(x)), 'Daily-Moves-Leitidee „unkontrolliert“');
+  assert.ok(E.languageCheck(DM.result.choreo.steps.map(s => ['Schritt', s.why])).some(x => /wackel|unkontrolliert/.test(x)));
+});
+t('PR 3: Menüs der vier Leitideen ohne Übergewicht von Stufe A und höchstens eine Variante je Bewegung ohne Begründung', () => {
+  RUNS.forEach(r => { const mn = E.menu(r.leit, optOf(r.params), {}, {}, r.id); const mv = mn.entries.filter(e => e.kind === 'move');
+    const ids = {}; mv.forEach(e => { (ids[e.items[0].id] = ids[e.items[0].id] || []).push(e); });
+    Object.values(ids).forEach(x => assert.ok(x.length === 1 || x.slice(1).every(e => e.extra), r.params.format + ': ' + x.map(e => e.key).join()));
+    const old = r.menu.entries.filter(e => e.kind === 'move'); const shareOld = old.filter(e => e.tier === 'A').length / old.length, shareNew = mv.filter(e => e.tier === 'A').length / mv.length;
+    assert.ok(shareNew <= shareOld + 0.05, r.params.format + ': A-Anteil ' + Math.round(shareOld * 100) + ' → ' + Math.round(shareNew * 100) + ' %'); });
+});
 console.log(n, 'Tests bestanden');

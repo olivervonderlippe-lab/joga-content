@@ -35,4 +35,11 @@ await t('P1-d: Leitidee vor der Bewegungsauswahl, Sequenz nur aus Menü-Codes', 
   assert.ok(SCHEMAS.labLeitidee.required.includes('avoid') && SCHEMAS.labChoreo.required.includes('steps'));
   assert.deepEqual(checkSchema({ steps: [{ code: 'M1', side: null, function: 'Bewegung', why: 'x' }, { code: 'T2', side: 'R', function: 'Durchgang', why: 'y' }], realization: 'r', oneSided: false }, SCHEMAS.labChoreo, 'e'), []);
 });
+await t('PR 3: Review bewertet die tatsächliche Sequenz formatspezifisch; Revision gezielt', async () => {
+  const pr = labPrompt('labReview', { format: 'M', formatName: 'Daily Moves', leit: {}, brief: 'B', sequence: '1. X', metrics: 'M', criteria: 'Alltagsnutzen', notes: '' });
+  assert.ok(/TATSÄCHLICHE Sequenz/.test(pr) && /Alltagsnutzen/.test(pr) && /Kein Maßstab für Choreografie/.test(pr) && /Schönschreibung/.test(pr));
+  const rv = labPrompt('labChoreo', { formatName: 'Mini Flow', format: 'F', leit: {}, menu: 'M1', guide: 'G', formatLogic: 'F', revision: { original: 'M1, M2', strengths: 'S', weaknesses: 'W', ideaViable: false, ideaNote: 'N' } });
+  assert.ok(/GEZIELTE ÜBERARBEITUNG/.test(rv) && /leitChange/.test(rv) && /unkontrolliert/.test(rv));
+  assert.deepEqual(checkSchema({ criteria: [{ name: 'a', score: 4, note: 'n' }], overall: 4, strengths: [], weaknesses: [{ issue: 'i', fix: 'f', severity: 'hoch', steps: [1] }], ideaViable: true, verdict: 'überarbeiten', description: 'd' }, SCHEMAS.labReview, 'e'), []);
+});
 console.log(pass + ' Tests bestanden');

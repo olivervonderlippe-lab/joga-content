@@ -117,7 +117,7 @@ const LABE = (() => {
         const first = L.effItem(sub[0], review), last = L.effItem(sub[sub.length - 1], review);
         out.push({ kind: 'seq', key: c.id + (a === 0 && b === n ? '' : '[' + (a + 1) + '–' + b + ']'), combo: c.id, name: c.name + (a === 0 && b === n ? '' : ' (Schritte ' + (a + 1) + '–' + b + ')'),
           tier: ct.tier, items: sub, entry: { pos: first.pos, state: first.state || first.pos }, exit: { pos: L.endPos(last), state: last.endState || last.state || last.pos },
-          sec: v.exerciseSec, dynamic: true, sided: sides.size > 0, mirrorable: sides.size === 1, motifs: c.principles || [], family: c.family, whole: a === 0 && b === n });
+          sec: v.exerciseSec, transSec: v.transSec + v.sideSec, dynamic: true, sided: sides.size > 0, mirrorable: sides.size === 1, motifs: c.principles || [], family: c.family, whole: a === 0 && b === n });
       });
     });
     return out;
@@ -202,6 +202,7 @@ const LABE = (() => {
     const v = L.validate(items, { realtime: fmt === 'F', level: 3, keepPlane: fmt !== 'F', ...opt, format: fmt }, review);
     const hard = []; const H = (rule, i, text) => hard.push({ rule, i, text });
     const ms = items.map(it => L.effItem(it, review));
+    if (items.length < 2) H('format', 0, items.length ? 'Nur ein Schritt – keine Sequenz' : 'Leere Sequenz (keine gültigen Bausteine)');
     items.forEach((it, i) => {
       const t = tierOf(it, review);
       if (t.tier === 'C') H('gesperrt-offen', i, (ms[i] ? ms[i].name : it.id) + ': ' + t.reasons.join('; '));
@@ -293,22 +294,42 @@ const LABE = (() => {
     const wantF = new Set(leit.families || []), wantP = new Set(leit.planes || []);
     const words = ((leit.principle || '') + ' ' + (leit.motif || '') + ' ' + (leit.structure || '')).toUpperCase();
     const motifHit = (ps) => (ps || []).filter(p => words.includes(p.split(' ')[0])).length;
-    const log = { dupSeqs: 0, famCap: 0 };
+    const log = { dupSeqs: 0, famCap: 0, extraVariants: [], originAdjust: 0 };
+    const usage = opt.usage || {}; // Häufigkeit in den letzten Läufen (weicher Ausgleich bisheriger Übergewichtung)
     const scoreMove = (b) => { const m = L.effItem(b.items[0], review); let sc = 0;
       if (famsOf(m).some(f => wantF.has(f))) sc += 3; if (wantP.has(plane(m.pos))) sc += 2; sc += motifHit(m.principles);
       if (fmt === 'F' && b.dynamic) sc += 1.5; if (fmt === 'S' && !b.dynamic) sc += 1.5; if (fmt === 'M' && (L.doseFor(m, 'M', opt) || {}).t === 'w') sc += 1.5;
-      if (b.tier === 'A') sc += 0.5; return sc + r() * 1.5; };
+      if (b.tier === 'A') sc += 0.15; // B ist vollwertige Grundlage, A nur leicht bevorzugt
+      sc -= Math.min(1.5, 0.4 * (usage[b.items[0].id] || 0));
+      return sc + r() * 1.5; };
     const scored = B.moves.map(b => ({ b, sc: scoreMove(b) })).sort((x, y) => y.sc - x.sc);
     const famCount = {}, picked = [], wild = [];
     const famKey = (b) => (L.effItem(b.items[0], review).family || 'andere');
-    scored.forEach(({ b, sc }) => {
-      if (picked.length >= Z.moves - Z.wild) return;
-      const f = famKey(b); if ((famCount[f] || 0) >= Z.perFamily) { log.famCap++; return; }
-      if (picked.some(x => x.items[0].id === b.items[0].id && picked.filter(y => y.items[0].id === b.items[0].id).length >= 2)) return; // höchstens 2 Varianten je Bewegung
+    // Herkunft weich ausgleichen: neue Bewegungen (Bibliothek V3, Bündel) und Bestand im Verhältnis des Pools – keine Quote, nur ein Abzug bei Übergewicht
+    const originOf = (b) => (L.BY_ID[b.items[0].id] || {}).lib === 3 ? 'neu' : 'Bestand';
+    const poolShare = {}; B.moves.forEach(b => { const o = originOf(b); poolShare[o] = (poolShare[o] || 0) + 1 / B.moves.length; });
+    const originPenalty = (b) => { if (picked.length < 4) return 0; const o = originOf(b); const share = picked.filter(x => originOf(x) === o).length / picked.length; return Math.max(0, share - poolShare[o]) * 6; };
+    // Eine Variante je Bewegung; weitere nur mit konkretem Mehrwert für die Leitidee (andere Ebene oder anderer Anschluss, den die Idee nutzt)
+    const variation = /variation|variiert|progression|steiger|wiederholung mit|entwickl|verwandl|kontrast/i.test((leit.principle || '') + ' ' + (leit.structure || '') + ' ' + (leit.idea || ''));
+    const extraValue = (b, prev) => { const m = L.effItem(b.items[0], review), pm = L.effItem(prev.items[0], review);
+      const otherPlane = plane(m.pos) !== plane(pm.pos) && wantP.has(plane(m.pos)), otherLink = b.entry.pos !== prev.entry.pos || b.exit.pos !== prev.exit.pos;
+      if (otherPlane) return 'andere Ebene (' + plane(m.pos) + '), die die Leitidee nutzt';
+      if (variation && otherLink) return 'Leitidee arbeitet mit Variation, Variante bietet anderen Anschluss (' + POSN(b.entry.pos) + ' → ' + POSN(b.exit.pos) + ')';
+      if (variation && m.lvl !== pm.lvl) return 'Leitidee arbeitet mit Steigerung, Variante auf anderem Level';
+      return null; };
+    // Gierige Auswahl mit Neubewertung (Herkunftsausgleich hängt von der bisherigen Auswahl ab)
+    const cand = scored.slice();
+    while (picked.length < Z.moves - Z.wild && cand.length) {
+      let bi = 0, bv = -Infinity;
+      for (let i = 0; i < Math.min(cand.length, 60); i++) { const v = cand[i].sc - originPenalty(cand[i].b); if (v > bv) { bv = v; bi = i; } }
+      const { b, sc } = cand.splice(bi, 1)[0]; if (sc - bv > 0.01) log.originAdjust++;
+      const f = famKey(b); if ((famCount[f] || 0) >= Z.perFamily) { log.famCap++; continue; }
+      const prev = picked.find(x => x.items[0].id === b.items[0].id);
+      if (prev) { if (picked.filter(x => x.items[0].id === b.items[0].id).length >= 2) continue; const why = extraValue(b, prev); if (!why) continue; b.extra = why; log.extraVariants.push(b.key + ': ' + why); }
       famCount[f] = (famCount[f] || 0) + 1; picked.push(b);
-    });
+    }
     // Öffnung: zufällig aus Familien, die noch nicht vertreten sind
-    const rest = B.moves.filter(b => !picked.includes(b) && !famCount[famKey(b)]);
+    const rest = B.moves.filter(b => !picked.includes(b) && !famCount[famKey(b)] && !picked.some(x => x.items[0].id === b.items[0].id));
     while (wild.length < Z.wild && rest.length) { const i = Math.floor(r() * rest.length); const b = rest.splice(i, 1)[0]; if (!wild.some(w => famKey(w) === famKey(b))) wild.push(b); }
     // Teilsequenzen: Relevanz, je Kombination begrenzt, Duplikate (gleiche Schritte oder fast gleich) entfernt
     const seqScore = (b) => { const c = L.BY_COMBO[b.combo]; let sc = 0; if (wantF.has(c.family)) sc += 3; sc += motifHit(c.principles) * 1.5;
@@ -322,7 +343,8 @@ const LABE = (() => {
       perCombo[b.combo] = (perCombo[b.combo] || 0) + 1; seqs.push(b);
     });
     const entries = [];
-    picked.concat(wild).forEach((b, i) => entries.push({ ...b, code: 'M' + (i + 1), wild: wild.includes(b) }));
+    picked.concat(wild).forEach((b, i) => { entries.push({ ...b, code: 'M' + (i + 1), wild: wild.includes(b) }); });
+    picked.forEach(b => { delete b.extra; }); // Bausteine sind gecacht: Markierung nur im Menüeintrag
     seqs.forEach((b, i) => entries.push({ ...b, code: 'T' + (i + 1) }));
     const fams = new Set(picked.concat(wild).map(famKey));
     return { entries, seed: seed || 'x', log: { ...log, families: fams.size, moves: picked.length + wild.length, wild: wild.length, seqs: seqs.length, poolMoves: B.moves.length, poolSeqs: B.seqs.length } };
@@ -331,13 +353,36 @@ const LABE = (() => {
   function menuText(mn, opt, review) {
     const fmt = opt.format || 'F';
     return mn.entries.map(e => {
-      if (e.kind === 'seq') return [e.code, e.name, 'Stufe ' + e.tier, 'Schritte: ' + e.items.map(it => { const m = L.effItem(it, review); return m.name + (it.side ? ' ' + it.side : ''); }).join(' → '),
-        POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), 'ca. ' + Math.round(e.sec || 0) + ' Sek.', e.mirrorable ? 'einseitig, spiegelbar (side R/L)' : 'beidseitig', 'Familie ' + (L.BY_COMBO[e.combo].family || '–')].join(' | ');
+      if (e.kind === 'seq') return seqText(e, fmt, review);
       const m = L.effItem(e.items[0], review), d = L.doseFor(m, fmt, opt) || {};
       return [e.code, m.name + (e.items[0].variant ? ' (' + e.items[0].variant + ')' : ''), 'Stufe ' + e.tier, POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), e.dynamic ? 'dynamisch' : 'gehalten',
         m.side === 'bi' ? 'beidseitig' : m.side === 'alt' ? 'abwechselnd' : 'je Seite' + (m.sideRef ? ' (' + m.sideRef + ')' : ''),
         d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', 'Familie ' + (m.family || m.fam), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
     }).join('\n');
+  }
+  // Kompakte, für die KI verständliche Beschreibung einer Teilsequenz:
+  // Bewegungen mit Zustand, Dosis und Ausführungshinweis, Ein-/Aus-/Zwischenzustände, Seitenlogik, Motiv, Besonderheit, Dosierspielraum, Zeit inkl. Übergängen
+  const stName = (st, pos) => (L.stateName && st && st !== pos ? L.stateName(st) : null) || POSN(pos);
+  function stepDose(it, m, fmt) {
+    if (it.phase) return [].concat(it.phase).map(p => p === 'ein' ? 'einatmen' : 'ausatmen').join('/');
+    if (it.breaths) return it.breaths + ' Atemzüge';
+    const d = L.doseFor(m, fmt) || {}; if (it.dose != null) return it.dose + (d.t === 'w' ? ' Wdh.' : ' Sek.');
+    return d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : 'kurz';
+  }
+  function seqText(e, fmt, review) {
+    const c = L.BY_COMBO[e.combo];
+    const ms = e.items.map(it => L.effItem(it, review));
+    const steps = e.items.map((it, i) => { const m = ms[i]; return (i + 1) + '. ' + m.name + (it.side ? ' ' + it.side : '') + ' [' + stName(m.endState || m.state, L.endPos(m)) + '] ' + stepDose(it, m, fmt) + (it.note ? ' – ' + it.note : ''); }).join('; ');
+    const mid = ms.slice(0, -1).map(m => stName(m.endState || m.state, L.endPos(m)));
+    const sides = new Set(e.items.map(x => x.side).filter(Boolean));
+    const sideTxt = !sides.size ? 'beidseitig, kein Seitenbezug' : sides.size === 1 ? 'einseitig ' + ([...sides][0] === 'R' ? 'rechts' : 'links') + ', als Block spiegelbar (side R/L); Gegenseite separat einplanen' : 'enthält beide Seiten (Seitenwechsel im Block)';
+    const flex = e.items.some(it => it.phase) ? 'Atemführung fest; ganzer Block wiederholbar (rounds 1–3)' : 'Schrittdosen wie angegeben; ganzer Block wiederholbar (rounds 1–3), wenn Ausstieg wieder zum Einstieg passt';
+    const loop = e.exit.pos === e.entry.pos ? ' (Ausstieg = Einstieg, direkt wiederholbar)' : '';
+    return [e.code, e.name, 'Stufe ' + e.tier, 'Ablauf: ' + steps,
+      'Einstieg ' + stName(ms[0].state, ms[0].pos) + ' → Ausstieg ' + stName(ms[ms.length - 1].endState || ms[ms.length - 1].state, e.exit.pos) + loop,
+      mid.length > 1 ? 'Zwischenzustände ' + mid.slice(0, -1).join(' → ') : '', 'Seiten: ' + sideTxt, 'Motiv ' + ((c.principles || []).join('/') || '–'),
+      'Besonderheit: ' + [c.jogaName, c.note, (c.roles || []).includes('C') ? 'Verbindungselement' : ''].filter(Boolean).join(', '),
+      'Dosierung: ' + flex, 'Zeit ca. ' + Math.round(e.sec || 0) + ' Sek. inkl. ' + Math.round(e.transSec || 0) + ' Sek. Übergänge', 'Familie ' + (c.family || '–')].filter(Boolean).join(' | ');
   }
   // KI-Schritte → Bewegungsschritte. Teilsequenzen werden aufgelöst, bei side L gespiegelt.
   function expand(steps, mn, review) {
@@ -349,7 +394,8 @@ const LABE = (() => {
       if (e.kind === 'seq') {
         const own = (e.items.find(x => x.side) || {}).side;
         const its = e.mirrorable && (st.side === 'R' || st.side === 'L') && own && own !== st.side ? mirror(e.items) : e.items.map(x => ({ ...x }));
-        its.forEach((x, j) => { items.push({ ...x, ...(j === 0 && st.fn ? { fn: st.fn } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1 }); });
+        const rounds = Math.max(1, Math.min(3, Math.round(st.rounds || 1)));
+        for (let rr = 0; rr < rounds; rr++) its.forEach((x, j) => { items.push({ ...x, ...(j === 0 && rr === 0 && st.fn ? { fn: st.fn } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1, round: rr + 1 }); });
         return;
       }
       const it = { ...e.items[0] };
@@ -445,6 +491,52 @@ const LABE = (() => {
   // Formatbereiche (Trainingsdauer) und Videodauer für Daily Moves/Stretch
   const RANGE = { F: [30, 120], M: [120, 600], S: [180, 900], video: [15, 60] };
   const clampDur = (fmt, sec) => { const [lo, hi] = RANGE[fmt]; return Math.max(lo, Math.min(hi, Math.round(+sec || lo))); };
+  // ---------- PR 3: Review der tatsächlichen Sequenz, Sprache, Auswahl ----------
+  const CRITERIA = {
+    F: ['Sichtbares choreografisches Motiv', 'Organische Bewegungsverbindungen', 'Entwicklung der Leitidee in der tatsächlichen Bewegung', 'Kreative Eigenständigkeit', 'Sinnvolle Wiederholung und Variation', 'Bewegungsqualität unabhängig vom Text', 'Realistische Ausführung in der Dauer'],
+    M: ['Konkreter Alltagsnutzen', 'Auswahl und Reihenfolge der Übungen', 'Angemessene Dosierung', 'Praktikable Positionswechsel', 'Keine unnötige Redundanz', 'Verständliche, kontrollierte Ausführung'],
+    S: ['Passung zu Situation und Körperbereich', 'Verteilung der Haltezeiten', 'Nachvollziehbare Reihenfolge', 'Angemessene Belastung', 'Unkomplizierte Positionswechsel', 'Keine erzwungene Choreografie'],
+  };
+  const LANG_RE = /unkontrolliert|wackel|chaotisch|\bchaos\b|dekompri|entgift|faszien (lösen|löst)|schlacken|heilt\b|heilung|heilsam|lymph/i;
+  function languageCheck(texts) {
+    const found = [];
+    (texts || []).forEach(([where, t]) => { if (!t) return; const m = String(t).match(new RegExp(LANG_RE.source, 'gi')); if (m) found.push(where + ': ' + [...new Set(m.map(x => x.toLowerCase()))].join(', ')); });
+    return found;
+  }
+  // Dosis in Worten (mit Einheit, einmalige Ausführung, Atemphase)
+  function doseWords(it, m, fmt) {
+    if (it.phase) return [].concat(it.phase).map(p => p === 'ein' ? 'Einatmen' : 'Ausatmen').join(', ');
+    if (it.breaths) return it.breaths + ' Atemzüge';
+    const d = L.doseFor(m, fmt) || {};
+    if (it.once) return '1× (eine Ausführung' + (d.t === 's' && it.dose ? ', ca. ' + it.dose + ' Sek.' : '') + ')';
+    return it.dose != null ? it.dose + (d.t === 'w' ? ' Wdh.' : ' Sek.') + (it.side ? ' ' + (it.side === 'R' ? 'rechts' : 'links') : '') : (d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–');
+  }
+  // Faktische Darstellung der tatsächlichen Sequenz für das Review
+  function reviewText(items, ev, opt, review) {
+    const fmt = opt.format || 'F', v = ev.v, q = ev.quality;
+    const lines = [];
+    items.forEach((it, i) => { const m = L.effItem(it, review); if (!m) return;
+      if (i > 0) { const t = v.trans[i - 1] || {}; if ((t.steps || []).length || t.sideSwitch) lines.push('   ↳ ' + (t.sideSwitch ? 'Seitenwechsel; ' : '') + ((t.steps || []).map(x => x.text).join(', dann ') || 'direkt')); }
+      const k = q.kinds[i] === 'dyn' ? 'Bewegung' : q.kinds[i] === 'passage' ? 'Durchgang' : 'gehalten';
+      lines.push((i + 1) + '. ' + m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : '') + ' – ' + doseWords(it, m, fmt) + ' – ' + k + ' – danach ' + stName(m.endState || m.state, L.endPos(m)) + (it.note ? ' – Hinweis: ' + it.note : '') + (it.repair ? ' – von der App eingefügt' : '')); });
+    const metrics = 'Trainingsdauer ' + Math.round(q.trainSec) + ' Sek. (Ziel ' + (opt.targetSec || '–') + '), Video ' + Math.round(v.videoSec) + ' Sek., dynamischer Anteil ' + Math.round(q.dynShare * 100) + ' %, gehalten ' + q.holds + ' (max. ' + q.maxHoldRun + ' am Stück), Familien ' + q.families + ', Motive ' + (q.motifs.join(', ') || '–') + ', Ebenen ' + q.planes.join(' → ') + ', Positionsschritte ' + q.posChanges + ', Nähe zur Referenz ' + Math.round(q.originality.share * 100) + ' %';
+    const notes = ev.hard.map(h => 'harte Regel: ' + h.text).concat(ev.flags.map(f => 'Richtwert: ' + f.text)).join('; ');
+    return { sequence: lines.join('\n'), metrics, notes, criteria: CRITERIA[fmt].join('; ') };
+  }
+  // Auswahl zwischen Original und Revision: eine ungültige Revision ersetzt nie ein gültiges Original;
+  // bei zwei gültigen gewinnt die bessere Review-Gesamtnote, bei Gleichstand bleibt das Original.
+  function pickBetter(orig, rev) {
+    if (!rev) return { pick: 'original', why: 'keine Revision' };
+    if (orig.valid && !rev.valid) return { pick: 'original', why: 'Revision technisch ungültig, gültiges Original bleibt' };
+    if (!orig.valid && rev.valid) return { pick: 'revision', why: 'Original technisch ungültig, Revision gültig' };
+    if (!orig.valid && !rev.valid) return rev.hard < orig.hard ? { pick: 'revision', why: 'beide ungültig, Revision mit weniger harten Verstößen' } : { pick: 'original', why: 'beide ungültig, Original nicht schlechter' };
+    const so = orig.overall || 0, sr = rev.overall || 0;
+    if (sr > so) return { pick: 'revision', why: 'Revision im Review besser bewertet (' + sr + ' statt ' + so + ')' };
+    if (sr === so && (rev.high || 0) < (orig.high || 0)) return { pick: 'revision', why: 'gleiche Gesamtnote, weniger schwere Schwächen' };
+    return { pick: 'original', why: sr === so ? 'gleiche Bewertung, Original bleibt (weniger Eingriff)' : 'Original besser bewertet (' + so + ' statt ' + sr + ')' };
+  }
+  // Häufigkeit der Bewegungen in den letzten Läufen (für den weichen Ausgleich im Menü)
+  function usageFrom(runs, n) { const u = {}; (runs || []).slice(0, n || 10).forEach(r => ((r.result || {}).items || []).forEach(it => { u[it.id] = (u[it.id] || 0) + 1; })); return u; }
   // Übersicht der Stufen für die Prüfansicht
   function tierSummary(review) {
     const out = { A: [], B: [], C: [] };
@@ -454,6 +546,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;
