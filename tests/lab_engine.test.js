@@ -93,7 +93,45 @@ t('Neutrale Mitte: vollständige Zustandsprüfung der Gesamtfolge', () => {
     assert.ok(!v.issues.some(i => i.status === 'nicht zulässig') && v.trans.every(t => t.route), x.text); });
   assert.ok(!o.some(x => x.text === 'über Forward Fold') || L.eff('v3-fold', {}).fmt.includes('F'));
 });
+// ---------- PR 2: Menü, Expansion, Reparatur ----------
+const LEIT = { families: ['Squat Flow', 'Floor Flow'], planes: ['Hocke', 'Boden'], principle: 'Pendel', motif: 'ROCK & ROLL', structure: 'hin und her' };
+t('Menü: kontextbezogen, reproduzierbar per Seed, keine Stufe C, Vielfalt und keine fast gleichen Teilsequenzen', () => {
+  const o = { format: 'F', level: 3 };
+  const a = E.menu(LEIT, o, {}, {}, 's1'), a2 = E.menu(LEIT, o, {}, {}, 's1'), b = E.menu(LEIT, o, {}, {}, 's2');
+  assert.strictEqual(a.entries.map(e => e.key).join(), a2.entries.map(e => e.key).join(), 'gleicher Seed → gleiches Menü');
+  assert.notStrictEqual(a.entries.map(e => e.key).join(), b.entries.map(e => e.key).join(), 'neuer Seed → andere Auswahl');
+  assert.ok(a.entries.every(e => e.tier !== 'C'));
+  assert.ok(a.log.families >= 6, 'mehrere Familien'); assert.ok(a.log.wild >= 1, 'Öffnung außerhalb der Wunschfamilien');
+  const seqs = a.entries.filter(e => e.kind === 'seq'); assert.ok(seqs.length <= 12 && seqs.length >= 4);
+  const perCombo = {}; seqs.forEach(x => perCombo[x.combo] = (perCombo[x.combo] || 0) + 1); assert.ok(Object.values(perCombo).every(n => n <= 2));
+  for (let i = 0; i < seqs.length; i++) for (let j = i + 1; j < seqs.length; j++) assert.notStrictEqual(seqs[i].items.map(x => x.id + x.variant).join(), seqs[j].items.map(x => x.id + x.variant).join());
+  const wanted = a.entries.filter(e => e.kind === 'move' && !e.wild).filter(e => { const m = L.effItem(e.items[0], {}); return [m.family].concat(m.families || []).some(f => LEIT.families.includes(f)); });
+  assert.ok(wanted.length >= 8, 'Wunschfamilien bevorzugt');
+  assert.ok(E.menuText(a, o, {}).split('\n').length === a.entries.length);
+  const S = E.menu({ families: ['Mobility Flow'], planes: ['Boden'] }, { format: 'S', level: 2 }, {}, {}, 'x');
+  assert.ok(S.entries.filter(e => e.kind === 'move').every(e => L.effItem(e.items[0], {}).fmt.includes('S')));
+});
+t('Expansion: unbekannte Codes dokumentiert entfernt, Teilsequenz bei Gegenseite gespiegelt', () => {
+  const mn = E.menu(LEIT, { format: 'F', level: 3 }, {}, {}, 's1');
+  const sided = mn.entries.find(e => e.kind === 'seq' && e.mirrorable);
+  const own = sided.items.find(x => x.side).side, other = own === 'R' ? 'L' : 'R';
+  const ex = E.expand([{ code: 'X1' }, { code: sided.code, side: other }], mn, {});
+  assert.strictEqual(ex.log[0].type, 'entfernt');
+  assert.ok(ex.items.filter(x => x.side).every(x => x.side === other));
+  assert.strictEqual(ex.items.length, sided.items.length);
+});
+t('Reparatur: nur ideeerhaltend (Verbindung einfügen, Seitenblock spiegeln), dokumentiert, begrenzt', () => {
+  const r = E.repair([{ id: 'ya4', side: 'R' }], { format: 'F' }, {}, null, {});
+  assert.ok(r.log.some(l => l.type === 'spiegelung')); assert.strictEqual(r.items.filter(x => x.side === 'L').length, 1); assert.ok(r.evaluation.valid);
+  const one = E.repair([{ id: 'ya4', side: 'R' }], { format: 'F' }, {}, null, { oneSided: true }); assert.strictEqual(one.log.length, 0, 'einseitig gebrieft: keine Spiegelung');
+  const ok = E.repair([{ id: 'ya1' }, { id: 'v3-fold' }], { format: 'F' }, {}, null, {}); assert.strictEqual(ok.log.length, 0, 'gültige Folge bleibt unverändert');
+});
+t('Dosisanpassung entfernt keine Bewegungen', () => {
+  const its = [{ id: 'b-squatwaves', variant: 'wave', dose: 4 }, { id: 'a-horse', dose: 15 }, { id: 'v3-fold', dose: 8 }, { id: 'ya1', dose: 8 }];
+  const f = E.fitDoses(its, { format: 'F', realtime: true, targetSec: 15 }, {});
+  assert.strictEqual(f.items.length, its.length); assert.ok(f.notes.some(n => /überschritten/.test(n)));
+});
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
-  assert.ok(!/LABE\./.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
+  assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
 });
 console.log(n, 'Tests bestanden');

@@ -66,6 +66,27 @@ Statement-Bibliothek (Stilreferenz, NICHT umformulieren, neue Gedanken):
 ${lib || '- keine'}
 Zuletzt generiert: 
 ${hist || '- nichts'}`;
+  // P1-d: zuerst die kreative Leitidee, dann die Sequenz aus einem kontextbezogenen Bausteinmenü
+  if (type === 'labLeitidee') return `Aufgabe: Entwickle die kreative LEITIDEE für ein ${p.formatName}. Noch keine Bewegungsauswahl.
+Briefing: Thema ${p.theme || 'frei'} · Situation ${p.situation || 'frei'} · Körperbereich ${p.focus || 'frei'} · Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.videoLabel ? ' · Video ' + p.videoLabel : ''} · Seiten: ${p.sideMode || 'symmetrisch, wenn nicht anders gebrieft'}${p.wish ? ' · Wunsch: ' + p.wish : ''}
+${p.formatLogic}
+Materialüberblick (was technisch zur Verfügung steht):
+${p.space}
+Zuletzt entwickelte Leitideen (nicht wiederholen, bewusst anders denken):
+${(p.recent || []).map(t => '- ' + t).join('\n') || '- keine'}
+Regeln: Die Leitidee entsteht vor der Bewegungsauswahl. Kein fester Spannungsbogen, kein Standardschema. Prinzipien sind Anregung: frei kombinieren, abwandeln oder eigene entwickeln (z. B. Loop, Welle, Spirale, Pendel, Reise, Progression, Wiederholung mit Variation, Umkehrung, Kontrast, Kraft und Leichtigkeit, Symmetrie und Asymmetrie). Nenne konkret, was die Idee unverwechselbar macht und was ein naheliegender Standardablauf wäre, den du vermeidest. Familien und Ebenen nur aus dem Materialüberblick.`;
+  if (type === 'labChoreo') return `Aufgabe: Setze die Leitidee als ${p.formatName} um. Wähle NUR Bausteine aus dem Menü (Code M… = Einzelbewegung, T… = Teilsequenz aus einem Referenzablauf).
+Leitidee: ${JSON.stringify(p.leit)}
+Briefing: Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.realtime ? ' (Echtzeit: Video = Übung)' : ''} · Seiten: ${p.sideMode || 'symmetrisch'}
+${p.formatLogic}
+Harte Regeln (verbindlich): nur Codes aus dem Menü; jeder Schritt muss aus dem Ausstieg des vorherigen erreichbar sein (Ausstieg → Einstieg, die App prüft exakt); keine Wiederholungen ohne Rückweg; je-Seite-Bewegungen mit side R oder L; symmetrisch heißt: jede Seite gleich oft${p.format === 'F' ? '; keine umständlichen Übergänge' : ''}.
+Richtwerte (Orientierung, kein Ausschluss; Abweichungen in justify begründen): ${p.guide}
+Zeitmodell der App: Wiederholungen × Sek. pro Wdh., Haltezeit, plus Seitenwechsel und Positionsschritte im Übergang. Die App passt Dosierungen danach in natürlichen Stufen an, entfernt aber keine Bewegungen.
+Teilsequenzen: ganz übernehmen (code T…), side R/L spiegelt einseitige Teilsequenzen. Eine Referenz nicht fast unverändert übernehmen: Eigenständigkeit durch neue Kombination, anderen Ein- oder Ausstieg, Richtungswechsel, Spiegelung, Umkehrung, Rhythmus, Dosis oder Mischung von Familien.
+function je Schritt: Bewegung (tatsächliche Bewegung), Durchgang (kurze Position innerhalb einer Verbindung), Halten (bewusst gehalten), Verbindung (Schritt nur zum Anschließen)${p.format === 'M' ? ', Pause' : ''}.
+${p.feedback ? 'Der vorige Entwurf verletzte harte Regeln. Bitte beheben, die Leitidee beibehalten: ' + p.feedback : ''}
+Menü (Code | Name | Stufe | Einstieg → Ausstieg | Art | Seite | Dosisbereich | Familie | Motive):
+${p.menu}`;
   if (type === 'labText') return `Aufgabe: Nur das Feld „${p.field}“ neu formulieren${p.style ? ' (' + p.style + ')' : ''}. Bewegungen bleiben unverändert.
 Aktueller Content: ${JSON.stringify(p.current)}
 Statement-Bibliothek (Stilreferenz): 
@@ -108,9 +129,28 @@ export const SCHEMAS = {
     properties: { title: S, statement: S, statementType: S, tone: S, alternatives: SA, hook: S, cover: { type: 'string', description: 'Kurzer Text auf dem Thumbnail, höchstens 6 Wörter' }, coverMotif: S, overlays: SA, caption: S, hashtags: { type: 'array', items: S, maxItems: 5 }, shooting: S, cut: S, music: S, speakSec: { type: 'number' }, personal: { type: 'boolean' } },
     required: ['title', 'statement', 'hook', 'cover', 'caption', 'shooting', 'cut', 'music'],
   },
+  labLeitidee: {
+    type: 'object',
+    properties: {
+      title: S, idea: { type: 'string', description: '2–3 Sätze: die Idee in eigenen Worten' }, principle: { type: 'string', description: 'Choreografisches Prinzip, frei formuliert' }, motif: S,
+      character: S, structure: { type: 'string', description: 'Wie sich die Idee in der Zeit entfaltet' }, families: SA, planes: { type: 'array', items: { type: 'string', enum: ['Stand', 'Hocke', 'Knie', 'Stütz', 'Boden'] } },
+      dynamics: S, sides: { type: 'string', enum: ['symmetrisch', 'einseitig', 'Seitenwechsel im Fluss', 'nicht relevant'] }, dose: S, distinct: { type: 'string', description: 'Was die Idee unverwechselbar macht' }, avoid: { type: 'string', description: 'Naheliegender Standardablauf, der vermieden wird' },
+    },
+    required: ['title', 'idea', 'principle', 'motif', 'character', 'structure', 'families', 'planes', 'dynamics', 'sides', 'distinct', 'avoid'],
+  },
+  labChoreo: {
+    type: 'object',
+    properties: {
+      steps: { type: 'array', minItems: 2, maxItems: 16, items: { type: 'object', properties: { code: S, side: { type: ['string', 'null'], enum: ['R', 'L', null] }, dose: { type: ['number', 'null'] }, breaths: { type: ['number', 'null'] },
+        function: { type: 'string', enum: ['Bewegung', 'Durchgang', 'Halten', 'Verbindung', 'Pause'] }, why: S }, required: ['code', 'function', 'why'] } },
+      realization: { type: 'string', description: 'Wie die Sequenz die Leitidee umsetzt' }, oneSided: { type: 'boolean' }, restSec: { type: ['number', 'null'] },
+      justify: { type: 'object', properties: { dynShare: S, holds: S, zeit: S, motiv: S, eigenstaendigkeit: S } },
+    },
+    required: ['steps', 'realization', 'oneSided'],
+  },
   labText: { type: 'object', properties: { value: { type: ['string', 'array'], items: S }, alternatives: SA }, required: ['value'] },
 };
-const MAXTOK = { labIdee: 3500, labSequenz: 2000, labContent: 3500, labStatement: 2500, labText: 800 };
+const MAXTOK = { labLeitidee: 2000, labChoreo: 3000, labIdee: 3500, labSequenz: 2000, labContent: 3500, labStatement: 2500, labText: 800 };
 const MAXTOK_RETRY = 8000; // zweiter Versuch, wenn eine Antwort am Limit abgeschnitten wurde
 
 // Kleine Schema-Prüfung (Pflichtfelder, Typen, Arrays), ohne Zusatzbibliothek
