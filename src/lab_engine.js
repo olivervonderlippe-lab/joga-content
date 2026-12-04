@@ -17,6 +17,18 @@ const LABE = (() => {
     return CHK;
   };
 
+  // Beeinflusst die Seitenzuordnung Ablauf, Belastung, Spiegelung oder Anschluss? Dann darf eine neutrale Formulierung sie nicht kaschieren.
+  const SIDED_STATE = /-(R|L)$|W2|LU|LL|RU-B|STB-S/;
+  function sideImpact(m) {
+    const r = [];
+    if (L.travels(m) || L.endPos(m) !== m.pos) r.push('Ausstieg in anderer Position');
+    if ((m.endState && m.endState !== m.state) || SIDED_STATE.test(m.state || '') || SIDED_STATE.test(m.endState || '')) r.push('seitenabhängiger Zustand');
+    if (m.cycle || m.side === 'alt') r.push('Bewegungszyklus mit Seitenwechsel');
+    if (m.load && m.loadSide) r.push('seitenungleiche Belastung');
+    if ((m.out || []).some(p => p !== m.pos)) r.push('Anschluss in andere Position');
+    return r;
+  }
+
   // ---------- Verwendungsstufen ----------
   // A fachlich bestätigt · B quellenbasiert und technisch konsistent (ohne individuelle Freigabe zulässig) · C offen oder gesperrt (nicht generieren)
   function tierOf(it, review) {
@@ -34,7 +46,10 @@ const LABE = (() => {
     if (L.isOpen(m)) { const of = Object.keys(m.prov).filter(k => m.prov[k] === 'offen' && k !== 'count');
       if (of.includes('pos') || of.includes('inp')) C.push('notwendige Zustände fehlen (Position, Ein-/Ausstieg nicht erfasst)'); else if (of.length) C.push('offene Felder: ' + of.join(', ')); }
     if (m.variantRequired && !m.variantKey) C.push('Variante muss gewählt werden');
-    (checks()[key] || []).forEach(x => { if (x.level === 'fehler') C.push('Konsistenz: ' + x.text); else if (x.rule === 'seitenbezug') flags.push('Seitenangabe nicht eindeutig – im Text neutral formulieren'); });
+    (checks()[key] || []).forEach(x => { if (x.level === 'fehler') C.push('Konsistenz: ' + x.text);
+      else if (x.rule === 'seitenbezug') { const imp = sideImpact(m);
+        if (imp.length) C.push('Seitenzuordnung ungeklärt und technisch wirksam (' + imp.join(', ') + ')');
+        else flags.push('Seitenbezeichnung sprachlich unklar, Ablauf technisch eindeutig (gleiche Ein- und Ausstiegsposition, kein seitenabhängiger Zustand) – Seite im Text konkret benennen'); } });
     const A = m.review === 'frei' && (!m.variantKey || m.variantReview === 'frei');
     if (C.length) return { tier: 'C', reasons: C, flags, m };
     if (A) return { tier: 'A', reasons: [m.reviewVia || 'fachlich freigegeben'], flags, m };
@@ -134,11 +149,18 @@ const LABE = (() => {
     const res = [];
     const direct = compat(fromItems, toItems, opt, review);
     if (direct.ok) res.push({ type: 'fluss', text: 'Seitenwechsel im Fluss', insert: [], c: direct });
-    HUBS.forEach(id => { const tt = tierOf({ id }, review); if (tt.tier === 'C') return;
-      const a = compat(fromItems, [{ id }], opt, review), b = compat([{ id }], toItems, opt, review);
-      if (a.ok && b.ok) res.push({ type: 'mitte', text: 'über ' + tt.m.name, insert: [{ id }], c: { steps: a.steps.concat(b.steps) } }); });
-    const pv = tierOf({ id: 'a-pivot' }, review);
-    if (pv.tier !== 'C') { const a = compat(fromItems, [{ id: 'a-pivot' }], opt, review), b = compat([{ id: 'a-pivot' }], toItems, opt, review); if (a.ok && b.ok) res.push({ type: 'pivot', text: 'Pivot', insert: [{ id: 'a-pivot' }], c: { steps: a.steps.concat(b.steps) } }); }
+    // Mitte/Pivot nur, wenn die Gesamtfolge (letzter Schritt, Mitte, erster Schritt) mit Zuständen, Seiten und Format gültig ist
+    const via = (id, type, text) => {
+      const tt = tierOf({ id }, review); if (tt.tier === 'C') return;
+      if (opt.format && (!(tt.m.fmt || []).includes(opt.format))) return;
+      const a = compat(fromItems, [{ id }], opt, review), b = compat([{ id }], toItems, opt, review); if (!a.ok || !b.ok) return;
+      const seq = [fromItems[fromItems.length - 1], { id }, toItems[0]];
+      const v = L.validate(seq, { format: opt.format || 'F', realtime: true, level: 3, oneSide: true }, review);
+      if (v.issues.some(x => x.status === 'nicht zulässig') || v.trans.some(t => !t.route)) return;
+      res.push({ type, text: text + tt.m.name, insert: [{ id }], c: { steps: a.steps.concat(b.steps), states: [a.route, b.route] } });
+    };
+    HUBS.forEach(id => via(id, 'mitte', 'über '));
+    via('a-pivot', 'pivot', '');
     return res;
   }
 
@@ -189,10 +211,19 @@ const LABE = (() => {
     v.trans.forEach((t, k) => { if (!t.route) H('zustand', k + 1, 'kein ausführbarer Weg'); if (R.awkwardHard && (t.steps || []).some(s => s.q === 3)) H('uebergang-umstaendlich', k + 1, (t.steps.find(s => s.q === 3) || {}).text || 'umständlicher Übergang'); });
     // Qualitätswerte
     const tl = v.timeline || []; const total = tl.reduce((s, z) => s + z.total, 0) || 1;
-    // Durchgangsposition: Haltung, die höchstens einen Atemzug dauert (oder einer Atemphase folgt) – Teil des Flusses, keine statische Station
+    // Funktion in der Choreografie statt Dauer allein:
+    // dyn = tatsächliche Bewegung (dynamische Bewegung, Fluss-Bewegung oder atemgeführte Phase)
+    // passage = einzelne kurze Position, die zwei Bewegungselemente verbindet (mind. ein Nachbar dynamisch, keine Kette)
+    // hold = bewusst gehaltene Position; ebenso jede Kette kurzer statischer Positionen ohne Bewegung dazwischen
     const cyc = L.breathSec(null, opt, review);
-    const kind = (i) => { const m = ms[i]; if (!m) return 'hold'; if (isDynamic(m, items[i])) return 'dyn'; return tl[i] && tl[i].move <= cyc ? 'passage' : 'hold'; };
-    const kinds = items.map((_, i) => kind(i));
+    const dynAt = items.map((it, i) => !!ms[i] && isDynamic(ms[i], it));
+    const shortAt = items.map((it, i) => !dynAt[i] && !!ms[i] && !(it.breaths >= 2) && !!tl[i] && tl[i].move <= cyc);
+    const kinds = items.map((_, i) => {
+      if (dynAt[i]) return 'dyn';
+      if (!shortAt[i]) return 'hold';
+      const chain = shortAt[i - 1] || shortAt[i + 1];
+      return !chain && (dynAt[i - 1] || dynAt[i + 1]) ? 'passage' : 'hold';
+    });
     const dynSec = tl.reduce((s, z, i) => s + (kinds[i] !== 'hold' ? z.move : 0), 0) + tl.reduce((s, z) => s + z.trans + z.side, 0);
     let run = 0, maxHoldRun = 0, holds = 0; kinds.forEach(k => { if (k === 'hold') { holds++; run++; maxHoldRun = Math.max(maxHoldRun, run); } else run = 0; });
     const motifs = new Set(); ms.forEach(m => (m && m.principles || []).forEach(p => motifs.add(p)));
@@ -208,7 +239,7 @@ const LABE = (() => {
     const quality = { dynShare: dynSec / total, holds, passages: kinds.filter(k => k === 'passage').length, kinds, maxHoldRun, motifs: [...motifs], motifDensity: motifs.size / Math.max(1, total / 30), families: fams.size, posChanges, posChangesPerMin: posChanges / (total / 60),
       rhythm, planes, trainSec, videoSec: v.videoSec, restSec: rest, target, dev, originality: orig };
     const flags = []; const F = (metric, text) => flags.push({ metric, text, justified: ctx.justify && ctx.justify[metric] ? ctx.justify[metric] : null });
-    if (R.dynShare && quality.dynShare < R.dynShare) F('dynShare', 'Dynamischer Zeitanteil ' + Math.round(quality.dynShare * 100) + ' % inkl. Übergänge und Durchgangspositionen (Richtwert ≥ ' + R.dynShare * 100 + ' %)');
+    if (R.dynShare && quality.dynShare < R.dynShare) F('dynShare', 'Dynamischer Zeitanteil ' + Math.round(quality.dynShare * 100) + ' % inkl. Übergänge und verbindende Durchgangspositionen (Richtwert ≥ ' + R.dynShare * 100 + ' %)');
     if (R.maxDynShare && quality.dynShare > R.maxDynShare) F('dynShare', 'Viel Dynamik für Daily Stretch (' + Math.round(quality.dynShare * 100) + ' %): keine künstliche Dynamisierung');
     if (R.maxHoldRun && maxHoldRun > R.maxHoldRun) F('holds', maxHoldRun + ' statische Haltungen hintereinander (Richtwert ≤ ' + R.maxHoldRun + ')');
     if (target && Math.abs(dev) > R.corridor) F('zeit', 'Dauer ' + Math.round(trainSec) + ' Sek., Ziel ' + target + ' Sek. (' + (dev > 0 ? '+' : '') + Math.round(dev * 100) + ' %, Korridor ±' + R.corridor * 100 + ' %)');
@@ -226,6 +257,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

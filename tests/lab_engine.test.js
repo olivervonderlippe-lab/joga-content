@@ -51,11 +51,11 @@ t('Harte Regeln blockieren: gesperrt, Pflichtvariante, Seitenfehler, Format', ()
   assert.ok(E.evaluate([{ id: 'ya4', side: 'R' }, { id: 'ya1' }], { format: 'F' }, {}, { oneSided: true }).valid, 'bewusst einseitig per Briefing');
   assert.ok(E.evaluate([{ id: 'a-bodywave', variant: 'knie' }], { format: 'S' }, {}).hard.some(h => h.rule === 'format'));
 });
-t('Richtwerte blockieren nie und sind begründbar; Durchgangspositionen zählen zum Fluss', () => {
+t('Richtwerte blockieren nie und sind begründbar', () => {
   const st = E.evaluate([{ id: 'ya15', dose: 15 }, { id: 'v3-chair', dose: 15 }, { id: 'v3-fold', dose: 15 }], { format: 'F', targetSec: 60 }, {}, { justify: { holds: 'bewusst langsamer Flow' } });
   assert.ok(st.valid); assert.ok(st.flags.some(f => f.metric === 'holds' && f.justified)); assert.ok(st.flags.some(f => f.metric === 'dynShare'));
-  const w = E.evaluate(L.comboItems(L.BY_COMBO['k-a-welle-ground']).items, { format: 'F', targetSec: 50 }, {}, { referenceVariation: true });
-  assert.ok(w.valid); assert.strictEqual(w.quality.holds, 0); assert.ok(!w.flags.some(f => f.metric === 'holds'));
+  const w = E.evaluate(L.comboItems(L.BY_COMBO['k-a-welle-ground']).items, { format: 'F', targetSec: 50 }, {}, { referenceVariation: true, justify: { holds: 'bestätigte Referenz' } });
+  assert.ok(w.valid); assert.ok(w.flags.every(f => f.metric !== 'holds' || f.justified));
 });
 t('Eigenständigkeit: nahezu unveränderte Referenz wird erkannt, Referenzvariation ausdrücklich möglich', () => {
   const items = L.comboItems(L.BY_COMBO['k-b-twistkette']).items;
@@ -69,6 +69,29 @@ t('Formatlogik: Daily Moves mit optionalen Pausen in der Trainingsdauer; Trainin
   const b = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung' }, { id: 'a-rolldown' }], { format: 'M' }, {});
   assert.strictEqual(a.quality.trainSec - b.quality.trainSec, 10); assert.ok('videoSec' in a.quality);
   assert.strictEqual(E.RULES.F.corridor, 0.08); assert.strictEqual(E.RULES.S.corridor, 0.15);
+});
+t('Durchgang nach Funktion: einzelne kurze Position zwischen Bewegungen ja, Kette kurzer Haltungen nein', () => {
+  const dyn = { id: 'b-squatwaves', variant: 'wave' };
+  const one = E.evaluate([dyn, { id: 'v3-fold', dose: 3 }, dyn], { format: 'F' }, {});
+  assert.strictEqual(one.quality.kinds.join(), 'dyn,passage,dyn');
+  const chain = E.evaluate([dyn, { id: 'v3-fold', dose: 3 }, { id: 'v3-halflift', dose: 3 }, dyn], { format: 'F' }, {});
+  assert.strictEqual(chain.quality.kinds.join(), 'dyn,hold,hold,dyn');
+  const statics = E.evaluate(L.comboItems(L.BY_COMBO['k-a-welle-ground']).items, { format: 'F' }, {}, { referenceVariation: true });
+  assert.strictEqual(statics.quality.passages, 0, 'Kette kurzer Haltungen zählt nicht als dynamischer Fluss');
+  assert.ok(statics.valid, 'Richtwert, kein Ausschluss');
+  const held = E.evaluate([dyn, { id: 'v3-fold', breaths: 3 }, dyn], { format: 'F' }, {});
+  assert.strictEqual(held.quality.kinds[1], 'hold', 'bewusst gehalten');
+});
+t('Unklare Seitenangabe: B nur bei technisch eindeutigem Ablauf, C bei technischer Wirkung', () => {
+  const b = E.tierOf({ id: 'st8' }, {}); assert.strictEqual(b.tier, 'B'); assert.ok(b.flags.some(f => /technisch eindeutig/.test(f)));
+  assert.ok(E.sideImpact({ ...L.BY_ID['st8'], endState: 'W2-R', state: 'S9' }).length > 0);
+  assert.ok(E.sideImpact({ ...L.BY_ID['st8'], out: ['ST'] }).includes('Anschluss in andere Position'));
+});
+t('Neutrale Mitte: vollständige Zustandsprüfung der Gesamtfolge', () => {
+  const o = E.switchOptions([{ id: 'ya4', side: 'R' }], [{ id: 'ya4', side: 'L' }], { format: 'F' }, {});
+  o.filter(x => x.type === 'mitte').forEach(x => { const v = L.validate([{ id: 'ya4', side: 'R' }, x.insert[0], { id: 'ya4', side: 'L' }], { format: 'F', realtime: true, level: 3, oneSide: true }, {});
+    assert.ok(!v.issues.some(i => i.status === 'nicht zulässig') && v.trans.every(t => t.route), x.text); });
+  assert.ok(!o.some(x => x.text === 'über Forward Fold') || L.eff('v3-fold', {}).fmt.includes('F'));
 });
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\./.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
