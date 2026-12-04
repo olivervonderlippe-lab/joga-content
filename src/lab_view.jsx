@@ -87,6 +87,7 @@ function LabMoveCard({ m, setReview, rv, picked, onPick }) {
       <div className="row between" style={{ margin: 0, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
           <div className="row" style={{ margin: 0, gap: 6, alignItems: 'center' }}>{onPick && <input type="checkbox" data-lab-pick={m.id} disabled={cat === 'fachlich offen' || cat === 'frei' || LAB.isOpen(m)} checked={!!picked} onChange={() => onPick(m.id)} title={cat === 'fachlich offen' ? 'Fachlich offen: einzeln entscheiden' : LAB.isOpen(m) ? 'Offene Annahmen (rot) zuerst korrigieren' : 'Für die Paketfreigabe auswählen'} />}<div className="hook">{m.name}</div></div>
+          {(() => { const t = LABE.tierOf(m.id, rv); return <div className="meta" data-lab-tier={t.tier} style={{ textTransform: 'none', letterSpacing: 0, color: t.tier === 'A' ? '#3a9d5d' : t.tier === 'C' ? LAB_PROV_COL.offen : undefined }}>Verwendung: Stufe {t.tier} – {t.reasons.join('; ')}{t.flags.length ? ' · ' + t.flags.join('; ') : ''}</div>; })()}
           <div className="meta" data-lab-cat={cat}>{m.fam} · {m.lib ? 'Bibliothek V3 · ' + m.pkg : srcLabel} · Prio {m.prio} · {cat}{m.changed ? ' · nach Freigabe geändert' : ''}</div>
           {m.reviewVia && <div className="meta" data-lab-via style={{ textTransform: 'none', letterSpacing: 0, color: '#3a9d5d' }}>{m.reviewVia}. Bestätigt: {(m.reviewScope || []).map(k => ({ desc: 'Ausführung', cues: 'Cues', doses: 'Dosierung' }[k] || k)).join(', ')}. Übrige Angaben weiterhin abgeleitet.</div>}
           {m.patch && <div className="meta" data-lab-patch style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Geändert {m.patch}: {m.patchWhy}</div>}
@@ -308,6 +309,38 @@ function LabCompact({ moves, rv, setReview }) {
     </div>)}
   </div>;
 }
+// Choreografie-Engine (P1-d, PR 1): Verwendungsstufen, Bausteine, Bewertung einer Folge. Ändert keine Daten, steuert noch nicht den Generator.
+function LabEngineView({ state }) {
+  const rv = { ...(state.labReview || {}), __edges: state.labEdgeReview || {} }, lr = state.labLibReview || {};
+  const [fmt, setFmt] = useState('F'); const [pick, setPick] = useState(''); const [target, setTarget] = useState(45); const [show, setShow] = useState('');
+  const sum = useMemo(() => LABE.tierSummary(rv), [state.labReview, state.labEdgeReview]);
+  const bl = useMemo(() => LABE.blocks({ format: fmt, level: 3 }, rv, lr), [fmt, state.labReview, state.labLibReview]);
+  const reasonsC = {}; sum.C.forEach(x => { const k = x.reasons[0].split(':')[0]; reasonsC[k] = (reasonsC[k] || 0) + 1; });
+  const sources = [['', '– Folge wählen –']].concat(L_COMBO_OPTS()).concat((state.labIdeas || []).slice(0, 15).map(i => ['idea:' + i.id, 'Idee: ' + ((i.result || {}).title || i.id)]));
+  const items = !pick ? null : pick.startsWith('idea:') ? (((state.labIdeas || []).find(i => 'idea:' + i.id === pick) || {}).result || {}).moves || [] : LAB.comboItems(LAB.BY_COMBO[pick]).items;
+  const ev = items && items.length ? LABE.evaluate(items.map(x => ({ id: x.id, ...(x.variant ? { variant: x.variant } : {}), ...(x.side ? { side: x.side } : {}), ...(x.dose != null ? { dose: x.dose } : {}), ...(x.breaths ? { breaths: x.breaths } : {}), ...(x.phase ? { phase: x.phase } : {}), ...(x.via ? { via: x.via } : {}) })), { format: fmt, targetSec: +target || null }, rv, { referenceVariation: !pick.startsWith('idea:'), oneSided: !!(LAB.BY_COMBO[pick] || {}).oneSide }) : null;
+  const pct = (x) => Math.round(x * 100) + ' %';
+  return <div data-lab-engine style={{ marginTop: 8 }}>
+    <div className="hint">Engine-Kern (P1-d, PR 1). Noch ohne KI und ohne Einfluss auf den bestehenden Generator. Stufe A = fachlich bestätigt, B = quellenbasiert und technisch konsistent (nutzbar ohne Einzelfreigabe), C = offen oder gesperrt (wird nie generiert).</div>
+    <div className="card slim" data-lab-tiers style={{ marginTop: 6 }}><b>Verwendungsstufen</b> (Bewegungen und Varianten): A {sum.A.length} · B {sum.B.length} · C {sum.C.length}
+      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gründe für C: {Object.entries(reasonsC).map(([k, n]) => k + ' (' + n + ')').join(' · ')}</div>
+      <div className="row wrap" style={{ marginTop: 4 }}>{['A', 'B', 'C'].map(t => <Tag key={t} on={show === t} onClick={() => setShow(show === t ? '' : t)}>Liste {t}</Tag>)}</div>
+      {show && <div style={{ fontSize: 12, maxHeight: 260, overflow: 'auto', marginTop: 4 }}>{sum[show].map(x => <div key={x.key}>{x.name} – {x.reasons.join('; ')}</div>)}</div>}</div>
+    <div className="row wrap" style={{ marginTop: 8 }}>{Object.keys(LABE.RULES).map(f => <Tag key={f} on={fmt === f} onClick={() => setFmt(f)}>{LABE.RULES[f].name}</Tag>)}</div>
+    <div className="card slim" data-lab-blocks style={{ marginTop: 6 }}><b>Bausteine {LABE.RULES[fmt].name}</b>: {bl.moves.length} Bewegungen (A {bl.moves.filter(b => b.tier === 'A').length}, B {bl.moves.filter(b => b.tier === 'B').length}, davon dynamisch {bl.moves.filter(b => b.dynamic).length}) · {bl.seqs.length} Teilsequenzen aus {new Set(bl.seqs.map(b => b.combo)).size} Kombinationen</div>
+    <div className="card slim" data-lab-eval style={{ marginTop: 6 }}><b>Folge bewerten</b>
+      <div className="row wrap" style={{ marginTop: 4 }}><select data-lab-evalsrc value={pick} onChange={e => setPick(e.target.value)} style={{ maxWidth: '100%' }}>{sources.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+        <label className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Ziel <input type="number" value={target} onChange={e => setTarget(e.target.value)} style={{ width: 60 }} /> Sek.</label></div>
+      {ev && <div style={{ fontSize: 13, marginTop: 6 }}>
+        <div data-lab-valid style={{ color: ev.valid ? '#3a9d5d' : LAB_PROV_COL.offen }}><b>{ev.valid ? 'Technisch gültig' : 'Nicht gültig (harte Regel verletzt)'}</b></div>
+        {ev.hard.map((h, i) => <div key={i} style={{ color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
+        {ev.flags.map((f, i) => <div key={i} style={{ color: LAB_PROV_COL.abgeleitet }}>Richtwert · {f.text}{f.justified ? ' (begründet: ' + f.justified + ')' : ''}</div>)}
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Dynamisch {pct(ev.quality.dynShare)} · statische Haltungen {ev.quality.holds} (max. {ev.quality.maxHoldRun} am Stück) · Durchgangspositionen {ev.quality.passages} · Motive {ev.quality.motifs.join(', ') || '–'} · Familien {ev.quality.families} · Positionsschritte {ev.quality.posChanges} · Ebenen {ev.quality.planes.join(' → ')} · Trainingsdauer {Math.round(ev.quality.trainSec)} Sek. · Nähe zur Referenz: {pct(ev.quality.originality.share)} „{ev.quality.originality.name || '–'}“ · Stufen {ev.tiers.join('')}</div>
+      </div>}
+    </div>
+  </div>;
+}
+const L_COMBO_OPTS = () => LAB.COMBOS.map(c => [c.id, 'Kombination: ' + c.name]);
 // Ergebnis der automatisierten Konsistenzprüfung (ändert keine Daten)
 function LabCheckList({ check }) {
   const RULE = { 'statisch-wdh': 'Statisch mit Wiederholungen', 'einweg-wdh': 'Wiederholungen ohne Rückbewegung', zaehlweise: 'Zählweise unklar', seitenbezug: 'Seitenangabe nicht eindeutig', zustand: 'Körperzustand', variante: 'Varianten', kombination: 'Kombinationen', 'wave-unload': 'Wave Unload' };
@@ -371,7 +404,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
             <span style={{ color: LAB_PROV_COL.übernommen }}>■</span> übernommen oder bestätigt · <span style={{ color: LAB_PROV_COL.abgeleitet }}>■</span> von Claude abgeleitet · <span style={{ color: LAB_PROV_COL.offen }}>■</span> offene Annahme. Feld antippen zum Korrigieren.
           </div>
           <div className="meta" style={{ marginTop: 6 }} data-lab-progress>Prio 1: {f1}/{n1} · Prio 2: {f2}/{n2}</div>
-          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['A', 'BÜNDEL A – VERBINDUNGEN & WELLEN'], ['B', 'BÜNDEL B – STEHENDE FLOWS'], ['K', 'GEÄNDERT 02./03.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
+          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['A', 'BÜNDEL A – VERBINDUNGEN & WELLEN'], ['B', 'BÜNDEL B – STEHENDE FLOWS'], ['K', 'GEÄNDERT 02./03.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['ENG', 'ENGINE'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
           <div className="row wrap" data-lab-breath style={{ marginTop: 6, alignItems: 'center', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Atemzyklus (Planungswert, Sek.):</span>
             {['dynamisch', 'normal', 'ruhig'].map(k => <label key={k} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k} <input type="number" min="2" max="15" value={br[k]} onChange={e => setBreath(k, Number(e.target.value) || LAB.BREATH[k])} style={{ width: 48 }} /></label>)}
             <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Standard: normal = {br.normal} Sek. je Atemzug (Ein + Aus), Ein- oder Ausatmung allein = {String(br.normal / 2).replace('.', ',')} Sek. Nur Rechenwert, kein Atemtempo.</span></div>
@@ -387,12 +420,13 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
         {pkg === 'TX' && <LabTransfer state={state} update={update} />}
+        {pkg === 'ENG' && <LabEngineView state={state} />}
         {(pkg === 'A' || pkg === 'B') && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack && c.pack[0] === pkg); if (!pack.length) return null; const done = pack.every(c => (LAB.reviewOf('combo:' + c.id, state.labLibReview) || {}).status === 'frei');
             return <div className="card slim" data-lab-pack style={{ marginTop: 8 }}><b>Freigabepaket: {pack.length} bestätigte Kombinationen</b><div style={{ fontSize: 13 }}>{pack.map(c => c.name).join(' · ')}</div>
               <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gibt nur die Abläufe frei, nicht die darin neuen Einzelbewegungen.</div>
               <Btn small kind="primary" onClick={() => { if (!confirm('Abläufe freigeben?\n\n' + pack.map(c => '• ' + c.name + ' (Version ' + (c.v || 1) + ')').join('\n'))) return; update(s => { const all = { ...(s.labLibReview || {}) }; pack.forEach(c => { all['combo:' + c.id] = { status: 'frei', v: c.v || 1, at: todayISO(), via: 'Paket ' + c.pack }; }); return { ...s, labLibReview: all }; }); }}>{done ? 'Paket ist freigegeben' : 'Paket freigeben'}</Btn></div>; })()}
           <LabCompact moves={list} rv={rv} setReview={setReview} /></>}
-        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && pkg !== 'A' && pkg !== 'B' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
+        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && pkg !== 'ENG' && pkg !== 'A' && pkg !== 'B' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
         {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} rv={rv} picked={picked.includes(m.id)} onPick={pick} />)}</>}
         {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K' || pkg === 'A' || pkg === 'B') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
         {list.length > 60 && <div className="hint">Die ersten 60 von {list.length}. Suche oder Filter nutzen.</div>}
