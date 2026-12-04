@@ -74,4 +74,11 @@ t('Bisherige gültige Ergebnisse bleiben technisch gültig (keine neuen harten V
   RUNS.forEach(r => { const f = E.fitDoses(kiItems(r), optOf(r.params), {}); const ev = E.evaluate(f.items, optOf(r.params), {}, { oneSided: false });
     assert.ok(ev.valid, r.params.format + ': ' + ev.hard.map(h => h.text).join('; ')); });
 });
+t('Freigaben 04.12. (Abschluss PR #31): fünf Abläufe frei, Sperren bleiben, keine indirekte Freigabe von Einzelbewegungen', () => {
+  ['k-flowlink', 'k-flowlink-flight', 'k-sun-b-ground', 'k-sun-b-flight', 'k-sun-a-atem'].forEach(id => { const t = E.comboTier(id, {}, {}); assert.strictEqual(t.tier, 'A', id);
+    t.v.items.forEach(it => assert.notStrictEqual(E.tierOf(it, {}).tier, 'A', id + ': Einzelbewegung ' + it.id + ' darf nicht über den Ablauf frei werden')); });
+  ['k-sun-b-ground-leicht', 'k-pendel-dyn', 'k-pendel-ground', 'k-b-traveling-float-auf'].forEach(id => assert.strictEqual(E.comboTier(id, {}, {}).tier, 'C', id));
+  assert.strictEqual(E.tierOf({ id: 'v3-chair', variant: 'tief' }, {}).tier, 'C'); assert.strictEqual(E.tierOf({ id: 'a-pivot' }, {}).tier, 'C');
+  L.LIB.approvals.filter(a => a.key.startsWith('combo:')).forEach(a => assert.ok(!L.dataApproval(a.key).stale, a.key + ' Fingerabdruck aktuell'));
+});
 console.log(n, 'Tests bestanden');

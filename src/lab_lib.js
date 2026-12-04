@@ -520,6 +520,13 @@ const LAB_LIB = (() => {
     { key: 'b-squatwaves#wave', fp: '1yefuz0', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 04.12. (Ausführung und Dosierung, abgeleitet)' },
     { key: 'b-llrock#hoch', fp: 'oc7vxd', scope: ['desc', 'doses'], via: 'Schriftliche Freigabe 03./04.12. (Float, Hände am Boden)' },
     { key: 'combo:k-b-traveling-float', fp: '125wq6w', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf)' },
+    // 04.12. (Abschluss PR #31): abgeleitete Abläufe aus bekannten Bewegungen. Freigabe gilt nur für den Ablauf, nicht für enthaltene Einzelbewegungen.
+    { key: 'combo:k-flowlink', fp: '2advls', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf, Abschluss PR #31)' },
+    { key: 'combo:k-flowlink-flight', fp: '1unjcyp', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf, Abschluss PR #31)' },
+    { key: 'combo:k-sun-b-ground', fp: 'mxxjzo', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf, Abschluss PR #31)' },
+    { key: 'combo:k-sun-b-flight', fp: '1i0ck0x', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf, Abschluss PR #31)' },
+    { key: 'combo:k-sun-a-atem', fp: 'c5aqe0', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf, Abschluss PR #31)' },
+    // k-sun-b-ground-leicht bewusst nicht: Baby-Kobra nur im ersten Durchgang, die eingebetteten Flow Links nutzen Cobra (Abweichung von „Baby-Kobra statt Cobra“).
     { key: 'combo:k-b-traveling-ground', fp: '1r9p6na', scope: ['steps'], via: 'Schriftliche Freigabe 04.12. (Ablauf)' },
     { key: 'combo:k-b-linie', fp: '19okatd', scope: ['steps', 'sideLogic'], via: 'Schriftliche Freigabe 04.12. (Ablauf und Seitenlogik)' },
     { key: 'VB>LL', fp: '1qn4zhk', scope: ['text', 'q'], via: 'Schriftliche Freigabe 03.12. (direkte Verbindung Fold ↔ Low Lunge)' },
