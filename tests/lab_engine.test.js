@@ -152,7 +152,7 @@ t('Teilsequenz-Text: Bewegungen, Zustände, Zwischenzustände, Seiten, Motiv, Be
   const mn = E.menu(LEIT, { format: 'F', level: 3 }, {}, {}, 's1'); const sq = mn.entries.find(e => e.kind === 'seq' && e.items.length >= 3);
   const tx = E.seqText(sq, 'F', {});
   ['Ablauf: 1.', 'Einstieg', 'Ausstieg', 'Zwischenzustände', 'Seiten:', 'Motiv', 'Besonderheit', 'Dosierung:', 'inkl.', 'Übergänge'].forEach(k => assert.ok(tx.includes(k), k + ' fehlt: ' + tx));
-  const ex = E.expand([{ code: sq.code, rounds: 2 }], mn, {}); assert.strictEqual(ex.items.length, sq.items.length * 2, 'rounds wiederholt den Block');
+  const ex = E.expand([{ code: sq.code, rounds: 2 }], mn, {}); assert.strictEqual(ex.items.length, sq.items.length * (E.repeatable(sq, { format: 'F' }, {}).ok ? 2 : 1), 'rounds nur bei zulässiger Wiederholung');
 });
 t('Review-Text beschreibt die tatsächliche Sequenz: Dosis mit Einheit, einmalige Ausführung, Übergänge, Messwerte, formatspezifische Kriterien', () => {
   const items = [{ id: 'a-rockgetup', variant: 'haende', dose: 5, once: true }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }];
@@ -162,7 +162,7 @@ t('Review-Text beschreibt die tatsächliche Sequenz: Dosis mit Einheit, einmalig
   assert.ok(/Motiv/.test(E.CRITERIA.F.join()) && /Haltezeiten/.test(E.CRITERIA.S.join()));
 });
 t('Sprachprüfung findet unkontrolliert, wackelig und unbelegte Wirkungen', () => {
-  const f = E.languageCheck([['A', 'beginnt klein und unkontrolliert, absichtlich wackelig'], ['B', 'dekomprimiert die LWS'], ['C', 'locker und spielerisch']]);
+  const f = E.languageCheck([['A', 'Die Bewegung beginnt klein und unkontrolliert, absichtlich wackelig'], ['B', 'dekomprimiert die LWS'], ['C', 'locker und spielerisch']]);
   assert.strictEqual(f.length, 2); assert.ok(/unkontrolliert/.test(f[0]) && /wackel/.test(f[0]) && /dekompri/.test(f[1]));
 });
 t('Auswahl: ungültige Revision ersetzt kein gültiges Original, bessere gültige Revision gewinnt, Gleichstand behält das Original', () => {
@@ -175,6 +175,32 @@ t('Auswahl: ungültige Revision ersetzt kein gültiges Original, bessere gültig
 });
 t('Leere oder einschrittige Sequenz ist ungültig', () => {
   assert.ok(!E.evaluate([], { format: 'F' }, {}).valid); assert.ok(!E.evaluate([{ id: 'ya1' }], { format: 'F' }, {}).valid);
+});
+t('Wiederholung ganzer Teilsequenzen nur bei passendem Rückweg und fachlich sinnvoll', () => {
+  const mn = E.menu({ families: ['Vinyasa Flow', 'Standing Flow'], planes: ['Stand', 'Stütz'], principle: 'Welle', motif: 'WAVE' }, { format: 'F', level: 3 }, {}, {}, 's1');
+  const seqs = mn.entries.filter(e => e.kind === 'seq'); const ok = seqs.filter(e => E.repeatable(e, { format: 'F' }, {}).ok), no = seqs.filter(e => !E.repeatable(e, { format: 'F' }, {}).ok);
+  assert.ok(ok.length && no.length);
+  ok.forEach(e => { const c = E.compat([e.items[e.items.length - 1]], [e.items[0]], { format: 'F' }, {}); assert.ok(c.ok && c.steps.length <= 1 && !c.awkward, e.key); });
+  const ex = E.expand([{ code: no[0].code, rounds: 3 }], mn, {}); assert.strictEqual(ex.items.length, no[0].items.length); assert.strictEqual(ex.log[0].type, 'wiederholung');
+  const ex2 = E.expand([{ code: ok[0].code, rounds: 2 }], mn, {}); assert.strictEqual(ex2.items.length, ok[0].items.length * 2);
+  assert.ok(/nicht wiederholbar|wiederholbar/.test(E.seqText(no[0], 'F', {})));
+  const rg = { kind: 'seq', items: [{ id: 'a-rockgetup', variant: 'haende' }, { id: 'a-rolldown' }], entry: { pos: 'SI' }, exit: { pos: 'ST' } };
+  assert.ok(!E.repeatable(rg, { format: 'F' }, {}).ok, 'gesperrte Wiederholung im Block');
+  const unbal = { kind: 'seq', items: [{ id: 'ya4', side: 'R' }, { id: 'ya4', side: 'L' }, { id: 'ya4', side: 'R' }], entry: { pos: 'LU' }, exit: { pos: 'LU' } };
+  assert.ok(!E.repeatable(unbal, { format: 'F' }, {}).ok);
+});
+t('Nutzungsabwertung verdrängt keine für die Leitidee besonders geeignete Bewegung', () => {
+  const leit = { families: ['Vinyasa Flow'], planes: ['Stütz'], principle: 'Welle', motif: 'WAVE' };
+  const base = E.menu(leit, { format: 'F', level: 3 }, {}, {}, 's1'), fit = base.entries.filter(e => e.kind === 'move' && !e.wild).slice(0, 5).map(e => e.items[0].id);
+  const usage = {}; fit.forEach(id => { usage[id] = 10; });
+  const u = E.menu(leit, { format: 'F', level: 3, usage }, {}, {}, 's1');
+  fit.forEach(id => { const m = L.BY_ID[id]; const suits = [m.family].concat(m.families || []).includes('Vinyasa Flow') && (E.plane(m.pos) === 'Stütz' || (m.principles || []).includes('WAVE'));
+    if (suits) assert.ok(u.entries.some(e => e.items[0].id === id), id + ' trotz Eignung verdrängt'); });
+  assert.ok(u.log.usageKept.length > 0);
+});
+t('Sprachprüfung mit Kontext: Chaos metaphorisch erlaubt, unkontrollierte Ausführung nicht, Verneinung erlaubt', () => {
+  const f = E.languageCheck([['a', 'Nach dem Arbeitstag herrscht Chaos im Kopf.'], ['b', 'Locker, aber nicht unkontrolliert ausführen.'], ['c', 'Die Knie pendeln unkontrolliert.'], ['d', 'Vom Wackeln zum Greifen, von Chaos zu Kontrolle in jeder Übung.'], ['e', 'Ohne Heilversprechen.'], ['f', 'Die Brücke dekomprimiert die LWS.']]);
+  assert.strictEqual(f.map(x => x[0]).join(), 'c,d,f');
 });
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));

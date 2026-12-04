@@ -294,13 +294,15 @@ const LABE = (() => {
     const wantF = new Set(leit.families || []), wantP = new Set(leit.planes || []);
     const words = ((leit.principle || '') + ' ' + (leit.motif || '') + ' ' + (leit.structure || '')).toUpperCase();
     const motifHit = (ps) => (ps || []).filter(p => words.includes(p.split(' ')[0])).length;
-    const log = { dupSeqs: 0, famCap: 0, extraVariants: [], originAdjust: 0 };
+    const log = { dupSeqs: 0, famCap: 0, extraVariants: [], originAdjust: 0, usageKept: [] };
     const usage = opt.usage || {}; // Häufigkeit in den letzten Läufen (weicher Ausgleich bisheriger Übergewichtung)
     const scoreMove = (b) => { const m = L.effItem(b.items[0], review); let sc = 0;
       if (famsOf(m).some(f => wantF.has(f))) sc += 3; if (wantP.has(plane(m.pos))) sc += 2; sc += motifHit(m.principles);
       if (fmt === 'F' && b.dynamic) sc += 1.5; if (fmt === 'S' && !b.dynamic) sc += 1.5; if (fmt === 'M' && (L.doseFor(m, 'M', opt) || {}).t === 'w') sc += 1.5;
       if (b.tier === 'A') sc += 0.15; // B ist vollwertige Grundlage, A nur leicht bevorzugt
-      sc -= Math.min(1.5, 0.4 * (usage[b.items[0].id] || 0));
+      // Häufig genutzte Bewegungen leicht zurückstufen – nicht, wenn sie für die Leitidee besonders geeignet sind (Familie und Ebene oder Familie und Motiv)
+      const fit = famsOf(m).some(f => wantF.has(f)) && (wantP.has(plane(m.pos)) || motifHit(m.principles) > 0);
+      if (usage[b.items[0].id]) { if (fit) log.usageKept.push(b.key); else sc -= Math.min(1.5, 0.4 * usage[b.items[0].id]); }
       return sc + r() * 1.5; };
     const scored = B.moves.map(b => ({ b, sc: scoreMove(b) })).sort((x, y) => y.sc - x.sc);
     const famCount = {}, picked = [], wild = [];
@@ -347,7 +349,7 @@ const LABE = (() => {
     picked.forEach(b => { delete b.extra; }); // Bausteine sind gecacht: Markierung nur im Menüeintrag
     seqs.forEach((b, i) => entries.push({ ...b, code: 'T' + (i + 1) }));
     const fams = new Set(picked.concat(wild).map(famKey));
-    return { entries, seed: seed || 'x', log: { ...log, families: fams.size, moves: picked.length + wild.length, wild: wild.length, seqs: seqs.length, poolMoves: B.moves.length, poolSeqs: B.seqs.length } };
+    return { entries, seed: seed || 'x', format: fmt, log: { ...log, families: fams.size, moves: picked.length + wild.length, wild: wild.length, seqs: seqs.length, poolMoves: B.moves.length, poolSeqs: B.seqs.length } };
   }
   const POSN = (p) => (L.POS[p] || p);
   function menuText(mn, opt, review) {
@@ -359,6 +361,23 @@ const LABE = (() => {
         m.side === 'bi' ? 'beidseitig' : m.side === 'alt' ? 'abwechselnd' : 'je Seite' + (m.sideRef ? ' (' + m.sideRef + ')' : ''),
         d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', 'Familie ' + (m.family || m.fam), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
     }).join('\n');
+  }
+  // Wiederholung eines ganzen Blocks: nur wenn Ausstieg und Einstieg technisch direkt anschließen (höchstens ein organischer Positionsschritt,
+  // kein umständlicher Übergang) und fachlich sinnvoll ist (keine gesperrten Wiederholungen, kein Block, der bereits beide Seiten durchläuft,
+  // keine reinen Haltekette ohne Bewegung).
+  function repeatable(e, opt, review) {
+    const its = e.items, first = its[0], last = its[its.length - 1];
+    const ms = its.map(it => L.effItem(it, review));
+    if (ms.some(m => m && m.repLock)) return { ok: false, why: 'enthält Bewegung ohne bestätigten Rückweg' };
+    const cnt = { R: 0, L: 0 }; its.forEach(x => { if (x.side) cnt[x.side]++; });
+    if (cnt.R && cnt.L && cnt.R !== cnt.L) return { ok: false, why: 'Block enthält beide Seiten ungleich oft' };
+    if (!ms.some((m, i) => m && isDynamic(m, its[i]))) { // nur gehaltene Positionen: wiederholbar, wenn sie im Fluss durchlaufen werden (je höchstens ein Atemzug)
+      const fmt = (opt || {}).format || 'F', v = L.validate(its, { format: fmt, realtime: true, level: 3, oneSide: true }, review), cyc = L.breathSec(null, { format: fmt }, review);
+      if (v.timeline.some(z => z.move > cyc)) return { ok: false, why: 'Kette gehaltener Positionen, Wiederholung ohne Bewegungsgewinn' }; }
+    const c = compat([last], [first], { format: (opt || {}).format || 'F' }, review);
+    if (!c.ok) return { ok: false, why: 'Ausstieg passt nicht zum Einstieg (' + (c.reason || 'kein Weg') + ')' };
+    if (c.steps.length > 1 || c.awkward) return { ok: false, why: 'Rückweg zum Einstieg zu lang (' + c.steps.length + ' Positionsschritte)' };
+    return { ok: true, why: c.steps.length ? 'ein Positionsschritt zurück zum Einstieg (' + c.steps[0].text + ')' : 'Ausstieg = Einstieg' };
   }
   // Kompakte, für die KI verständliche Beschreibung einer Teilsequenz:
   // Bewegungen mit Zustand, Dosis und Ausführungshinweis, Ein-/Aus-/Zwischenzustände, Seitenlogik, Motiv, Besonderheit, Dosierspielraum, Zeit inkl. Übergängen
@@ -376,8 +395,9 @@ const LABE = (() => {
     const mid = ms.slice(0, -1).map(m => stName(m.endState || m.state, L.endPos(m)));
     const sides = new Set(e.items.map(x => x.side).filter(Boolean));
     const sideTxt = !sides.size ? 'beidseitig, kein Seitenbezug' : sides.size === 1 ? 'einseitig ' + ([...sides][0] === 'R' ? 'rechts' : 'links') + ', als Block spiegelbar (side R/L); Gegenseite separat einplanen' : 'enthält beide Seiten (Seitenwechsel im Block)';
-    const flex = e.items.some(it => it.phase) ? 'Atemführung fest; ganzer Block wiederholbar (rounds 1–3)' : 'Schrittdosen wie angegeben; ganzer Block wiederholbar (rounds 1–3), wenn Ausstieg wieder zum Einstieg passt';
-    const loop = e.exit.pos === e.entry.pos ? ' (Ausstieg = Einstieg, direkt wiederholbar)' : '';
+    const rp = repeatable(e, { format: fmt }, review);
+    const flex = (e.items.some(it => it.phase) ? 'Atemführung fest' : 'Schrittdosen wie angegeben') + '; ' + (rp.ok ? 'ganzer Block wiederholbar (rounds 1–3): ' + rp.why : 'nicht wiederholbar: ' + rp.why);
+    const loop = '';
     return [e.code, e.name, 'Stufe ' + e.tier, 'Ablauf: ' + steps,
       'Einstieg ' + stName(ms[0].state, ms[0].pos) + ' → Ausstieg ' + stName(ms[ms.length - 1].endState || ms[ms.length - 1].state, e.exit.pos) + loop,
       mid.length > 1 ? 'Zwischenzustände ' + mid.slice(0, -1).join(' → ') : '', 'Seiten: ' + sideTxt, 'Motiv ' + ((c.principles || []).join('/') || '–'),
@@ -394,7 +414,8 @@ const LABE = (() => {
       if (e.kind === 'seq') {
         const own = (e.items.find(x => x.side) || {}).side;
         const its = e.mirrorable && (st.side === 'R' || st.side === 'L') && own && own !== st.side ? mirror(e.items) : e.items.map(x => ({ ...x }));
-        const rounds = Math.max(1, Math.min(3, Math.round(st.rounds || 1)));
+        let rounds = Math.max(1, Math.min(3, Math.round(st.rounds || 1)));
+        if (rounds > 1) { const rp = repeatable(e, { format: mn.format }, review); if (!rp.ok) { log.push({ type: 'wiederholung', step: k + 1, text: e.code + ' ' + rounds + '× angefordert, nur 1× übernommen: ' + rp.why }); rounds = 1; } }
         for (let rr = 0; rr < rounds; rr++) its.forEach((x, j) => { items.push({ ...x, ...(j === 0 && rr === 0 && st.fn ? { fn: st.fn } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1, round: rr + 1 }); });
         return;
       }
@@ -497,10 +518,22 @@ const LABE = (() => {
     M: ['Konkreter Alltagsnutzen', 'Auswahl und Reihenfolge der Übungen', 'Angemessene Dosierung', 'Praktikable Positionswechsel', 'Keine unnötige Redundanz', 'Verständliche, kontrollierte Ausführung'],
     S: ['Passung zu Situation und Körperbereich', 'Verteilung der Haltezeiten', 'Nachvollziehbare Reihenfolge', 'Angemessene Belastung', 'Unkomplizierte Positionswechsel', 'Keine erzwungene Choreografie'],
   };
-  const LANG_RE = /unkontrolliert|wackel|chaotisch|\bchaos\b|dekompri|entgift|faszien (lösen|löst)|schlacken|heilt\b|heilung|heilsam|lymph/i;
+  // Sprachprüfung mit Kontext:
+  // – Ausführung: „unkontrolliert“, „wackelig“, „Chaos“ nur, wenn der Satz eine Bewegungsausführung beschreibt (nicht metaphorisch, nicht verneint)
+  // – Wirkung: unbelegte physiologische Wirkungen und Heilversprechen, außer verneint
+  const EXEC_RE = /unkontrolliert|wackel\w*|chaotisch|chaos/gi;
+  const CLAIM_RE = /dekompri\w*|entgift\w*|faszien (lösen|löst|gelöst)|schlacken|heilt\b|heilung|heilsam|lymph\w*/gi;
+  const MOVE_CTX = /beweg|ausführ|übung|squat|knie|hüfte|becken|arm|bein|schritt|wiederhol|schüttel|pendel|welle|wirbel|rotation|drehung|stand|hocke|boden|lunge|dog|plank|dosis|tempo|rhythm|impuls|form\b|greifen/i;
+  const NEG = /\b(nicht|kein\w*|ohne|nie|statt)\s+(\S+\s+){0,2}$/i;
   function languageCheck(texts) {
     const found = [];
-    (texts || []).forEach(([where, t]) => { if (!t) return; const m = String(t).match(new RegExp(LANG_RE.source, 'gi')); if (m) found.push(where + ': ' + [...new Set(m.map(x => x.toLowerCase()))].join(', ')); });
+    (texts || []).forEach(([where, t]) => { if (!t) return;
+      String(t).split(/(?<=[.!?;:–])\s+/).forEach(sent => {
+        const hits = [];
+        const scan = (re, needCtx) => { let m; re.lastIndex = 0; while ((m = re.exec(sent))) { if (NEG.test(sent.slice(Math.max(0, m.index - 30), m.index))) continue; if (needCtx && !MOVE_CTX.test(sent)) continue; hits.push(m[0].toLowerCase()); } };
+        scan(EXEC_RE, true); scan(CLAIM_RE, false);
+        if (hits.length) found.push(where + ': ' + [...new Set(hits)].join(', ') + ' – „' + sent.trim().slice(0, 140) + '“');
+      }); });
     return found;
   }
   // Dosis in Worten (mit Einheit, einmalige Ausführung, Atemphase)
@@ -546,6 +579,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { repeatable, CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

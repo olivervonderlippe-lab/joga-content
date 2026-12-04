@@ -77,7 +77,11 @@ t('Bisherige gültige Ergebnisse bleiben technisch gültig (keine neuen harten V
 t('Freigaben 04.12. (Abschluss PR #31): fünf Abläufe frei, Sperren bleiben, keine indirekte Freigabe von Einzelbewegungen', () => {
   ['k-flowlink', 'k-flowlink-flight', 'k-sun-b-ground', 'k-sun-b-flight', 'k-sun-a-atem'].forEach(id => { const t = E.comboTier(id, {}, {}); assert.strictEqual(t.tier, 'A', id);
     t.v.items.forEach(it => assert.notStrictEqual(E.tierOf(it, {}).tier, 'A', id + ': Einzelbewegung ' + it.id + ' darf nicht über den Ablauf frei werden')); });
-  ['k-sun-b-ground-leicht', 'k-pendel-dyn', 'k-pendel-ground', 'k-b-traveling-float-auf'].forEach(id => assert.strictEqual(E.comboTier(id, {}, {}).tier, 'C', id));
+  ['k-pendel-dyn', 'k-pendel-ground', 'k-b-traveling-float-auf'].forEach(id => assert.strictEqual(E.comboTier(id, {}, {}).tier, 'C', id));
+  // 04.12. (PR #32): Sonnengruß B Ground leicht mit Baby-Kobra in allen drei Durchgängen
+  const leicht = L.comboItems(L.BY_COMBO['k-sun-b-ground-leicht']).items;
+  assert.strictEqual(leicht.filter(x => x.id === 'lab-babykobra').length, 3); assert.ok(!leicht.some(x => x.id === 'v3-cobra'));
+  ['k-flowlink-baby', 'k-sun-b-ground-leicht'].forEach(id => { assert.strictEqual(E.comboTier(id, {}, {}).tier, 'A', id); assert.ok(E.evaluate(L.comboItems(L.BY_COMBO[id]).items, { format: 'F' }, {}, { referenceVariation: true }).valid, id); });
   assert.strictEqual(E.tierOf({ id: 'v3-chair', variant: 'tief' }, {}).tier, 'C'); assert.strictEqual(E.tierOf({ id: 'a-pivot' }, {}).tier, 'C');
   L.LIB.approvals.filter(a => a.key.startsWith('combo:')).forEach(a => assert.ok(!L.dataApproval(a.key).stale, a.key + ' Fingerabdruck aktuell'));
 });
