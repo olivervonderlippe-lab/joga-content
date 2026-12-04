@@ -310,7 +310,7 @@ function LabCompact({ moves, rv, setReview }) {
   </div>;
 }
 // Choreografie-Engine (P1-d, PR 1): Verwendungsstufen, Bausteine, Bewertung einer Folge. Ändert keine Daten, steuert noch nicht den Generator.
-function LabEngineView({ state }) {
+function LabEngineView({ state, update }) {
   const rv = { ...(state.labReview || {}), __edges: state.labEdgeReview || {} }, lr = state.labLibReview || {};
   const [fmt, setFmt] = useState('F'); const [pick, setPick] = useState(''); const [target, setTarget] = useState(45); const [show, setShow] = useState('');
   const sum = useMemo(() => LABE.tierSummary(rv), [state.labReview, state.labEdgeReview]);
@@ -321,7 +321,8 @@ function LabEngineView({ state }) {
   const ev = items && items.length ? LABE.evaluate(items.map(x => ({ id: x.id, ...(x.variant ? { variant: x.variant } : {}), ...(x.side ? { side: x.side } : {}), ...(x.dose != null ? { dose: x.dose } : {}), ...(x.breaths ? { breaths: x.breaths } : {}), ...(x.phase ? { phase: x.phase } : {}), ...(x.via ? { via: x.via } : {}) })), { format: fmt, targetSec: +target || null }, rv, { referenceVariation: !pick.startsWith('idea:'), oneSided: !!(LAB.BY_COMBO[pick] || {}).oneSide }) : null;
   const pct = (x) => Math.round(x * 100) + ' %';
   return <div data-lab-engine style={{ marginTop: 8 }}>
-    <div className="hint">Engine-Kern (P1-d, PR 1). Noch ohne KI und ohne Einfluss auf den bestehenden Generator. Stufe A = fachlich bestätigt, B = quellenbasiert und technisch konsistent (nutzbar ohne Einzelfreigabe), C = offen oder gesperrt (wird nie generiert).</div>
+    <LabPipeline state={state} update={update} />
+    <div className="hint" style={{ marginTop: 10 }}>Engine-Kern (P1-d, PR 1). Noch ohne KI und ohne Einfluss auf den bestehenden Generator. Stufe A = fachlich bestätigt, B = quellenbasiert und technisch konsistent (nutzbar ohne Einzelfreigabe), C = offen oder gesperrt (wird nie generiert).</div>
     <div className="card slim" data-lab-tiers style={{ marginTop: 6 }}><b>Verwendungsstufen</b> (Bewegungen und Varianten): A {sum.A.length} · B {sum.B.length} · C {sum.C.length}
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gründe für C: {Object.entries(reasonsC).map(([k, n]) => k + ' (' + n + ')').join(' · ')}</div>
       <div className="row wrap" style={{ marginTop: 4 }}>{['A', 'B', 'C'].map(t => <Tag key={t} on={show === t} onClick={() => setShow(show === t ? '' : t)}>Liste {t}</Tag>)}</div>
@@ -420,7 +421,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
         {pkg === 'TX' && <LabTransfer state={state} update={update} />}
-        {pkg === 'ENG' && <LabEngineView state={state} />}
+        {pkg === 'ENG' && <LabEngineView state={state} update={update} />}
         {(pkg === 'A' || pkg === 'B') && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack && c.pack[0] === pkg); if (!pack.length) return null; const done = pack.every(c => (LAB.reviewOf('combo:' + c.id, state.labLibReview) || {}).status === 'frei');
             return <div className="card slim" data-lab-pack style={{ marginTop: 8 }}><b>Freigabepaket: {pack.length} bestätigte Kombinationen</b><div style={{ fontSize: 13 }}>{pack.map(c => c.name).join(' · ')}</div>
               <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gibt nur die Abläufe frei, nicht die darin neuen Einzelbewegungen.</div>

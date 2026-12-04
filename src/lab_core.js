@@ -240,14 +240,17 @@ const join = (...rs) => rs.reduce((acc, r) => { if (!r) return null; if (!acc) r
 // P1-b: Positionen mit führendem Bein bzw. führender Seite. Ein Wechsel rechts ↔ links braucht eine neutrale Position dazwischen.
 const LEAD = ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA', 'EB', 'SPH', 'SPU'];
 const SIDE_NAME = { R: 'rechts', L: 'links' };
-const pathCost = (p, er) => { if (!p) return Infinity; let c = 0; for (let k = 1; k < p.length; k++) { const e = graph(er)[p[k - 1]][p[k]]; c += e ? QW[e.q] : 9; } return c; };
+const pathCost = (p, er, keepPlane) => { if (!p) return Infinity; let c = 0; for (let k = 1; k < p.length; k++) { const e = graph(er)[p[k - 1]][p[k]]; c += e ? QW[e.q] : 9; }
+  // Nur auf ausdrücklichen Wunsch (neue Pipeline, Daily Moves/Stretch): Zwischenpositionen in einer anderen Lagen-Gruppe als Start und Ziel verteuern
+  if (keepPlane && p.length > 2) { const g = (x) => GROUP[x] || x, a = g(p[0]), b = g(p[p.length - 1]); for (let k = 1; k < p.length - 1; k++) if (g(p[k]) !== a && g(p[k]) !== b) c += 2; }
+  return c; };
 // Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der günstigste über die erlaubten Aus- und Einstiege.
 // switchSide: zwischen zwei Positionen mit führendem Bein wird die Seite gewechselt → Weg über eine neutrale Position.
-function fullPath(a, b, er, switchSide) {
+function fullPath(a, b, er, switchSide, keepPlane) {
   const s = endPos(a);
   const outs = travels(a) ? [s] : a.out, ins = b.inp;
   let best = null, bestC = Infinity;
-  const consider = (p) => { const c = pathCost(p, er); if (p && (c < bestC || (c === bestC && p.length < best.length))) { best = p; bestC = c; } };
+  const consider = (p) => { const c = pathCost(p, er, keepPlane); if (p && (c < bestC || (c === bestC && p.length < best.length))) { best = p; bestC = c; } };
   outs.forEach(x => ins.forEach(y => {
     if (!switchSide) { consider(join(route(s, x, er), route(x, y, er), route(y, b.pos, er))); return; }
     Object.keys(POS).filter(n => !LEAD.includes(n)).forEach(n => consider(join(route(s, x, er), route(x, n, er, LEAD), route(n, y, er, LEAD), route(y, b.pos, er))));
@@ -263,8 +266,9 @@ function transition(a, b, opt, sa, sb) {
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
-  let r = fullPath(a, b, er, sw);
-  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
+  const kp = !!(opt && opt.keepPlane);
+  let r = fullPath(a, b, er, sw, kp);
+  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw, kp), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
   out.route = r;
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
   for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key, sec: e.sec, kind: e.kind }); if (e.review !== 'frei') out.unapproved.push(e.key); }

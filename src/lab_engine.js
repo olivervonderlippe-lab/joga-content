@@ -46,6 +46,11 @@ const LABE = (() => {
     if (L.isOpen(m)) { const of = Object.keys(m.prov).filter(k => m.prov[k] === 'offen' && k !== 'count');
       if (of.includes('pos') || of.includes('inp')) C.push('notwendige Zustände fehlen (Position, Ein-/Ausstieg nicht erfasst)'); else if (of.length) C.push('offene Felder: ' + of.join(', ')); }
     if (m.variantRequired && !m.variantKey) C.push('Variante muss gewählt werden');
+    // Ausdrücklich nicht freigegebene oder rein abgeleitete Ausführungen: Vorrang vor der allgemeinen B-Einstufung
+    const vdef = m.variantKey ? ((L.BY_ID[m.id] || {}).variants || []).find(v => v.key === m.variantKey) || {} : {};
+    const notReleased = /nicht freigegeben|nicht zur Generierung/i;
+    if (notReleased.test(vdef.derivedText || '') || notReleased.test(m.derivedText || '')) C.push('ausdrücklich nicht freigegeben');
+    else if (m.variantKey && vdef.derivedText && m.variantReview !== 'frei') C.push('abgeleitete Variante ohne fachliche Bestätigung (die Quelle der Bewegung gilt nicht für die abgeleitete Variante)');
     (checks()[key] || []).forEach(x => { if (x.level === 'fehler') C.push('Konsistenz: ' + x.text);
       else if (x.rule === 'seitenbezug') { const imp = sideImpact(m);
         if (imp.length) C.push('Seitenzuordnung ungeklärt und technisch wirksam (' + imp.join(', ') + ')');
@@ -62,9 +67,11 @@ const LABE = (() => {
     const C = [];
     if (v.open.length) C.push('unvollständig: ' + v.open.join('; '));
     if (c.candidate) C.push('Kandidat, noch nicht bestätigt');
+    if (/nicht freigegeben|nicht zur Generierung/i.test(c.derivedFrom || '')) C.push('ausdrücklich nicht freigegeben');
     v.items.forEach(it => { const t = tierOf(it, review); if (t.tier === 'C') C.push(((t.m || {}).name || it.id) + ': ' + t.reasons[0]); });
     if (C.length) return { tier: 'C', reasons: C, v };
     if (v.comboReview === 'frei') return { tier: 'A', reasons: ['Ablauf fachlich freigegeben'], v };
+    if (c.derivedFrom) return { tier: 'C', reasons: ['abgeleitete Ausführung ohne fachliche Bestätigung: ' + c.derivedFrom.slice(0, 80)], v };
     if (!(c.source || []).some(s => APP_SRC.test(s.ref || ''))) return { tier: 'C', reasons: ['abgeleiteter Ablauf ohne Quelle, nicht bestätigt'], v };
     return { tier: 'B', reasons: ['quellenbasierter Ablauf ohne individuelle Freigabe'], v };
   }
@@ -127,7 +134,7 @@ const LABE = (() => {
   // Prüft den Übergang vom Ende eines Bausteins zum Anfang des nächsten mit der Validierung des Kerns.
   function compat(aItems, bItems, opt, review) {
     const a = aItems[aItems.length - 1], b = bItems[0];
-    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true }, review);
+    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F' }, review);
     const t = v.trans[0] || {};
     const qs = (t.steps || []).map(s => s.q || 2);
     const awkward = qs.some(q => q === 3);
@@ -192,7 +199,7 @@ const LABE = (() => {
   // hard: verletzt eine harte Regel → Folge ist nicht gültig. flags: Abweichung von einem Richtwert, begründbar über ctx.justify[metric].
   function evaluate(items, opt, review, ctx = {}) {
     const fmt = opt.format || 'F', R = RULES[fmt] || RULES.F;
-    const v = L.validate(items, { realtime: fmt === 'F', level: 3, ...opt, format: fmt }, review);
+    const v = L.validate(items, { realtime: fmt === 'F', level: 3, keepPlane: fmt !== 'F', ...opt, format: fmt }, review);
     const hard = []; const H = (rule, i, text) => hard.push({ rule, i, text });
     const ms = items.map(it => L.effItem(it, review));
     items.forEach((it, i) => {
@@ -244,10 +251,200 @@ const LABE = (() => {
     if (R.maxHoldRun && maxHoldRun > R.maxHoldRun) F('holds', maxHoldRun + ' statische Haltungen hintereinander (Richtwert ≤ ' + R.maxHoldRun + ')');
     if (target && Math.abs(dev) > R.corridor) F('zeit', 'Dauer ' + Math.round(trainSec) + ' Sek., Ziel ' + target + ' Sek. (' + (dev > 0 ? '+' : '') + Math.round(dev * 100) + ' %, Korridor ±' + R.corridor * 100 + ' %)');
     if (!ctx.referenceVariation && (orig.share > 0.5 || orig.run >= 5)) F('eigenstaendigkeit', 'Nahe an „' + orig.name + '“: ' + Math.round(orig.share * 100) + ' % gemeinsame Folge, längste gleiche Strecke ' + orig.run + ' Schritte – nicht als Neuentwicklung ausgeben');
+    items.forEach((it, i) => {
+      if (!it.fn || i === 0) return; const t = v.trans[i - 1] || {}; const m = ms[i]; if (!m) return;
+      if ((it.fn === 'Verbindung' || it.fn === 'Durchgang') && (t.steps || []).length) F('funktion', m.name + ' ist als ' + it.fn + ' angegeben, die App setzt davor aber bereits einen Positionswechsel ein (' + t.steps.map(x => x.text).join(', dann ') + ')');
+      if (it.fn === 'Verbindung' && typeof it.dose === 'number' && (L.doseFor(m, fmt, opt) || {}).t === 'w' && it.dose > 1) F('funktion', m.name + ' ist als Verbindung angegeben, wird aber ' + it.dose + '× wiederholt');
+    });
     if (fmt === 'F' && !motifs.size) F('motiv', 'Kein erkennbares Bewegungsmotiv in den Daten (Leitidee prüfen)');
     return { valid: hard.length === 0, hard, flags, quality, v, tiers: items.map(it => tierOf(it, review).tier) };
   }
 
+  // =====================================================================
+  // P1-d PR 2: Materialüberblick, kontextbezogene Menüs, Expansion, Reparatur
+  // =====================================================================
+  const famsOf = (m) => [m.family].concat(m.families || []).filter(Boolean);
+  const PLANES = ['Stand', 'Hocke', 'Knie', 'Stütz', 'Boden'];
+  // Überblick über das verfügbare Material für die Leitidee (keine Bausteinliste, nur der Möglichkeitsraum)
+  function space(opt, review, libReview) {
+    const B = blocks(opt, review, libReview);
+    const fam = {}, pl = {}, mot = {};
+    B.moves.forEach(b => { const m = L.effItem(b.items[0], review); famsOf(m).forEach(f => { fam[f] = fam[f] || { n: 0, dyn: 0, ex: [] }; fam[f].n++; if (b.dynamic) fam[f].dyn++; if (fam[f].ex.length < 4 && !fam[f].ex.includes(m.name)) fam[f].ex.push(m.name); });
+      const p = plane(m.pos); pl[p] = (pl[p] || 0) + 1; (m.principles || []).forEach(x => mot[x] = (mot[x] || 0) + 1); });
+    const combos = [...new Set(B.seqs.map(x => x.combo))].map(id => L.BY_COMBO[id].name);
+    return { families: fam, planes: pl, motifs: mot, principles: L.LIB.principles || {}, combos, nMoves: B.moves.length, nSeqs: B.seqs.length };
+  }
+  function spaceText(sp) {
+    return 'Familien (Anzahl, davon dynamisch, Beispiele):\n' + Object.entries(sp.families).sort((a, b) => b[1].n - a[1].n).map(([f, x]) => '- ' + f + ': ' + x.n + ' (' + x.dyn + ' dyn.) z. B. ' + x.ex.join(', ')).join('\n')
+      + '\nEbenen: ' + Object.entries(sp.planes).map(([p, n]) => p + ' ' + n).join(', ')
+      + '\nBekannte Prinzipien (Anregung, kein Katalog, eigene Ideen erwünscht): ' + Object.entries(sp.principles).map(([k, v]) => k + ' = ' + v).join('; ')
+      + '\nVorhandene Referenzabläufe (Teilsequenzen nutzbar, nicht kopieren): ' + sp.combos.join(', ');
+  }
+  // Pseudozufall mit Seed: gleiche Eingabe → gleiches Menü (nachvollziehbar), neuer Seed → andere Auswahl
+  const rng = (seed) => { let a = 0; String(seed).split('').forEach(c => { a = (a * 31 + c.charCodeAt(0)) | 0; }); return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+  const SIZE = { F: { moves: 34, seqs: 12, perCombo: 2, perFamily: 9, wild: 5 }, M: { moves: 30, seqs: 4, perCombo: 1, perFamily: 7, wild: 4 }, S: { moves: 30, seqs: 3, perCombo: 1, perFamily: 7, wild: 4 } };
+  // Ähnlichkeit zweier Teilsequenzen (Signaturen): Jaccard der Schritte und gleiche Ein-/Ausstiege
+  const jac = (a, b) => { const x = new Set(a), y = new Set(b); let n = 0; x.forEach(v => { if (y.has(v)) n++; }); return n / (x.size + y.size - n || 1); };
+  // Kontextbezogenes Menü aus der Leitidee: Relevanz (Familien, Ebenen, Motive, Format), Vielfalt (Obergrenze je Familie),
+  // keine redundanten Teilsequenzen, einige Bausteine außerhalb der Wunschfamilien als kreative Öffnung.
+  function menu(leit, opt, review, libReview, seed) {
+    const fmt = opt.format || 'F', Z = SIZE[fmt] || SIZE.F, r = rng(seed || 'x');
+    const B = blocks(opt, review, libReview);
+    const wantF = new Set(leit.families || []), wantP = new Set(leit.planes || []);
+    const words = ((leit.principle || '') + ' ' + (leit.motif || '') + ' ' + (leit.structure || '')).toUpperCase();
+    const motifHit = (ps) => (ps || []).filter(p => words.includes(p.split(' ')[0])).length;
+    const log = { dupSeqs: 0, famCap: 0 };
+    const scoreMove = (b) => { const m = L.effItem(b.items[0], review); let sc = 0;
+      if (famsOf(m).some(f => wantF.has(f))) sc += 3; if (wantP.has(plane(m.pos))) sc += 2; sc += motifHit(m.principles);
+      if (fmt === 'F' && b.dynamic) sc += 1.5; if (fmt === 'S' && !b.dynamic) sc += 1.5; if (fmt === 'M' && (L.doseFor(m, 'M', opt) || {}).t === 'w') sc += 1.5;
+      if (b.tier === 'A') sc += 0.5; return sc + r() * 1.5; };
+    const scored = B.moves.map(b => ({ b, sc: scoreMove(b) })).sort((x, y) => y.sc - x.sc);
+    const famCount = {}, picked = [], wild = [];
+    const famKey = (b) => (L.effItem(b.items[0], review).family || 'andere');
+    scored.forEach(({ b, sc }) => {
+      if (picked.length >= Z.moves - Z.wild) return;
+      const f = famKey(b); if ((famCount[f] || 0) >= Z.perFamily) { log.famCap++; return; }
+      if (picked.some(x => x.items[0].id === b.items[0].id && picked.filter(y => y.items[0].id === b.items[0].id).length >= 2)) return; // höchstens 2 Varianten je Bewegung
+      famCount[f] = (famCount[f] || 0) + 1; picked.push(b);
+    });
+    // Öffnung: zufällig aus Familien, die noch nicht vertreten sind
+    const rest = B.moves.filter(b => !picked.includes(b) && !famCount[famKey(b)]);
+    while (wild.length < Z.wild && rest.length) { const i = Math.floor(r() * rest.length); const b = rest.splice(i, 1)[0]; if (!wild.some(w => famKey(w) === famKey(b))) wild.push(b); }
+    // Teilsequenzen: Relevanz, je Kombination begrenzt, Duplikate (gleiche Schritte oder fast gleich) entfernt
+    const seqScore = (b) => { const c = L.BY_COMBO[b.combo]; let sc = 0; if (wantF.has(c.family)) sc += 3; sc += motifHit(c.principles) * 1.5;
+      const ms = b.items.map(it => L.effItem(it, review)); if (ms.some(m => wantP.has(plane(m.pos)))) sc += 1;
+      sc += b.whole ? 0.5 : 0; sc -= Math.abs(b.items.length - 4) * 0.3; return sc + r() * 2; };
+    const seqs = [], perCombo = {};
+    B.seqs.map(b => ({ b, sc: seqScore(b) })).sort((x, y) => y.sc - x.sc).forEach(({ b }) => {
+      if (seqs.length >= Z.seqs) return; if ((perCombo[b.combo] || 0) >= Z.perCombo) return;
+      const sig2 = b.items.map(sig);
+      if (seqs.some(x => { const s2 = x.items.map(sig); return jac(s2, sig2) >= 0.6 || (x.entry.state === b.entry.state && x.exit.state === b.exit.state && jac(s2, sig2) >= 0.4); })) { log.dupSeqs++; return; }
+      perCombo[b.combo] = (perCombo[b.combo] || 0) + 1; seqs.push(b);
+    });
+    const entries = [];
+    picked.concat(wild).forEach((b, i) => entries.push({ ...b, code: 'M' + (i + 1), wild: wild.includes(b) }));
+    seqs.forEach((b, i) => entries.push({ ...b, code: 'T' + (i + 1) }));
+    const fams = new Set(picked.concat(wild).map(famKey));
+    return { entries, seed: seed || 'x', log: { ...log, families: fams.size, moves: picked.length + wild.length, wild: wild.length, seqs: seqs.length, poolMoves: B.moves.length, poolSeqs: B.seqs.length } };
+  }
+  const POSN = (p) => (L.POS[p] || p);
+  function menuText(mn, opt, review) {
+    const fmt = opt.format || 'F';
+    return mn.entries.map(e => {
+      if (e.kind === 'seq') return [e.code, e.name, 'Stufe ' + e.tier, 'Schritte: ' + e.items.map(it => { const m = L.effItem(it, review); return m.name + (it.side ? ' ' + it.side : ''); }).join(' → '),
+        POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), 'ca. ' + Math.round(e.sec || 0) + ' Sek.', e.mirrorable ? 'einseitig, spiegelbar (side R/L)' : 'beidseitig', 'Familie ' + (L.BY_COMBO[e.combo].family || '–')].join(' | ');
+      const m = L.effItem(e.items[0], review), d = L.doseFor(m, fmt, opt) || {};
+      return [e.code, m.name + (e.items[0].variant ? ' (' + e.items[0].variant + ')' : ''), 'Stufe ' + e.tier, POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), e.dynamic ? 'dynamisch' : 'gehalten',
+        m.side === 'bi' ? 'beidseitig' : m.side === 'alt' ? 'abwechselnd' : 'je Seite' + (m.sideRef ? ' (' + m.sideRef + ')' : ''),
+        d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', 'Familie ' + (m.family || m.fam), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
+    }).join('\n');
+  }
+  // KI-Schritte → Bewegungsschritte. Teilsequenzen werden aufgelöst, bei side L gespiegelt.
+  function expand(steps, mn, review) {
+    const by = {}; mn.entries.forEach(e => { by[e.code] = e; });
+    const items = [], log = [], origin = [];
+    (steps || []).forEach((st, k) => {
+      const e = by[(st.code || '').trim()];
+      if (!e) { log.push({ type: 'entfernt', step: k + 1, text: 'Code „' + st.code + '“ nicht im Menü, Schritt entfernt' }); return; }
+      if (e.kind === 'seq') {
+        const own = (e.items.find(x => x.side) || {}).side;
+        const its = e.mirrorable && (st.side === 'R' || st.side === 'L') && own && own !== st.side ? mirror(e.items) : e.items.map(x => ({ ...x }));
+        its.forEach((x, j) => { items.push({ ...x, ...(j === 0 && st.fn ? { fn: st.fn } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1 }); });
+        return;
+      }
+      const it = { ...e.items[0] };
+      const m = L.effItem(it, review);
+      if (m.side !== 'bi') { if (st.side === 'R' || st.side === 'L') it.side = st.side; }
+      if (typeof st.dose === 'number') it.dose = st.dose; if (st.breaths) it.breaths = st.breaths; if (st.phase) it.phase = st.phase; if (st.fn) it.fn = st.fn;
+      items.push(it); origin.push({ code: e.code, step: k + 1 });
+    });
+    return { items, log, origin };
+  }
+  // Seitenbilanz: Schritte je Seite zählen (je Bewegung)
+  function sideBalance(items) { const c = {}; items.forEach(it => { if (!it.side) return; const k = sig(it); c[k] = c[k] || { R: 0, L: 0 }; c[k][it.side]++; }); return Object.entries(c).filter(([, x]) => x.R !== x.L).map(([k, x]) => ({ key: k, ...x })); }
+  // Technische Reparatur, die die Leitidee erhält: nur Einfügen eines Verbindungsglieds oder Spiegeln eines Seitenblocks.
+  // Höchstens maxRepairs Eingriffe; mehr braucht eine Überarbeitung durch die KI (dokumentiert, nicht still).
+  function repair(items, opt, review, mn, ctx = {}) {
+    const max = ctx.maxRepairs || 2, log = [];
+    let list = items.map(x => ({ ...x }));
+    const bridges = (mn ? mn.entries.filter(e => e.kind === 'move' && e.entry.pos === e.exit.pos) : []).map(e => e.items[0]).concat(HUBS.map(id => ({ id })));
+    for (let guard = 0; guard < 6 && log.length < max; guard++) {
+      const ev = evaluate(list, opt, review, ctx);
+      const tr = ev.hard.find(h => ['zustand', 'uebergang-umstaendlich'].includes(h.rule));
+      if (!tr) break;
+      const i = tr.i; if (i < 1) break;
+      const a = list.slice(0, i), b = list.slice(i);
+      let done = false;
+      for (const br of bridges) {
+        if (tierOf(br, review).tier === 'C') continue;
+        const brm = L.effItem(br, review); if (opt.format && !(brm.fmt || []).includes(opt.format)) continue;
+        const c1 = compat(a, [br], opt, review), c2 = compat([br], b, opt, review);
+        if (c1.ok && c2.ok) { const prev = L.effItem(a[a.length - 1], review), next = L.effItem(b[0], review);
+          list = a.concat([{ ...br, fn: 'Verbindung', repair: true }], b);
+          log.push({ type: 'verbindung', step: i, text: brm.name + ' zwischen ' + prev.name + ' und ' + next.name + ' eingefügt (' + tr.text + ')' }); done = true; break; }
+      }
+      if (!done) { log.push({ type: 'offen', step: i, text: 'Keine ideeerhaltende Verbindung gefunden: ' + tr.text }); break; }
+    }
+    if (!ctx.oneSided && log.length < max) {
+      const bal = sideBalance(list);
+      if (bal.length) {
+        // zusammenhängenden einseitigen Block am Ende spiegeln, wenn die Gegenseite fehlt
+        let j = list.length; while (j > 0 && list[j - 1].side) j--;
+        const block = list.slice(j);
+        if (block.length && block.every(x => x.side === block[0].side)) {
+          const mir = mirror(block).map(x => ({ ...x, repair: true }));
+          const c = compat(block, mir, opt, review);
+          const sw = c.ok ? [] : switchOptions(block, mir, opt, review).filter(x => x.type === 'mitte').slice(0, 1);
+          if (c.ok || sw.length) { list = list.concat(sw.length ? sw[0].insert.map(x => ({ ...x, fn: 'Verbindung', repair: true })) : [], mir);
+            log.push({ type: 'spiegelung', step: j + 1, text: 'Seitenblock (' + block.length + ' Schritte) für die Gegenseite gespiegelt' + (sw.length ? ', Wechsel ' + sw[0].text : ' im Fluss') }); }
+          else log.push({ type: 'offen', step: j + 1, text: 'Gegenseite fehlt, Spiegelung nicht anschlussfähig' });
+        } else log.push({ type: 'offen', step: null, text: 'Seiten unausgeglichen: ' + bal.map(x => x.key + ' R' + x.R + '/L' + x.L).join(', ') });
+      }
+    }
+    return { items: list, log, evaluation: evaluate(list, opt, review, ctx) };
+  }
+  // Dosis an die Trainingsdauer anpassen, ohne Bewegungen zu entfernen (Leitidee bleibt)
+  // Jede Dosisänderung wird mit Ausgangswert, Endwert, Einheit und Grund dokumentiert.
+  function fitDoses(items, opt, review) {
+    const fmt = opt.format || 'S', changes = [];
+    const unit = (d) => d && d.t === 'w' ? 'Wdh.' : 'Sek.';
+    const pre = items.map((it, i) => {
+      const m = L.effItem(it, review); if (!m || it.breaths) return it;
+      const d = L.doseFor(m, fmt, opt); if (!d) return it;
+      if (m.repLock) { // Wiederholungen ohne bestätigten Rückweg gesperrt: genau eine Ausführung
+        if (d.t === 'w' && it.dose !== 1) { changes.push({ step: i + 1, name: m.name, from: it.dose, to: 1, unit: 'Wdh.', reason: 'Wiederholungen gesperrt (Rückweg nicht bestätigt): eine Ausführung' }); return { ...it, dose: 1, once: true }; }
+        return { ...it, once: true };
+      }
+      return it;
+    });
+    const nat = pre.map((it, i) => { const m = L.effItem(it, review); const d = m && !it.breaths && L.doseFor(m, fmt, opt); if (!d || it.dose == null || it.once && d.t === 'w') return it;
+      const n = L.naturalDose(d, it.dose); if (n !== it.dose) changes.push({ step: i + 1, name: m.name, from: it.dose, to: n, unit: unit(d), reason: it.dose < d.min || it.dose > d.max ? 'außerhalb des Dosisbereichs ' + d.min + '–' + d.max + ' ' + unit(d) : 'auf natürliche Stufe gerundet' });
+      return { ...it, dose: n }; });
+    const f = L.fitToTarget(nat, { ...opt, minMoves: nat.length }, review);
+    const out = f.items.map((x, i) => ({ ...nat[i], ...x }));
+    out.forEach((it, i) => { const before = nat[i]; if (it.dose !== before.dose && !(before.dose == null && it.dose != null && false)) { const m = L.effItem(it, review); const d = L.doseFor(m, fmt, opt);
+      changes.push({ step: i + 1, name: m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : ''), from: before.dose, to: it.dose, unit: unit(d), reason: before.dose == null ? 'keine Dosis angegeben, Standardwert' : 'an die Zieldauer angepasst (' + (opt.targetSec || '–') + ' Sek.)' }); } });
+    return { items: out, notes: f.notes, changes };
+  }
+  // Widersprüche zwischen Wunschtext und gewählten Vorgaben erkennen (wird angezeigt, nicht still ignoriert)
+  const TIME_WORDS = { morgen: /morgen|aufsteh|nach der nacht|der nacht\b|wach werden/i, abend: /abend|feierabend|vor dem schlafen|nach acht stunden|nach der arbeit|schreibtisch|büro/i };
+  function briefConflicts(p) {
+    const w = (p.wish || '').trim(); const out = []; if (!w) return out;
+    const sit = (p.situation || '').toLowerCase();
+    const sitTime = TIME_WORDS.morgen.test(sit) ? 'morgen' : TIME_WORDS.abend.test(sit) ? 'abend' : null;
+    const wishTime = TIME_WORDS.morgen.test(w) && !TIME_WORDS.abend.test(w) ? 'morgen' : TIME_WORDS.abend.test(w) && !TIME_WORDS.morgen.test(w) ? 'abend' : null;
+    if (sitTime && wishTime && sitTime !== wishTime) out.push('Wunsch spricht von ' + (wishTime === 'morgen' ? 'Morgen/Aufstehen' : 'Abend/Arbeitstag') + ', gewählte Situation ist „' + p.situation + '“');
+    const fmtWords = { F: /mini ?flow/i, M: /daily moves|eigenständige übungen/i, S: /daily stretch|dehn/i };
+    Object.entries(fmtWords).forEach(([f, re]) => { if (f !== p.format && re.test(w)) out.push('Wunsch beschreibt ein anderes Format (' + ({ F: 'Mini Flow', M: 'Daily Moves', S: 'Daily Stretch' })[f] + ') als gewählt'); });
+    if (p.format === 'S' && /dynamisch|schwung|power/i.test(w)) out.push('Wunsch verlangt Dynamik, Daily Stretch ist ruhig (keine künstliche Dynamik)');
+    if (p.format === 'F' && /eigenständige übungen|einzelne übungen/i.test(w)) out.push('Wunsch verlangt eigenständige Übungen, Mini Flow ist ein durchgehender Fluss');
+    const dm = w.match(/(\d+)\s*(min|minuten|sek|sekunden)/i);
+    if (dm) { const sec = +dm[1] * (/min/i.test(dm[2]) ? 60 : 1); const tgt = p.format === 'F' ? p.videoSec : p.exerciseSec; if (tgt && Math.abs(sec - tgt) / tgt > 0.2) out.push('Wunsch nennt ' + dm[0] + ', gewählt sind ' + tgt + ' Sek.'); }
+    return out;
+  }
+  // Formatbereiche (Trainingsdauer) und Videodauer für Daily Moves/Stretch
+  const RANGE = { F: [30, 120], M: [120, 600], S: [180, 900], video: [15, 60] };
+  const clampDur = (fmt, sec) => { const [lo, hi] = RANGE[fmt]; return Math.max(lo, Math.min(hi, Math.round(+sec || lo))); };
   // Übersicht der Stufen für die Prüfansicht
   function tierSummary(review) {
     const out = { A: [], B: [], C: [] };
@@ -257,6 +454,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

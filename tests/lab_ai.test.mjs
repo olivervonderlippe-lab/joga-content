@@ -1,6 +1,6 @@
 // P1-a: abgeschnittene Antworten, Pflichtfelder. Ohne echte API (simulierte Antworten).
 import assert from 'node:assert/strict';
-import { runLab, SCHEMAS } from '../netlify/lib/lab-ai.mjs';
+import { runLab, SCHEMAS, labPrompt, checkSchema } from '../netlify/lib/lab-ai.mjs';
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; console.log('ok  ' + name); } catch (e) { console.error('FEHLER  ' + name + '\n' + e.stack); process.exitCode = 1; } };
 const U = { input_tokens: 100, output_tokens: 50 };
@@ -26,5 +26,13 @@ await t('Nicht abgeschnitten → ein Aufruf', async () => {
 });
 await t('Musikcharakter und Schnittidee sind Pflicht (Texte und Mini Statement)', async () => {
   ['labContent', 'labStatement'].forEach(k => { assert.ok(SCHEMAS[k].required.includes('music'), k); assert.ok(SCHEMAS[k].required.includes('cut'), k); });
+});
+await t('P1-d: Leitidee vor der Bewegungsauswahl, Sequenz nur aus Menü-Codes', async () => {
+  const pl = labPrompt('labLeitidee', { formatName: 'Mini Flow', formatLogic: 'F', space: 'RAUM' });
+  assert.ok(/Noch keine Bewegungsauswahl/.test(pl) && /RAUM/.test(pl) && /kein Standardschema/.test(pl));
+  const pc = labPrompt('labChoreo', { formatName: 'Mini Flow', format: 'F', leit: { title: 'X' }, menu: 'M1 | A', guide: 'G', formatLogic: 'F' });
+  assert.ok(/NUR Bausteine aus dem Menü/.test(pc) && /Richtwerte/.test(pc) && /M1 \| A/.test(pc));
+  assert.ok(SCHEMAS.labLeitidee.required.includes('avoid') && SCHEMAS.labChoreo.required.includes('steps'));
+  assert.deepEqual(checkSchema({ steps: [{ code: 'M1', side: null, function: 'Bewegung', why: 'x' }, { code: 'T2', side: 'R', function: 'Durchgang', why: 'y' }], realization: 'r', oneSided: false }, SCHEMAS.labChoreo, 'e'), []);
 });
 console.log(pass + ' Tests bestanden');

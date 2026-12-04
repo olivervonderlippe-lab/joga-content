@@ -2,7 +2,7 @@
 const fs = require('fs'), { execSync } = require('child_process');
 execSync('npx tailwindcss -i src/input.css -o build/app.css --minify', { stdio: 'inherit' });
 // Stundenwerkstatt: gemeinsamer Kern + Ansicht vor die App; zur Laufzeit werden sie erst beim Rendern benutzt.
-fs.writeFileSync('build/all.jsx', ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_gen.jsx', 'src/lab_view.jsx', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
+fs.writeFileSync('build/all.jsx', ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_view.jsx', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
 execSync('npx babel build/all.jsx -o build/app.js', { stdio: 'inherit' });
 const tpl = fs.readFileSync('src/template.html', 'utf8');
 const out = tpl
