@@ -235,6 +235,7 @@ function LabComboCard({ c, state, setLib }) {
     {v.open.length > 0 && <div className="meta" style={{ color: LAB_PROV_COL.offen }}>Nicht definiert (nicht ausführbar): {v.open.join(', ')}</div>}
     {c.note && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{c.note}</div>}
     {c.derivedFrom && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>{c.derivedFrom}</div>}
+    {c.sideLogicText && <div data-lab-sidelogic style={{ fontSize: 13, marginTop: 4 }}><b>Seitenlogik:</b> {c.sideLogicText}</div>}
     {c.candidate && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Vorgemerkt aus Referenzvideo. Nicht ausführbar, solange Bausteine fehlen. Der Generator nutzt es nicht.</div>}
     {v.comboStale && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Ablauf wurde nach deiner Freigabe geändert – bitte erneut prüfen.</div>}
     <LabSource src={c.source} />
@@ -370,7 +371,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
             <span style={{ color: LAB_PROV_COL.übernommen }}>■</span> übernommen oder bestätigt · <span style={{ color: LAB_PROV_COL.abgeleitet }}>■</span> von Claude abgeleitet · <span style={{ color: LAB_PROV_COL.offen }}>■</span> offene Annahme. Feld antippen zum Korrigieren.
           </div>
           <div className="meta" style={{ marginTop: 6 }} data-lab-progress>Prio 1: {f1}/{n1} · Prio 2: {f2}/{n2}</div>
-          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['A', 'BÜNDEL A – VERBINDUNGEN & WELLEN'], ['K', 'GEÄNDERT 02./03.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
+          <div className="row wrap" style={{ marginTop: 6 }} data-lab-pkgs>{[['', 'BESTAND'], ['A', 'BÜNDEL A – VERBINDUNGEN & WELLEN'], ['B', 'BÜNDEL B – STEHENDE FLOWS'], ['K', 'GEÄNDERT 02./03.12.'], ['P1', 'P1 TERMINOLOGIE'], ['P2', 'P2 VINYASA-BAUSTEINE'], ['P3', 'P3 SONNENGRÜSSE'], ['REF', 'VORGEMERKT'], ['CHK', 'KONSISTENZ (' + check.length + ')'], ['TX', 'FREIGABEN SICHERN']].map(([p, l]) => <Tag key={p} on={pkg === p} onClick={() => setPkg(p)}>{l}</Tag>)}</div>
           <div className="row wrap" data-lab-breath style={{ marginTop: 6, alignItems: 'center', gap: 6 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Atemzyklus (Planungswert, Sek.):</span>
             {['dynamisch', 'normal', 'ruhig'].map(k => <label key={k} className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{k} <input type="number" min="2" max="15" value={br[k]} onChange={e => setBreath(k, Number(e.target.value) || LAB.BREATH[k])} style={{ width: 48 }} /></label>)}
             <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Standard: normal = {br.normal} Sek. je Atemzug (Ein + Aus), Ein- oder Ausatmung allein = {String(br.normal / 2).replace('.', ',')} Sek. Nur Rechenwert, kein Atemtempo.</span></div>
@@ -386,14 +387,14 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
         {pkg === 'TX' && <LabTransfer state={state} update={update} />}
-        {pkg === 'A' && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack === 'A1'); const done = pack.every(c => (LAB.reviewOf('combo:' + c.id, state.labLibReview) || {}).status === 'frei');
+        {(pkg === 'A' || pkg === 'B') && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack && c.pack[0] === pkg); if (!pack.length) return null; const done = pack.every(c => (LAB.reviewOf('combo:' + c.id, state.labLibReview) || {}).status === 'frei');
             return <div className="card slim" data-lab-pack style={{ marginTop: 8 }}><b>Freigabepaket: {pack.length} bestätigte Kombinationen</b><div style={{ fontSize: 13 }}>{pack.map(c => c.name).join(' · ')}</div>
               <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gibt nur die Abläufe frei, nicht die darin neuen Einzelbewegungen.</div>
-              <Btn small kind="primary" onClick={() => { if (!confirm('Abläufe freigeben?\n\n' + pack.map(c => '• ' + c.name + ' (Version ' + (c.v || 1) + ')').join('\n'))) return; update(s => { const all = { ...(s.labLibReview || {}) }; pack.forEach(c => { all['combo:' + c.id] = { status: 'frei', v: c.v || 1, at: todayISO(), via: 'Paket A1' }; }); return { ...s, labLibReview: all }; }); }}>{done ? 'Paket ist freigegeben' : 'Paket freigeben'}</Btn></div>; })()}
+              <Btn small kind="primary" onClick={() => { if (!confirm('Abläufe freigeben?\n\n' + pack.map(c => '• ' + c.name + ' (Version ' + (c.v || 1) + ')').join('\n'))) return; update(s => { const all = { ...(s.labLibReview || {}) }; pack.forEach(c => { all['combo:' + c.id] = { status: 'frei', v: c.v || 1, at: todayISO(), via: 'Paket ' + c.pack }; }); return { ...s, labLibReview: all }; }); }}>{done ? 'Paket ist freigegeben' : 'Paket freigeben'}</Btn></div>; })()}
           <LabCompact moves={list} rv={rv} setReview={setReview} /></>}
-        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && pkg !== 'A' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
+        {pkg !== 'P1' && pkg !== 'P3' && pkg !== 'REF' && pkg !== 'CHK' && pkg !== 'TX' && pkg !== 'A' && pkg !== 'B' && <><div className="meta" style={{ marginTop: 8 }}>{list.length} Bewegungen</div>
         {list.slice(0, 60).map(m => <LabMoveCard key={m.id} m={m} setReview={setReview} rv={rv} picked={picked.includes(m.id)} onPick={pick} />)}</>}
-        {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K' || pkg === 'A') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
+        {(pkg === 'P2' || pkg === 'P3' || pkg === 'REF' || pkg === 'K' || pkg === 'A' || pkg === 'B') && <><div className="meta" style={{ marginTop: 10 }}>Kombinationen ({pkg})</div>{LAB.COMBOS.filter(c => pkg === 'K' ? (c.v || 1) > 1 : c.pkg === pkg).map(c => <LabComboCard key={c.id} c={c} state={state} setLib={setLib} />)}</>}
         {list.length > 60 && <div className="hint">Die ersten 60 von {list.length}. Suche oder Filter nutzen.</div>}
       </>}
     </section>

@@ -106,7 +106,7 @@ const NEW_EDGES = [
 ];
 // Qualität je Richtung (Vorschlag, prüfbar): 1 organisch und fließend, 2 funktionell sinnvoll, 3 technisch möglich, aber umständlich.
 // Vorbelegung: Texte mit mehr als drei Teilschritten gelten als umständlich, ausgewählte direkte Wege als organisch.
-const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI', 'PL>KP', 'KP>PL', 'PL>UD']); // PL>UD: aus dem tiefen Stütz direkt in den Upward Dog (Korrektur 02.12.)
+const ORGANIC = new Set(['PL>DD', 'DD>PL', 'VF>DD', 'DD>VF', 'VF>BE', 'BE>VF', 'BE>PL', 'PL>BE', 'DD>BE', 'BE>DD', 'W1>W2', 'W2>W1', 'W2>TRI', 'TRI>W2', 'LU>LL', 'LL>LU', 'KN>FS', 'FS>KN', 'FS>VF', 'VF>FS', 'FS>DD', 'DD>FS', 'UD>DD', 'DD>UD', 'PL>UA', 'UA>PL', 'SE>RU', 'RU>SE', 'ST>HO', 'HO>ST', 'LU>DD', 'DD>LU', 'W2>LU', 'LU>W2', 'SI>S9', 'S9>SI', 'PL>KP', 'KP>PL', 'PL>UD', 'VB>LU']); // PL>UD: aus dem tiefen Stütz direkt in den Upward Dog (Korrektur 02.12.); VB>LU: großer Schritt zurück in den High Lunge (Bündel B, analog bestätigtem Fold ↔ Low Lunge)
 const parts = (t) => t.split(/,| dann /).length;
 const EDGE_LIST = [];
 EDGES.forEach(e => EDGE_LIST.push(e.concat(['v1'])));
@@ -121,7 +121,7 @@ EDGE_LIST.forEach(([a, b, ab, ba, origin]) => {
 });
 const QW = { 1: 1, 2: 1.4, 3: 2.5 }; // Gewicht bei der Wegwahl: organische Wege bevorzugen
 // Kante mit Prüfergebnis: { ...Kante, text, q, review: 'offen' | 'frei' | 'abgelehnt' }. Korrigierte Texte/Qualität gelten ab Freigabe.
-function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = (er || {})[key] || {}; const q = r.q || e.q; return { ...e, text: r.text || e.text, q, kind: r.kind || (r.q ? (q === 1 ? 'organisch' : 'funktionell') : e.kind), sec: r.sec || (r.q ? Q_SEC[q] : e.sec), review: r.status || 'offen' }; }
+function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = reviewOf(key, er) || {}; const q = r.q || e.q; return { ...e, text: r.text || e.text, q, kind: r.kind || (r.q ? (q === 1 ? 'organisch' : 'funktionell') : e.kind), sec: r.sec || (r.q ? Q_SEC[q] : e.sec), review: r.status || 'offen' }; }
 const GCACHE = new WeakMap(); const G0 = {};
 function graph(er) {
   const k = er || G0; if (GCACHE.has(k)) return GCACHE.get(k);
@@ -172,7 +172,7 @@ const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
 // Gelten nur, solange der Datensatz unverändert ist (Fingerabdruck) und in der App kein eigener Prüfstand gesetzt wurde.
 // Eigene Freigaben, Korrekturen, Ablehnungen oder Feldkorrekturen in der App haben immer Vorrang.
 // scope: nur diese Felder gelten als bestätigt; alles Übrige bleibt abgeleitet gekennzeichnet.
-const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : 'move';
+const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : k.includes('>') ? 'edge' : 'move';
 function dataApproval(key) {
   const a = (LIB ? LIB.approvals || [] : []).find(x => x.key === key); if (!a) return null;
   const rec = reviewRecord(KIND_OF_KEY(key), key); if (!rec || rec.fp !== a.fp) return { ...a, stale: true };
@@ -181,7 +181,7 @@ function dataApproval(key) {
 // Wirksamer Prüfstand: Eintrag aus der App, sonst gültige schriftliche Freigabe
 function reviewOf(key, review) {
   const r = (review || {})[key];
-  if (r && (r.status || Object.keys(r.fields || {}).length)) return r;
+  if (r && (r.status || Object.keys(r.fields || {}).length || r.q != null || r.text != null || r.sec != null)) return r;
   const a = dataApproval(key);
   if (a && !a.stale) return { ...(r || {}), status: 'frei', v: key.startsWith('combo:') ? (BY_COMBO[key.slice(6)] || {}).v || 1 : key.includes('#') ? 1 : (BY_ID[key] || {}).v || 1, via: a.via, scope: a.scope, data: true };
   return r;
@@ -359,8 +359,8 @@ function validate(items, opt, review) {
   const sides = {};
   ms.forEach(({ it, m }, i) => { if (!m || !it.side) return; const x = sides[m.id] = sides[m.id] || { R: [], L: [], name: m.name }; x[it.side].push({ i, dose: it.dose }); });
   Object.values(sides).forEach(x => {
-    if (x.R.length !== x.L.length) add((x.R.length > x.L.length ? x.R : x.L).slice(-1)[0].i, 'prüfbedürftig', 'seite', x.name + ': ' + (x.R.length > x.L.length ? 'links' : 'rechts') + ' fehlt (' + x.R.length + '× rechts, ' + x.L.length + '× links)');
-    else x.R.forEach((r, k) => { const l = x.L[k]; if (r.dose != null && l.dose != null && r.dose !== l.dose) add(l.i, 'prüfbedürftig', 'seite', x.name + ': rechts ' + r.dose + ', links ' + l.dose); });
+    if (x.R.length !== x.L.length && !opt.oneSide) add((x.R.length > x.L.length ? x.R : x.L).slice(-1)[0].i, 'prüfbedürftig', 'seite', x.name + ': ' + (x.R.length > x.L.length ? 'links' : 'rechts') + ' fehlt (' + x.R.length + '× rechts, ' + x.L.length + '× links)');
+    else x.R.forEach((r, k) => { const l = x.L[k]; if (l && r.dose != null && l.dose != null && r.dose !== l.dose) add(l.i, 'prüfbedürftig', 'seite', x.name + ': rechts ' + r.dose + ', links ' + l.dose); });
   });
   // Format: Daily Moves überwiegend dynamisch
   const known = ms.filter(x => x.m).map(x => x.m);
@@ -461,7 +461,8 @@ function comboItems(c, depth) {
 function validateCombo(id, review, libReview, fmt) {
   const c = BY_COMBO[id]; if (!c) return null;
   const { items, open } = comboItems(c);
-  const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3 };
+  // oneSide: die Kombination beschreibt eine Seite, die Gegenseite folgt gespiegelt (Zeit = eine Seite)
+  const opt = { format: fmt || (c.formats || ['F'])[0], realtime: true, level: 3, oneSide: !!c.oneSide };
   const v = validate(items, opt, review);
   const first = items.length ? effItem(items[0], review) : null, last = items.length ? effItem(items[items.length - 1], review) : null;
   const r = reviewOf('combo:' + id, libReview);
