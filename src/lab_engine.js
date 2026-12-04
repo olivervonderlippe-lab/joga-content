@@ -195,6 +195,25 @@ const LABE = (() => {
     return best;
   }
 
+  // ---------- Einheitliches Zeitmodell ----------
+  // Trainingsdauer = Übungszeit inkl. Übergänge und Seitenwechsel (Kern) + optionale kurze Erholung (nur Daily Moves).
+  // Erholung: Sekunden je Pause zwischen zwei Übungen, 0–20; eine rechts/links-Folge derselben Übung zählt als eine Übung.
+  const REST_MAX = 20;
+  const clampRest = (x) => Math.max(0, Math.min(REST_MAX, Math.round(+x || 0)));
+  function exerciseGroups(items) { let n = 0; items.forEach((it, i) => { const p = items[i - 1]; if (!(p && p.id === it.id && p.variant === it.variant && p.side && it.side && p.side !== it.side)) n++; }); return n; }
+  function timing(items, opt, v) {
+    const fmt = opt.format || 'F'; v = v || L.validate(items, { realtime: fmt === 'F', level: 3, ...opt, format: fmt });
+    const exercises = exerciseGroups(items), restPer = fmt === 'M' ? clampRest(opt.restSec) : 0, pauses = Math.max(0, exercises - 1);
+    return { exerciseSec: v.exerciseSec, restPer, pauses, restSec: restPer * pauses, trainSec: v.exerciseSec + restPer * pauses, videoSec: v.videoSec, exercises };
+  }
+  // Videoplanung für Daily Moves/Stretch: Clip-Länge je Übung aus der gewünschten Videodauer (die Übungen werden nicht verlängert)
+  function planVideo(items, opt) {
+    if (opt.format === 'F' || !opt.videoTarget) return { items, note: null };
+    const n = Math.max(1, exerciseGroups(items)), intro = 2, per = Math.max(2, Math.min(12, Math.round((opt.videoTarget - intro) / n)));
+    let seen = 0; const out = items.map((it, i) => { const p = items[i - 1]; const same = p && p.id === it.id && p.variant === it.variant && p.side !== it.side; if (!same) seen++; return { ...it, clip: same ? 0 : per }; });
+    return { items: out, note: 'Videoplanung: ' + n + ' Übungen × ca. ' + per + ' Sek. Clip (Wunsch ' + opt.videoTarget + ' Sek.); Trainingsdauer bleibt unverändert' };
+  }
+
   // ---------- Bewertung einer Folge ----------
   // hard: verletzt eine harte Regel → Folge ist nicht gültig. flags: Abweichung von einem Richtwert, begründbar über ctx.justify[metric].
   function evaluate(items, opt, review, ctx = {}) {
@@ -240,12 +259,12 @@ const LABE = (() => {
     const durs = tl.map(z => z.move).filter(x => x > 0); const mean = durs.reduce((a, b) => a + b, 0) / (durs.length || 1);
     const rhythm = durs.length > 1 ? Math.sqrt(durs.reduce((s, d) => s + (d - mean) ** 2, 0) / durs.length) / mean : 0;
     const planes = []; ms.forEach(m => { if (m) { const p = plane(m.pos); if (planes[planes.length - 1] !== p) planes.push(p); } });
-    const rest = fmt === 'M' ? (opt.restSec || 0) * Math.max(0, items.length - 1) : 0;
-    const trainSec = v.exerciseSec + rest;
+    const tm = timing(items, opt, v);
+    const rest = tm.restSec, trainSec = tm.trainSec;
     const target = opt.targetSec || null; const dev = target ? (trainSec - target) / target : null;
     const orig = originality(items);
     const quality = { dynShare: dynSec / total, holds, passages: kinds.filter(k => k === 'passage').length, kinds, maxHoldRun, motifs: [...motifs], motifDensity: motifs.size / Math.max(1, total / 30), families: fams.size, posChanges, posChangesPerMin: posChanges / (total / 60),
-      rhythm, planes, trainSec, videoSec: v.videoSec, restSec: rest, target, dev, originality: orig };
+      rhythm, planes, trainSec, exerciseSec: v.exerciseSec, videoSec: v.videoSec, restSec: rest, restPer: tm.restPer, pauses: tm.pauses, exercises: tm.exercises, target, dev, originality: orig };
     const flags = []; const F = (metric, text) => flags.push({ metric, text, justified: ctx.justify && ctx.justify[metric] ? ctx.justify[metric] : null });
     if (R.dynShare && quality.dynShare < R.dynShare) F('dynShare', 'Dynamischer Zeitanteil ' + Math.round(quality.dynShare * 100) + ' % inkl. Übergänge und verbindende Durchgangspositionen (Richtwert ≥ ' + R.dynShare * 100 + ' %)');
     if (R.maxDynShare && quality.dynShare > R.maxDynShare) F('dynShare', 'Viel Dynamik für Daily Stretch (' + Math.round(quality.dynShare * 100) + ' %): keine künstliche Dynamisierung');
@@ -358,7 +377,7 @@ const LABE = (() => {
       if (e.kind === 'seq') return seqText(e, fmt, review);
       const m = L.effItem(e.items[0], review), d = L.doseFor(m, fmt, opt) || {};
       return [e.code, m.name + (e.items[0].variant ? ' (' + e.items[0].variant + ')' : ''), 'Stufe ' + e.tier, POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), e.dynamic ? 'dynamisch' : 'gehalten',
-        m.side === 'bi' ? 'beidseitig' : m.side === 'alt' ? 'abwechselnd' : 'je Seite' + (m.sideRef ? ' (' + m.sideRef + ')' : ''),
+        m.side === 'bi' ? 'beidseitig (kein side)' : m.side === 'alt' ? 'abwechselnd (kein side, Dosis je Seite)' : 'je Seite (side R/L, Dosis für diese Seite' + (m.sideRef ? '; ' + m.sideRef : '') + ')',
         d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', 'Familie ' + (m.family || m.fam), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
     }).join('\n');
   }
@@ -403,6 +422,37 @@ const LABE = (() => {
       mid.length > 1 ? 'Zwischenzustände ' + mid.slice(0, -1).join(' → ') : '', 'Seiten: ' + sideTxt, 'Motiv ' + ((c.principles || []).join('/') || '–'),
       'Besonderheit: ' + [c.jogaName, c.note, (c.roles || []).includes('C') ? 'Verbindungselement' : ''].filter(Boolean).join(', '),
       'Dosierung: ' + flex, 'Zeit ca. ' + Math.round(e.sec || 0) + ' Sek. inkl. ' + Math.round(e.transSec || 0) + ' Sek. Übergänge', 'Familie ' + (c.family || '–')].filter(Boolean).join(' | ');
+  }
+  // Strukturelle Prüfung der KI-Schritte vor der Verarbeitung.
+  // dose gilt nur für Einzelbewegungen (M…), rounds nur für Teilsequenzen (T…), side nur für je-Seite-Bewegungen.
+  // Eindeutige Feldfehler werden transparent korrigiert, mehrdeutige Angaben verworfen und gemeldet (nie still übernommen).
+  function normalizeSteps(steps, mn, review) {
+    const by = {}; mn.entries.forEach(e => { by[e.code] = e; });
+    const fixes = [], out = [];
+    (steps || []).forEach((st0, k) => {
+      const st = { ...st0 }, e = by[(st.code || '').trim()], n = k + 1;
+      const num = (x) => x == null || x === '' ? null : (typeof x === 'number' ? x : (/^\d+(\.\d+)?$/.test(String(x).trim()) ? +x : NaN));
+      ['dose', 'rounds', 'breaths'].forEach(f => { const v = num(st[f]); if (Number.isNaN(v)) { fixes.push({ step: n, kind: 'mehrdeutig', text: f + ' „' + st[f] + '“ ist keine Zahl, verworfen' }); st[f] = null; } else st[f] = v; });
+      if (!e) { out.push(st); return; }
+      if (e.kind === 'move') {
+        const m = L.effItem(e.items[0], review), d = L.doseFor(m, mn.format || 'F') || {};
+        if (st.rounds != null && st.rounds !== 1) {
+          if (st.dose == null && d.t === 'w') { fixes.push({ step: n, kind: 'korrigiert', text: m.name + ': rounds ' + st.rounds + ' als Wiederholungen (dose) übernommen – rounds gilt nur für Teilsequenzen' }); st.dose = st.rounds; }
+          else if (st.dose == null) fixes.push({ step: n, kind: 'mehrdeutig', text: m.name + ': rounds ' + st.rounds + ' bei einer Haltebewegung (Sekunden) nicht eindeutig, verworfen – Standarddosis' });
+          else fixes.push({ step: n, kind: 'korrigiert', text: m.name + ': rounds ' + st.rounds + ' neben dose ' + st.dose + ' verworfen – rounds gilt nur für Teilsequenzen' });
+          st.rounds = null;
+        }
+        if (st.side && m.side === 'bi') { fixes.push({ step: n, kind: 'korrigiert', text: m.name + ': side ' + st.side + ' entfernt – beidseitige Bewegung' }); st.side = null; }
+        if (st.side && m.side === 'alt') { fixes.push({ step: n, kind: 'korrigiert', text: m.name + ': side ' + st.side + ' entfernt – Seiten im Wechsel, Dosis gilt je Seite' }); st.side = null; }
+        if (st.side && !['R', 'L'].includes(st.side)) { fixes.push({ step: n, kind: 'mehrdeutig', text: m.name + ': side „' + st.side + '“ unbekannt, verworfen' }); st.side = null; }
+      } else {
+        if (st.dose != null) { fixes.push({ step: n, kind: st.rounds == null && st.dose >= 1 && st.dose <= 3 && Number.isInteger(st.dose) ? 'mehrdeutig' : 'korrigiert', text: e.name + ': dose ' + st.dose + ' bei Teilsequenz verworfen – Schrittdosen sind festgelegt, Wiederholung nur über rounds' }); st.dose = null; }
+        if (st.rounds != null && (st.rounds < 1 || st.rounds > 3 || !Number.isInteger(st.rounds))) { fixes.push({ step: n, kind: 'korrigiert', text: e.name + ': rounds ' + st.rounds + ' auf ' + Math.max(1, Math.min(3, Math.round(st.rounds))) + ' begrenzt (1–3)' }); st.rounds = Math.max(1, Math.min(3, Math.round(st.rounds))); }
+        if (st.side && !e.mirrorable) { fixes.push({ step: n, kind: 'korrigiert', text: e.name + ': side entfernt – Teilsequenz nicht spiegelbar' }); st.side = null; }
+      }
+      out.push(st);
+    });
+    return { steps: out, fixes };
   }
   // KI-Schritte → Bewegungsschritte. Teilsequenzen werden aufgelöst, bei side L gespiegelt.
   function expand(steps, mn, review) {
@@ -487,10 +537,11 @@ const LABE = (() => {
     const nat = pre.map((it, i) => { const m = L.effItem(it, review); const d = m && !it.breaths && L.doseFor(m, fmt, opt); if (!d || it.dose == null || it.once && d.t === 'w') return it;
       const n = L.naturalDose(d, it.dose); if (n !== it.dose) changes.push({ step: i + 1, name: m.name, from: it.dose, to: n, unit: unit(d), reason: it.dose < d.min || it.dose > d.max ? 'außerhalb des Dosisbereichs ' + d.min + '–' + d.max + ' ' + unit(d) : 'auf natürliche Stufe gerundet' });
       return { ...it, dose: n }; });
-    const f = L.fitToTarget(nat, { ...opt, minMoves: nat.length }, review);
+    const tm0 = timing(nat, opt);
+    const f = L.fitToTarget(nat, { ...opt, minMoves: nat.length, targetSec: opt.targetSec ? Math.max(10, opt.targetSec - tm0.restSec) : opt.targetSec }, review);
     const out = f.items.map((x, i) => ({ ...nat[i], ...x }));
     out.forEach((it, i) => { const before = nat[i]; if (it.dose !== before.dose && !(before.dose == null && it.dose != null && false)) { const m = L.effItem(it, review); const d = L.doseFor(m, fmt, opt);
-      changes.push({ step: i + 1, name: m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : ''), from: before.dose, to: it.dose, unit: unit(d), reason: before.dose == null ? 'keine Dosis angegeben, Standardwert' : 'an die Zieldauer angepasst (' + (opt.targetSec || '–') + ' Sek.)' }); } });
+      changes.push({ step: i + 1, name: m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : ''), from: before.dose, to: it.dose, unit: unit(d), reason: before.dose == null ? 'keine Dosis angegeben, Standardwert' : 'an die Zieldauer angepasst (' + (opt.targetSec || '–') + ' Sek.' + (tm0.restSec ? ', davon ' + tm0.restSec + ' Sek. Erholung' : '') + ')' }); } });
     return { items: out, notes: f.notes, changes };
   }
   // Widersprüche zwischen Wunschtext und gewählten Vorgaben erkennen (wird angezeigt, nicht still ignoriert)
@@ -542,7 +593,10 @@ const LABE = (() => {
     if (it.breaths) return it.breaths + ' Atemzüge';
     const d = L.doseFor(m, fmt) || {};
     if (it.once) return '1× (eine Ausführung' + (d.t === 's' && it.dose ? ', ca. ' + it.dose + ' Sek.' : '') + ')';
-    return it.dose != null ? it.dose + (d.t === 'w' ? ' Wdh.' : ' Sek.') + (it.side ? ' ' + (it.side === 'R' ? 'rechts' : 'links') : '') : (d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–');
+    if (!d.t) return '–';
+    const val = it.dose != null ? it.dose : null, u = d.t === 'w' ? ' Wdh.' : ' Sek.';
+    const per = it.side ? (it.side === 'R' ? ' rechts' : ' links') : m.side === 'alt' ? ' je Seite (im Wechsel, beide Seiten in diesem Schritt)' : m.side === 'js' ? ' je Seite (beide Seiten in diesem Schritt)' : m.count === 'Zyklen' ? ' Zyklen (hin und zurück = 1)' : m.count === 'gesamt' && d.t === 'w' ? ' insgesamt' : '';
+    return (val != null ? val : d.min + '–' + d.max) + u + per;
   }
   // Faktische Darstellung der tatsächlichen Sequenz für das Review
   function reviewText(items, ev, opt, review) {
@@ -552,21 +606,65 @@ const LABE = (() => {
       if (i > 0) { const t = v.trans[i - 1] || {}; if ((t.steps || []).length || t.sideSwitch) lines.push('   ↳ ' + (t.sideSwitch ? 'Seitenwechsel; ' : '') + ((t.steps || []).map(x => x.text).join(', dann ') || 'direkt')); }
       const k = q.kinds[i] === 'dyn' ? 'Bewegung' : q.kinds[i] === 'passage' ? 'Durchgang' : 'gehalten';
       lines.push((i + 1) + '. ' + m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : '') + ' – ' + doseWords(it, m, fmt) + ' – ' + k + ' – danach ' + stName(m.endState || m.state, L.endPos(m)) + (it.note ? ' – Hinweis: ' + it.note : '') + (it.repair ? ' – von der App eingefügt' : '')); });
-    const metrics = 'Trainingsdauer ' + Math.round(q.trainSec) + ' Sek. (Ziel ' + (opt.targetSec || '–') + '), Video ' + Math.round(v.videoSec) + ' Sek., dynamischer Anteil ' + Math.round(q.dynShare * 100) + ' %, gehalten ' + q.holds + ' (max. ' + q.maxHoldRun + ' am Stück), Familien ' + q.families + ', Motive ' + (q.motifs.join(', ') || '–') + ', Ebenen ' + q.planes.join(' → ') + ', Positionsschritte ' + q.posChanges + ', Nähe zur Referenz ' + Math.round(q.originality.share * 100) + ' %';
-    const notes = ev.hard.map(h => 'harte Regel: ' + h.text).concat(ev.flags.map(f => 'Richtwert: ' + f.text)).join('; ');
+    const time = 'Trainingsdauer ' + Math.round(q.trainSec) + ' Sek. (Übungszeit ' + Math.round(q.exerciseSec) + (q.restSec ? ' + Erholung ' + q.restSec : '') + '; Ziel ' + (opt.targetSec || '–') + ', Korridor ±' + Math.round((RULES[fmt] || RULES.F).corridor * 100) + ' %)';
+    const metrics = fmt === 'F'
+      ? time + ', dynamischer Anteil ' + Math.round(q.dynShare * 100) + ' %, gehalten ' + q.holds + ' (max. ' + q.maxHoldRun + ' am Stück), Familien ' + q.families + ', Motive ' + (q.motifs.join(', ') || '–') + ', Ebenen ' + q.planes.join(' → ') + ', Positionsschritte ' + q.posChanges + ', Nähe zur Referenz ' + Math.round(q.originality.share * 100) + ' %'
+      : time + ', Übungen ' + q.exercises + ' (rechts/links derselben Übung zählt als eine), Ebenen ' + q.planes.join(' → ') + ', Positionsschritte ' + q.posChanges;
+    // Nur Hinweise, die für das Format gelten (keine Dynamik-Richtwerte für Daily Moves/Stretch)
+    const notes = ev.hard.map(h => 'harte Regel: ' + h.text).concat(ev.flags.filter(f => fmt === 'F' || !['dynShare', 'holds', 'motiv', 'eigenstaendigkeit'].includes(f.metric)).map(f => 'Richtwert: ' + f.text)).join('; ');
     return { sequence: lines.join('\n'), metrics, notes, criteria: CRITERIA[fmt].join('; ') };
   }
-  // Auswahl zwischen Original und Revision: eine ungültige Revision ersetzt nie ein gültiges Original;
-  // bei zwei gültigen gewinnt die bessere Review-Gesamtnote, bei Gleichstand bleibt das Original.
+  // Vorgabenverletzungen (objektiv): Zeitkorridor, Seitenbilanz, Format (aus der Bewertung)
+  function violations(ev) {
+    const v = [];
+    ev.flags.filter(f => f.metric === 'zeit').forEach(f => v.push('Zeitkorridor: ' + f.text));
+    ev.hard.forEach(h => v.push('harte Regel: ' + h.text));
+    return v;
+  }
+  // Note aus den Kriterien (Mittelwert, eine Nachkommastelle) – stabiler als eine einzelne Gesamtnote
+  const reviewScore = (rv) => { const c = ((rv || {}).criteria || []).map(x => +x.score).filter(x => x >= 1 && x <= 5); return c.length ? Math.round(c.reduce((a, b) => a + b, 0) / c.length * 10) / 10 : (rv && rv.overall) || 0; };
+  // Einstufung des Ergebnisses: technisch gültig heißt nicht veröffentlichungsreif
+  function readiness(valid, viol, rv) {
+    if (!valid) return { level: 'ungültig', text: 'Technisch ungültig' };
+    const sc = reviewScore(rv), high = ((rv || {}).weaknesses || []).filter(w => w.severity === 'hoch' && !w.dropped).length;
+    if (viol.length) return { level: 'vorgaben', text: 'Technisch gültig, verletzt Vorgaben: ' + viol.join('; ') };
+    if (!rv) return { level: 'ungeprüft', text: 'Technisch gültig, ohne Review' };
+    if (sc >= 4 && !high) return { level: 'überzeugend', text: 'Überzeugend (' + sc + ')' };
+    if (sc >= 3 && !high) return { level: 'brauchbar', text: 'Brauchbar mit Schwächen (' + sc + ')' };
+    return { level: 'schwach', text: 'Erhebliche Schwächen (' + sc + ') – nicht veröffentlichungsreif' };
+  }
+  // Auswahl Original vs. Revision, getrennt nach (1) technischer Gültigkeit, (2) Einhaltung der Vorgaben, (3) kreativer Qualität.
+  // Eine ungültige Revision ersetzt nie ein gültiges Original; eine Revision mit neuer Vorgabenverletzung ersetzt kein passendes Original;
+  // eine bessere Note zählt nur ab einem deutlichen Abstand (≥ 0,5).
+  const MARGIN = 0.5;
   function pickBetter(orig, rev) {
     if (!rev) return { pick: 'original', why: 'keine Revision' };
     if (orig.valid && !rev.valid) return { pick: 'original', why: 'Revision technisch ungültig, gültiges Original bleibt' };
     if (!orig.valid && rev.valid) return { pick: 'revision', why: 'Original technisch ungültig, Revision gültig' };
     if (!orig.valid && !rev.valid) return rev.hard < orig.hard ? { pick: 'revision', why: 'beide ungültig, Revision mit weniger harten Verstößen' } : { pick: 'original', why: 'beide ungültig, Original nicht schlechter' };
-    const so = orig.overall || 0, sr = rev.overall || 0;
-    if (sr > so) return { pick: 'revision', why: 'Revision im Review besser bewertet (' + sr + ' statt ' + so + ')' };
-    if (sr === so && (rev.high || 0) < (orig.high || 0)) return { pick: 'revision', why: 'gleiche Gesamtnote, weniger schwere Schwächen' };
-    return { pick: 'original', why: sr === so ? 'gleiche Bewertung, Original bleibt (weniger Eingriff)' : 'Original besser bewertet (' + so + ' statt ' + sr + ')' };
+    const vo = (orig.violations || []).length, vr = (rev.violations || []).length;
+    if (vr > vo) return { pick: 'original', why: 'Revision verletzt Vorgaben, die das Original einhält (' + rev.violations.join('; ') + ')' };
+    if (vr < vo) return { pick: 'revision', why: 'Revision hält Vorgaben ein, die das Original verletzt (' + orig.violations.join('; ') + ')' };
+    const so = orig.score || 0, sr = rev.score || 0;
+    if (sr >= so + MARGIN) return { pick: 'revision', why: 'Revision deutlich besser bewertet (' + sr + ' statt ' + so + ')' };
+    if (sr > so && (rev.high || 0) < (orig.high || 0)) return { pick: 'revision', why: 'Revision behebt schwere Schwächen bei besserer Note (' + sr + ' statt ' + so + ')' };
+    return { pick: 'original', why: sr > so ? 'Revision nur geringfügig besser (' + sr + ' statt ' + so + '), Original bleibt' : 'Original gleich gut oder besser bewertet (' + so + ' gegenüber ' + sr + ')' };
+  }
+  // Review-Kritik, die der Formatlogik widerspricht, wird verworfen (dokumentiert), statt eine Revision auszulösen
+  const OFF_FORMAT = { S: /(mehr|zu wenig|fehlende|geringe[rn]?) dynami|dynamischer anteil|zu viele (halte|gehalten)|zu viele statische|choreograf/i, M: /choreograf|motiv (fehlt|nicht sichtbar)|kein (fluss|flow)|flow fehlt/i, F: null };
+  function screenWeaknesses(rv, fmt) {
+    const re = OFF_FORMAT[fmt];
+    (rv.weaknesses || []).forEach(w => { if (re && re.test((w.issue || '') + ' ' + (w.fix || ''))) { w.dropped = 'widerspricht der Formatlogik ' + ({ M: 'Daily Moves', S: 'Daily Stretch' })[fmt]; } });
+    return rv;
+  }
+  // Revision nur, wenn sie sinnvoll ist: Entwurf nicht tragfähig UND eine konkret korrigierbare schwere Schwäche, oder Leitidee/Sequenz grundsätzlich ungeeignet
+  function revisionNeed(rv) {
+    const ws = (rv.weaknesses || []).filter(w => !w.dropped);
+    if (rv.assessment === 'ungeeignet') return { revise: true, why: 'Leitidee oder Sequenz grundsätzlich ungeeignet' };
+    if (rv.assessment === 'tragfähig') return { revise: false, why: 'Entwurf tragfähig' };
+    const fix = ws.filter(w => w.severity === 'hoch' && w.correctable !== false);
+    if (fix.length) return { revise: true, why: fix.length + ' konkret korrigierbare schwere Schwäche(n)' };
+    return { revise: false, why: ws.length ? 'nur mittlere oder geringe Kritik' : 'keine verbleibende Kritik' };
   }
   // Häufigkeit der Bewegungen in den letzten Läufen (für den weichen Ausgleich im Menü)
   function usageFrom(runs, n) { const u = {}; (runs || []).slice(0, n || 10).forEach(r => ((r.result || {}).items || []).forEach(it => { u[it.id] = (u[it.id] || 0) + 1; })); return u; }
@@ -579,6 +677,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { repeatable, CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { timing, planVideo, clampRest, exerciseGroups, normalizeSteps, violations, reviewScore, readiness, screenWeaknesses, revisionNeed, repeatable, CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

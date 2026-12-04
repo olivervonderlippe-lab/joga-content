@@ -102,7 +102,7 @@ Technische Hinweise: ${p.notes || 'keine'}
 Kriterien für dieses Format (je 1–5): ${p.criteria}
 Übergreifend: keine erfundenen Ausführungen; keine Aufforderung zu unkontrollierten Bewegungen; keine unbelegten physiologischen Wirkungen oder Heilversprechen; Beschreibung muss zur tatsächlichen Ausführung passen; keine Schönschreibung einer schwachen Sequenz.
 ${p.language ? 'Sprachliche Funde der App: ' + p.language : ''}
-Regeln: ehrlich und konkret. Schwächen mit Schrittnummern und einer umsetzbaren Lösungsrichtung, die nur Menübausteine braucht. verdict „überarbeiten“, wenn eine Schwäche hoch ist oder die Gesamtnote unter 4 liegt; sonst „behalten“. Prüfe, ob die Leitidee selbst tragfähig ist. description beschreibt sachlich, was tatsächlich passiert (Positionen, Bewegungen, Dosis, Ablauf), ohne Wirkversprechen. ${p.format === 'F' ? 'Mini Flow ist Choreografie.' : 'Kein Maßstab für Choreografie: ' + p.formatName + ' wird nach Nutzen und Ablauf bewertet.'}`;
+Regeln: ehrlich und konkret. Bewerte NUR nach den genannten Kriterien und Messwerten. Erfinde keine eigenen Grenzwerte oder Formatregeln (z. B. keine Höchstzahl an Haltungen oder Mindestanteil an Dynamik, wenn sie hier nicht stehen). Rechts und links derselben Übung sind eine Übung. ${p.format === 'S' ? 'Daily Stretch darf überwiegend oder vollständig aus gehaltenen Positionen bestehen; Dynamik ist kein Kriterium. ' : ''}${p.format === 'M' ? 'Daily Moves sind eigenständige Übungen; Fluss oder Choreografie sind kein Kriterium. ' : ''}Schwächen mit Schrittnummern, Schweregrad und einer umsetzbaren Lösungsrichtung, die nur Menübausteine braucht; geringfügige Geschmacksfragen höchstens als „gering“. assessment: tragfähig, korrigierbar oder ungeeignet. verdict „überarbeiten“ nur bei konkret korrigierbarer schwerer Schwäche oder ungeeigneter Leitidee; sonst „behalten“. Prüfe, ob die Leitidee selbst tragfähig ist. description beschreibt sachlich, was tatsächlich passiert (Positionen, Bewegungen, Dosis, Ablauf), ohne Wirkversprechen. ${p.format === 'F' ? 'Mini Flow ist Choreografie.' : 'Kein Maßstab für Choreografie: ' + p.formatName + ' wird nach Nutzen und Ablauf bewertet.'}`;
   if (type === 'labText') return `Aufgabe: Nur das Feld „${p.field}“ neu formulieren${p.style ? ' (' + p.style + ')' : ''}. Bewegungen bleiben unverändert.
 Aktueller Content: ${JSON.stringify(p.current)}
 Statement-Bibliothek (Stilreferenz): 
@@ -157,9 +157,14 @@ export const SCHEMAS = {
   labChoreo: {
     type: 'object',
     properties: {
-      steps: { type: 'array', minItems: 2, maxItems: 16, items: { type: 'object', properties: { code: S, rounds: { type: ['number', 'null'] }, side: { type: ['string', 'null'], enum: ['R', 'L', null] }, dose: { type: ['number', 'null'] }, breaths: { type: ['number', 'null'] },
+      steps: { type: 'array', minItems: 2, maxItems: 16, items: { type: 'object', properties: { code: S,
+        rounds: { type: ['number', 'null'], description: 'NUR für Teilsequenzen (T…): wie oft der ganze Block läuft, 1–3. Bei Einzelbewegungen immer null.' },
+        side: { type: ['string', 'null'], enum: ['R', 'L', null], description: 'NUR für je-Seite-Bewegungen (Seite: je Seite) und spiegelbare Teilsequenzen. Bei beidseitigen und abwechselnden Bewegungen null.' },
+        dose: { type: ['number', 'null'], description: 'NUR für Einzelbewegungen (M…): Wiederholungen oder Sekunden gemäß Dosisbereich; bei je-Seite-Bewegungen für diese Seite, bei abwechselnden je Seite. Bei Teilsequenzen null.' },
+        breaths: { type: ['number', 'null'] },
         function: { type: 'string', enum: ['Bewegung', 'Durchgang', 'Halten', 'Verbindung', 'Pause'] }, why: S }, required: ['code', 'function', 'why'] } },
-      realization: { type: 'string', description: 'Wie die Sequenz die Leitidee umsetzt' }, oneSided: { type: 'boolean' }, restSec: { type: ['number', 'null'] },
+      realization: { type: 'string', description: 'Wie die Sequenz die Leitidee umsetzt' }, oneSided: { type: 'boolean' },
+      restSec: { type: ['number', 'null'], description: 'Nur Daily Moves: Sekunden je kurzer Erholung zwischen zwei Übungen (0–20). Keine Gesamtzeit. null = keine Erholung.' },
       justify: { type: 'object', properties: { dynShare: S, holds: S, zeit: S, motiv: S, eigenstaendigkeit: S } },
       changes: { type: 'array', items: { type: 'object', properties: { what: S, why: S }, required: ['what', 'why'] } }, leitChange: { type: ['string', 'null'] },
     },
@@ -170,11 +175,13 @@ export const SCHEMAS = {
     properties: {
       criteria: { type: 'array', items: { type: 'object', properties: { name: S, score: { type: 'number' }, note: S }, required: ['name', 'score', 'note'] } },
       overall: { type: 'number' }, strengths: SA,
-      weaknesses: { type: 'array', items: { type: 'object', properties: { issue: S, steps: { type: 'array', items: { type: 'number' } }, fix: S, severity: { type: 'string', enum: ['hoch', 'mittel', 'gering'] } }, required: ['issue', 'fix', 'severity'] } },
+      weaknesses: { type: 'array', items: { type: 'object', properties: { issue: S, steps: { type: 'array', items: { type: 'number' } }, fix: S, severity: { type: 'string', enum: ['hoch', 'mittel', 'gering'] },
+        correctable: { type: 'boolean', description: 'Mit den Menübausteinen konkret behebbar?' } }, required: ['issue', 'fix', 'severity', 'correctable'] } },
+      assessment: { type: 'string', enum: ['tragfähig', 'korrigierbar', 'ungeeignet'], description: 'tragfähig = so verwendbar; korrigierbar = konkrete Schwächen gezielt behebbar; ungeeignet = Leitidee oder Sequenz grundsätzlich nicht geeignet' },
       ideaViable: { type: 'boolean' }, ideaNote: S, language: SA, verdict: { type: 'string', enum: ['behalten', 'überarbeiten'] },
       description: { type: 'string', description: 'Sachliche Beschreibung der tatsächlichen Sequenz' },
     },
-    required: ['criteria', 'overall', 'strengths', 'weaknesses', 'ideaViable', 'verdict', 'description'],
+    required: ['criteria', 'overall', 'strengths', 'weaknesses', 'assessment', 'ideaViable', 'verdict', 'description'],
   },
   labText: { type: 'object', properties: { value: { type: ['string', 'array'], items: S }, alternatives: SA }, required: ['value'] },
 };

@@ -88,16 +88,21 @@ async function lpPipeline(p, state, save) {
     // 3. Sequenz (KI) und 4. Prüfung mit ideeerhaltender Reparatur; bei verbleibenden harten Verstößen genau ein zweiter Versuch
     const base = { format: p.format, formatName: fmtName, leit: { title: rec.leit.title, idea: rec.leit.idea, principle: rec.leit.principle, motif: rec.leit.motif, character: rec.leit.character, structure: rec.leit.structure, dynamics: rec.leit.dynamics, sides: rec.leit.sides, dose: rec.leit.dose, distinct: rec.leit.distinct, avoid: rec.leit.avoid },
       level: ['', 'einfach', 'mittel', 'advanced'][p.level], targetLabel, realtime: p.format === 'F', sideMode: lpSideMode(p), formatLogic: LP_LOGIC[p.format], guide: LP_GUIDE[p.format], menu: menuTxt };
+    // Prüfkette für einen KI-Entwurf. Alle Zeit- und Qualitätswerte stammen aus EINER abschließenden Bewertung der finalen Schritte.
     const check = (choreo) => {
-      const ex = LABE.expand((choreo.steps || []).map(s => ({ code: s.code, side: s.side, dose: s.dose, breaths: s.breaths, fn: s.function })), mn, rv);
+      const norm = LABE.normalizeSteps(choreo.steps || [], mn, rv);
+      const ex = LABE.expand(norm.steps.map(s => ({ code: s.code, side: s.side, dose: s.dose, breaths: s.breaths, rounds: s.rounds, fn: s.function })), mn, rv);
       ex.items = ex.items.map(x => ({ ...x, kiDose: x.dose }));
       const ctx = { oneSided: p.sides === 'einseitig', justify: choreo.justify || {}, referenceVariation: false };
-      const o2 = { ...opt, restSec: choreo.restSec != null ? choreo.restSec : opt.restSec };
+      const restAsked = choreo.restSec != null ? choreo.restSec : opt.restSec;
+      const o2 = { ...opt, restSec: LABE.clampRest(restAsked), videoTarget: p.format === 'F' ? null : p.videoSec };
+      const restFix = restAsked != null && +restAsked !== o2.restSec ? [{ step: null, kind: 'korrigiert', text: 'restSec ' + restAsked + ' auf ' + o2.restSec + ' Sek. je Pause begrenzt (0–20, keine Gesamtzeit)' }] : [];
       const fit = LABE.fitDoses(ex.items, o2, rv);
       const rep = LABE.repair(fit.items, o2, rv, mn, ctx);
       const fit2 = rep.log.length ? LABE.fitDoses(rep.items, o2, rv) : { items: rep.items, notes: [], changes: [] };
-      const ev = LABE.evaluate(fit2.items, o2, rv, ctx);
-      return { items: fit2.items, expandLog: ex.log, origin: ex.origin, doseNotes: fit.notes.concat(fit2.notes), doseChanges: fit.changes.concat(fit2.changes.map(c => ({ ...c, afterRepair: true }))), repairs: rep.log, ev, opt: o2 };
+      const vp = LABE.planVideo(fit2.items, o2);
+      const ev = LABE.evaluate(vp.items, o2, rv, ctx);
+      return { items: vp.items, expandLog: ex.log, stepFixes: norm.fixes.concat(restFix), videoNote: vp.note, origin: ex.origin, doseNotes: fit.notes.concat(fit2.notes), doseChanges: fit.changes.concat(fit2.changes.map(c => ({ ...c, afterRepair: true }))), repairs: rep.log, ev, opt: o2, violations: LABE.violations(ev) };
     };
     const choreo1 = await stage('Sequenz', async (call) => (await call('labChoreo', base)).json);
     const timed = (name, choreo, label) => { const t0 = Date.now(); const res = check(choreo); rec.stages.push({ name, status: 'fertig', ms: Date.now() - t0, cost: 0, usage: [], note: (res.ev.valid ? 'gültig' : res.ev.hard.length + ' harte Verstöße') + ', ' + res.repairs.length + ' Reparaturen' }); push(); return { choreo, res, label }; };
@@ -109,7 +114,7 @@ async function lpPipeline(p, state, save) {
     }
     const best = tries.slice().sort((a, b) => lpRank(a.res.ev) - lpRank(b.res.ev))[0];
     const pack = (t, label) => { const v = t.res.ev.v; return {
-      chosen: label || t.label, choreo: t.choreo, items: t.res.items, repairs: t.res.repairs, expandLog: t.res.expandLog, doseNotes: t.res.doseNotes, doseChanges: t.res.doseChanges,
+      chosen: label || t.label, choreo: t.choreo, items: t.res.items, repairs: t.res.repairs, expandLog: t.res.expandLog, stepFixes: t.res.stepFixes, videoNote: t.res.videoNote, violations: t.res.violations, restPer: t.res.opt.restSec, doseNotes: t.res.doseNotes, doseChanges: t.res.doseChanges,
       valid: t.res.ev.valid, hard: t.res.ev.hard, flags: t.res.ev.flags, quality: t.res.ev.quality, tiers: t.res.ev.tiers,
       trans: v.trans.map(x => ({ text: (x.steps || []).map(s => s.text).join(', dann '), sideSwitch: !!x.sideSwitch, route: x.route })),
       timeline: v.timeline.map(z => ({ move: z.move, trans: z.trans, side: z.side, total: z.total })), exerciseSec: v.exerciseSec, videoSec: v.videoSec }; };
@@ -121,28 +126,30 @@ async function lpPipeline(p, state, save) {
     const langOf = (choreo) => LABE.languageCheck([['Leitidee', [rec.leit.idea, rec.leit.principle, rec.leit.structure, rec.leit.dynamics, rec.leit.character].join(' ')], ['Begründung', choreo.realization], ['Schritte', (choreo.steps || []).map(x => x.why).join(' ')]]);
     const doReview = (name, t) => stage(name, async (call) => { const tx = LABE.reviewText(t.res.items, t.res.ev, t.res.opt, rv); const lang = langOf(t.choreo);
       const d = await call('labReview', { format: p.format, formatName: fmtName, leit: leitShort, brief, ...tx, language: lang.join('; ') }, name);
-      const j = d.json; return { ...j, overall: Math.max(1, Math.min(5, +j.overall || 0)), high: (j.weaknesses || []).filter(w => w.severity === 'hoch').length, appLanguage: lang, descLanguage: LABE.languageCheck([['Beschreibung', j.description]]) }; });
+      const j = LABE.screenWeaknesses(d.json, p.format);
+      return { ...j, overall: Math.max(1, Math.min(5, +j.overall || 0)), score: LABE.reviewScore(j), high: (j.weaknesses || []).filter(w => w.severity === 'hoch' && !w.dropped).length, appLanguage: lang, descLanguage: LABE.languageCheck([['Beschreibung', j.description]]) }; });
     try {
       rec.review = await doReview('Review', best);
-      const needRev = rec.review.verdict === 'überarbeiten' || rec.review.high > 0;
-      let choice = { pick: 'original', why: 'Review: behalten (Gesamtnote ' + rec.review.overall + ', keine schwere Schwäche)' };
-      if (needRev) {
+      rec.revisionNeed = LABE.revisionNeed(rec.review);
+      let choice = { pick: 'original', why: 'Keine Revision: ' + rec.revisionNeed.why };
+      if (rec.revisionNeed.revise) {
         const orig = (best.choreo.steps || []).map(x => x.code + (x.side ? ' ' + x.side : '') + (x.dose != null ? ' ' + x.dose : '') + (x.rounds > 1 ? ' ×' + x.rounds : '')).join(', ');
         const revCh = await stage('Revision', async (call) => (await call('labChoreo', { ...base, revision: { original: orig,
-          strengths: (rec.review.strengths || []).join('; ') || '–', weaknesses: (rec.review.weaknesses || []).map(w => (w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : '') + w.issue + ' → ' + w.fix + ' (' + w.severity + ')').join('; '),
+          strengths: (rec.review.strengths || []).join('; ') || '–', weaknesses: (rec.review.weaknesses || []).filter(w => !w.dropped).map(w => (w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : '') + w.issue + ' → ' + w.fix + ' (' + w.severity + ')').join('; '),
           ideaViable: rec.review.ideaViable !== false, ideaNote: rec.review.ideaNote || '' } }, 'Revision')).json);
         const revT = timed('Prüfung Revision', revCh, 'Revision');
         rec.revision = { ...pack(revT, 'Revision'), changes: revCh.changes || [], leitChange: revCh.leitChange || null };
         if (revT.res.ev.valid) rec.review2 = await doReview('Review Revision', revT);
-        choice = LABE.pickBetter({ valid: best.res.ev.valid, hard: best.res.ev.hard.length, overall: rec.review.overall, high: rec.review.high },
-          { valid: revT.res.ev.valid, hard: revT.res.ev.hard.length, overall: (rec.review2 || {}).overall, high: (rec.review2 || {}).high });
+        choice = LABE.pickBetter({ valid: best.res.ev.valid, hard: best.res.ev.hard.length, violations: best.res.violations, score: rec.review.score, high: rec.review.high },
+          { valid: revT.res.ev.valid, hard: revT.res.ev.hard.length, violations: revT.res.violations, score: (rec.review2 || {}).score, high: (rec.review2 || {}).high });
         if (choice.pick === 'revision') rec.result = rec.revision;
       }
       rec.selection = choice;
       rec.finalReview = choice.pick === 'revision' ? rec.review2 : rec.review;
       rec.finalDescription = (rec.finalReview || {}).description || null;
+      rec.readiness = LABE.readiness(rec.result.valid, rec.result.violations || [], rec.finalReview);
       rec.status = rec.result.valid ? 'gültig' : 'nicht gültig';
-    } catch (e) { rec.reviewError = e.message; rec.selection = { pick: 'original', why: 'Review/Revision abgebrochen, technisch geprüfter Entwurf bleibt' }; }
+    } catch (e) { rec.reviewError = e.message; rec.selection = { pick: 'original', why: 'Review/Revision abgebrochen, technisch geprüfter Entwurf bleibt' }; rec.readiness = LABE.readiness(rec.result.valid, rec.result.violations || [], null); }
     if (rec.status === 'läuft') rec.status = rec.result.valid ? 'gültig' : 'nicht gültig';
   } catch (e) {
     rec.status = 'abgebrochen'; if (!e.handled) rec.error = e.message;
@@ -157,22 +164,27 @@ const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Da
 function LabPipeline({ state, update }) {
   const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
   const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
+  const [wishOk, setWishOk] = useState(false); // Nutzer hat einen unpassenden oder widersprüchlichen Wunsch ausdrücklich bestätigt
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
   const runs = state.labEngineRuns || [];
   const save = (r) => update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40) }));
   const go = async (mode) => {
-    if (busy) return; setBusy(true);
-    const p = lpResolve(form, mode, (runs[0] || {}).params);
+    if (busy) return;
+    if (mode !== 'komplett' && wishBlocked) return;
+    setBusy(true);
+    const p = { ...lpResolve(form, mode, (runs[0] || {}).params), wishFormat: form.wish && mode !== 'komplett' ? wishFrom : null, wishConfirmed: !!(form.wish && wishOk && mode !== 'komplett') };
     let first = true;
     await lpPipeline(p, state, (r) => { save(r); if (first) { setOpenId(r.id); first = false; } });
     setBusy(false);
   };
   const f = (k, v) => setForm({ ...form, [k]: v });
-  const setFormat = (v) => { setForm({ ...form, format: v, dur: v ? LP_DEFAULT[v] : null }); };
+  const setFormat = (v) => { setForm({ ...form, format: v, dur: v ? LP_DEFAULT[v] : null }); setWishOk(false); };
   const chips = (opts, k, withFree) => <div className="row wrap" style={{ margin: '4px 0' }}>{withFree && <Tag on={form[k] == null} onClick={() => f(k, null)}>frei</Tag>}{opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <Tag key={v} on={form[k] === v} onClick={() => f(k, v)}>{l}</Tag>; })}</div>;
   const fmt = form.format, unitMin = fmt && fmt !== 'F';
   const preview = lpResolve(form, 'gezielt', null);
-  const stale = form.wish && wishFrom && wishFrom !== fmt;
+  const stale = !!(form.wish && wishFrom && wishFrom !== fmt);
+  const wishConflict = !!(form.wish && fmt && preview.conflicts.length);
+  const wishBlocked = (stale || wishConflict) && !wishOk;
   const cur = runs.find(r => r.id === openId);
   const show = (k) => form[k] == null ? 'frei' : k === 'format' ? labFmtName(form[k]) : k === 'level' ? ['', 'einfach', 'mittel', 'advanced'][form[k]] : form[k];
   return <div data-lp style={{ marginTop: 10 }}>
@@ -190,13 +202,17 @@ function LabPipeline({ state, update }) {
             onChange={e => f('dur', e.target.value === '' ? null : LABE.clampDur(fmt, unitMin ? +e.target.value * 60 : +e.target.value))} /></div></>}
       {fmt && fmt !== 'F' && <><div className="meta">Videodauer (15–60 Sek.)</div>{chips(LP_VIDEO.map(v => [v, v + ' Sek.']), 'videoSec', true)}</>}
       <div className="meta">Seiten</div>{chips(['symmetrisch', 'einseitig'], 'sides')}
-      <input placeholder="Wunsch (optional), z. B. „mit Pendel“" value={form.wish} onChange={e => { f('wish', e.target.value); setWishFrom(fmt); }} style={{ width: '100%', marginTop: 4 }} data-lp-wish />
-      {stale && <div style={{ fontSize: 12, color: LAB_PROV_COL.abgeleitet }}>Der Wunsch wurde für {labFmtName(wishFrom)} geschrieben. Bitte prüfen. <a onClick={() => { f('wish', ''); setWishFrom(null); }} style={{ textDecoration: 'underline', cursor: 'pointer' }}>Wunsch leeren</a></div>}
+      <textarea placeholder="Wunsch (optional), z. B. „mit Pendel“" value={form.wish} rows={2} onChange={e => { f('wish', e.target.value); setWishFrom(fmt); setWishOk(false); }} style={{ width: '100%', marginTop: 4 }} data-lp-wish />
+      {(stale || wishConflict) && <div data-lp-wishcheck style={{ fontSize: 12, color: wishOk ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen, border: '1px solid currentColor', borderRadius: 6, padding: 6, marginTop: 4 }}>
+        {stale && <div>Dieser Wunsch wurde für {labFmtName(wishFrom) || 'ein anderes Format'} geschrieben, gewählt ist {labFmtName(fmt) || 'kein Format'}.</div>}
+        {wishConflict && <div>Widerspruch: {preview.conflicts.join(' · ')}</div>}
+        {wishOk ? <div>Wunsch ausdrücklich bestätigt. Die Vorgaben haben Vorrang, die KI benennt den Widerspruch.</div>
+          : <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><Btn small onClick={() => { f('wish', ''); setWishFrom(null); }}>Wunsch entfernen</Btn><Btn small onClick={() => setWishOk(true)}>Trotzdem verwenden</Btn><span>oder den Text oben ändern</span></div>}</div>}
       <div data-lp-applies style={{ fontSize: 12, marginTop: 6 }}><b>Es gilt:</b> {LP_FIELDS.filter(([k]) => k !== 'videoSec' || (fmt && fmt !== 'F')).map(([k, l]) => l + ' ' + (k === 'dur' ? (form.dur == null ? 'frei' : fmt === 'F' ? form.dur + ' Sek.' : form.dur / 60 + ' Min.') : k === 'videoSec' ? (form.videoSec == null ? 'frei' : form.videoSec + ' Sek.') : show(k))).join(' · ')} · Seiten {form.sides}{form.wish ? ' · Wunsch: „' + form.wish + '“' : ''}</div>
-      {preview.conflicts.length > 0 && fmt && <div data-lp-conflicts style={{ fontSize: 12, color: LAB_PROV_COL.offen, marginTop: 4 }}>Widerspruch erkannt: {preview.conflicts.join(' · ')}. Die Vorgaben haben Vorrang, die KI muss den Widerspruch benennen.</div>}
+      {wishBlocked && <div data-lp-conflicts style={{ fontSize: 12, color: LAB_PROV_COL.offen, marginTop: 4 }}>Generieren und „Überraschen – Vorgaben bleiben“ sind gesperrt, bis der Wunsch angepasst, entfernt oder bestätigt ist.</div>}
       <div className="row wrap" style={{ marginTop: 8, gap: 6 }}>
-        <Btn kind="primary" onClick={() => go('gezielt')}>{busy ? 'Läuft …' : 'Generieren'}</Btn>
-        <Btn onClick={() => go('vorgaben')}>Überraschen – Vorgaben bleiben</Btn>
+        <Btn kind="primary" disabled={wishBlocked} onClick={() => go('gezielt')}>{busy ? 'Läuft …' : 'Generieren'}</Btn>
+        <Btn disabled={wishBlocked} onClick={() => go('vorgaben')}>Überraschen – Vorgaben bleiben</Btn>
         <Btn onClick={() => go('komplett')}>Vollständig überraschen</Btn></div>
       <div className="hint" style={{ marginTop: 4 }}>Generieren: „frei“ entwickelt die KI selbst. Überraschen – Vorgaben bleiben: gesetzte Felder gelten, freie Felder werden zufällig gewählt. Vollständig überraschen: alle Einstellungen und der Wunsch werden ignoriert.</div>
     </div>
@@ -215,7 +231,7 @@ function LpRun({ r, state }) {
   const pct = (x) => Math.round(x * 100) + ' %';
   const col = r.status === 'gültig' ? '#3a9d5d' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
   return <div className="card" data-lp-run={r.id} style={{ marginTop: 8 }}>
-    <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish : ''}
+    <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish + (r.params.wishFormat && r.params.wishFormat !== r.params.format ? ' (geschrieben für ' + labFmtName(r.params.wishFormat) + ')' : '') + (r.params.wishConfirmed ? ' – ausdrücklich bestätigt' : '') : ''}
       {r.params.fixed && <><br />Vorgegeben: {r.params.fixed.map(lpFieldName).join(', ') || '–'} · frei: {r.params.free.map(lpFieldName).join(', ') || '–'}{(r.params.notes || []).length ? ' · ' + r.params.notes.join(', ') : ''}</>}
       {(r.params.conflicts || []).length > 0 && <><br /><span style={{ color: LAB_PROV_COL.offen }}>Widerspruch: {r.params.conflicts.join(' · ')}</span></>}</div>
     <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 4 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
@@ -233,6 +249,8 @@ function LpRun({ r, state }) {
       <div style={{ fontSize: 13 }}>{(r.revision.changes || []).map((c, i) => <div key={i}>· {c.what} – {c.why}</div>)}</div>
       {(!r.selection || r.selection.pick !== 'revision') && <details><summary className="meta">Revision ansehen</summary><LpSeq res={r.revision} r={r} rv={rv} /></details>}</div>}
     {r.review2 && <LpReview rv1={r.review2} title="Review der Revision" />}
+    {r.readiness && <div data-lp-readiness style={{ fontSize: 14, fontWeight: 700, marginTop: 8, color: r.readiness.level === 'überzeugend' ? '#3a9d5d' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>Einstufung: {r.readiness.text}</div>}
+    {r.revisionNeed && <div style={{ fontSize: 13 }}>Revision: {r.revisionNeed.revise ? 'ausgelöst' : 'nicht ausgelöst'} – {r.revisionNeed.why}</div>}
     {r.selection && <div data-lp-selection style={{ fontSize: 13, marginTop: 8 }}><b>Auswahl:</b> {r.selection.pick === 'revision' ? 'Revision' : 'Ursprünglicher Entwurf'} – {r.selection.why}</div>}
     {r.reviewError && <div style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Review/Revision: {r.reviewError}</div>}
     {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} /></div>}
@@ -242,10 +260,10 @@ function LpRun({ r, state }) {
 }
 
 function LpReview({ rv1, title }) {
-  return <div className="card slim" data-lp-review style={{ marginTop: 8 }}><b>{title}</b> · Gesamt {rv1.overall}/5 · {rv1.verdict}{rv1.ideaViable === false ? ' · Leitidee nicht tragfähig' : ''}
+  return <div className="card slim" data-lp-review style={{ marginTop: 8 }}><b>{title}</b> · Note {rv1.score != null ? rv1.score : rv1.overall}/5 (Mittel der Kriterien; KI-Gesamt {rv1.overall}) · {rv1.assessment || rv1.verdict}{rv1.ideaViable === false ? ' · Leitidee nicht tragfähig' : ''}
     <div style={{ fontSize: 12, marginTop: 2 }}>{(rv1.criteria || []).map((c, i) => <div key={i}>{c.name}: {c.score}/5 – {c.note}</div>)}</div>
     {(rv1.strengths || []).length > 0 && <div style={{ fontSize: 13, marginTop: 4 }}><b>Stärken:</b> {rv1.strengths.join(' · ')}</div>}
-    {(rv1.weaknesses || []).length > 0 && <div style={{ fontSize: 13, marginTop: 4 }}><b>Kritik:</b>{rv1.weaknesses.map((w, i) => <div key={i}>· [{w.severity}] {w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : ''}{w.issue} → {w.fix}</div>)}</div>}
+    {(rv1.weaknesses || []).length > 0 && <div style={{ fontSize: 13, marginTop: 4 }}><b>Kritik:</b>{rv1.weaknesses.map((w, i) => <div key={i} style={w.dropped ? { textDecoration: 'line-through', opacity: 0.6 } : null}>· [{w.severity}{w.correctable === false ? ', nicht korrigierbar' : ''}] {w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : ''}{w.issue} → {w.fix}{w.dropped ? ' (verworfen: ' + w.dropped + ')' : ''}</div>)}</div>}
     {rv1.ideaNote && <div style={{ fontSize: 13 }}>Leitidee: {rv1.ideaNote}</div>}
     {((rv1.language || []).length + (rv1.appLanguage || []).length) > 0 && <div style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>Sprache: {(rv1.appLanguage || []).concat(rv1.language || []).join(' · ')}</div>}
   </div>;
@@ -263,12 +281,14 @@ function LpSeq({ res, r, rv }) {
       <div data-lp-valid style={{ marginTop: 6, color: res.valid ? '#3a9d5d' : LAB_PROV_COL.offen }}><b>{res.valid ? 'Technisch gültig' : 'Nicht gültig – harte Regel verletzt'}</b></div>
       {res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
       {res.flags.map((f, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>Richtwert · {f.text}{f.justified ? ' – Begründung der KI: ' + f.justified : ''}</div>)}
-      {(res.repairs.length + res.expandLog.length + res.doseNotes.length + (res.doseChanges || []).length) > 0 && <div data-lp-repairs style={{ fontSize: 13, marginTop: 4 }}><b>Reparaturen und Anpassungen</b>
+      {(res.repairs.length + res.expandLog.length + res.doseNotes.length + (res.doseChanges || []).length + (res.stepFixes || []).length + (res.videoNote ? 1 : 0)) > 0 && <div data-lp-repairs style={{ fontSize: 13, marginTop: 4 }}><b>Reparaturen und Anpassungen</b>
         {res.expandLog.map((l, i) => <div key={'e' + i}>· {l.text}</div>)}{res.repairs.map((l, i) => <div key={'r' + i}>· {l.text}</div>)}
+        {(res.stepFixes || []).map((c, i) => <div key={'f' + i} data-lp-stepfix>· {c.kind === 'mehrdeutig' ? 'Mehrdeutig, verworfen' : 'Korrigiert'}{c.step ? ' (Schritt ' + c.step + ')' : ''}: {c.text}</div>)}
+        {res.videoNote && <div>· {res.videoNote}</div>}
         {(res.doseChanges || []).map((c, i) => <div key={'c' + i} data-lp-dosechange>· Dosis {c.name}: {c.from == null ? '–' : c.from} → {c.to} {c.unit} ({c.reason}){c.afterRepair ? ', nach Reparatur' : ''}</div>)}
         {res.doseNotes.map((l, i) => <div key={'d' + i}>· Dosis: {l}</div>)}</div>}
       {(res.tries || []).length > 1 && <div style={{ fontSize: 13, marginTop: 4 }}>Versuche: {res.tries.map(t => t.label.split(' (')[0] + (t.valid ? ' gültig' : ' ungültig (' + t.hard.length + ')')).join(' · ')}</div>}
-      <div className="meta" data-lp-quality style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Trainingsdauer {labMin(res.exerciseSec + (res.quality.restSec || 0))} (Ziel {labMin(lpTarget(r.params))}) · Video {r.params.format === 'F' ? labMin(res.videoSec) + ' (Echtzeit)' : 'getrennt, ca. ' + r.params.videoSec + ' Sek.'} · Dynamisch {pct(res.quality.dynShare)} · gehalten {res.quality.holds} (max. {res.quality.maxHoldRun} am Stück) · Durchgänge {res.quality.passages} · Familien {res.quality.families} · Motive {res.quality.motifs.join(', ') || '–'} · Ebenen {res.quality.planes.join(' → ')} · Positionsschritte {res.quality.posChanges} · Nähe zur Referenz {pct(res.quality.originality.share)}{res.quality.originality.name ? ' („' + res.quality.originality.name + '“, ' + res.quality.originality.run + ' gleiche Schritte am Stück)' : ''}</div>
+      <div className="meta" data-lp-quality style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Trainingsdauer {labMin(res.quality.trainSec)} (Übungszeit {labMin(res.quality.exerciseSec != null ? res.quality.exerciseSec : res.exerciseSec)}{res.quality.restSec ? ' + Erholung ' + res.quality.pauses + ' × ' + res.quality.restPer + ' Sek.' : ''}; Ziel {labMin(lpTarget(r.params))}) · Video {r.params.format === 'F' ? labMin(res.videoSec) + ' (Echtzeit)' : 'geplant ' + labMin(res.videoSec) + ' (Wunsch ' + r.params.videoSec + ' Sek., getrennt von der Trainingsdauer)'} · Dynamisch {pct(res.quality.dynShare)} · gehalten {res.quality.holds} (max. {res.quality.maxHoldRun} am Stück) · Durchgänge {res.quality.passages} · Familien {res.quality.families} · Motive {res.quality.motifs.join(', ') || '–'} · Ebenen {res.quality.planes.join(' → ')} · Positionsschritte {res.quality.posChanges} · Nähe zur Referenz {pct(res.quality.originality.share)}{res.quality.originality.name ? ' („' + res.quality.originality.name + '“, ' + res.quality.originality.run + ' gleiche Schritte am Stück)' : ''}</div>
     
   </div>;
 }

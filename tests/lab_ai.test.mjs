@@ -40,6 +40,6 @@ await t('PR 3: Review bewertet die tatsächliche Sequenz formatspezifisch; Revis
   assert.ok(/TATSÄCHLICHE Sequenz/.test(pr) && /Alltagsnutzen/.test(pr) && /Kein Maßstab für Choreografie/.test(pr) && /Schönschreibung/.test(pr));
   const rv = labPrompt('labChoreo', { formatName: 'Mini Flow', format: 'F', leit: {}, menu: 'M1', guide: 'G', formatLogic: 'F', revision: { original: 'M1, M2', strengths: 'S', weaknesses: 'W', ideaViable: false, ideaNote: 'N' } });
   assert.ok(/GEZIELTE ÜBERARBEITUNG/.test(rv) && /leitChange/.test(rv) && /unkontrolliert/.test(rv));
-  assert.deepEqual(checkSchema({ criteria: [{ name: 'a', score: 4, note: 'n' }], overall: 4, strengths: [], weaknesses: [{ issue: 'i', fix: 'f', severity: 'hoch', steps: [1] }], ideaViable: true, verdict: 'überarbeiten', description: 'd' }, SCHEMAS.labReview, 'e'), []);
+  assert.deepEqual(checkSchema({ criteria: [{ name: 'a', score: 4, note: 'n' }], overall: 4, strengths: [], weaknesses: [{ issue: 'i', fix: 'f', severity: 'hoch', steps: [1], correctable: true }], assessment: 'korrigierbar', ideaViable: true, verdict: 'überarbeiten', description: 'd' }, SCHEMAS.labReview, 'e'), []);
 });
 console.log(pass + ' Tests bestanden');

@@ -165,13 +165,27 @@ t('Sprachprüfung findet unkontrolliert, wackelig und unbelegte Wirkungen', () =
   const f = E.languageCheck([['A', 'Die Bewegung beginnt klein und unkontrolliert, absichtlich wackelig'], ['B', 'dekomprimiert die LWS'], ['C', 'locker und spielerisch']]);
   assert.strictEqual(f.length, 2); assert.ok(/unkontrolliert/.test(f[0]) && /wackel/.test(f[0]) && /dekompri/.test(f[1]));
 });
-t('Auswahl: ungültige Revision ersetzt kein gültiges Original, bessere gültige Revision gewinnt, Gleichstand behält das Original', () => {
-  assert.strictEqual(E.pickBetter({ valid: true, overall: 3 }, { valid: false, overall: 5 }).pick, 'original');
-  assert.strictEqual(E.pickBetter({ valid: true, overall: 3 }, { valid: true, overall: 4 }).pick, 'revision');
-  assert.strictEqual(E.pickBetter({ valid: true, overall: 4 }, { valid: true, overall: 4 }).pick, 'original');
-  assert.strictEqual(E.pickBetter({ valid: true, overall: 4, high: 1 }, { valid: true, overall: 4, high: 0 }).pick, 'revision');
-  assert.strictEqual(E.pickBetter({ valid: false, hard: 2 }, { valid: true, overall: 2 }).pick, 'revision');
-  assert.strictEqual(E.pickBetter({ valid: true, overall: 4 }, { valid: true }).pick, 'original', 'Revision ohne Review gewinnt nicht');
+t('Auswahl: Gültigkeit, dann Vorgaben, dann Qualität mit deutlichem Abstand', () => {
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: false, score: 5 }).pick, 'original');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: true, score: 3.5 }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: true, score: 3.2 }).pick, 'original', 'geringfügig besser reicht nicht');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3, high: 1 }, { valid: true, score: 3.2, high: 0 }).pick, 'revision', 'behebt schwere Schwäche');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 2.8, violations: [] }, { valid: true, score: 3.9, violations: ['Zeitkorridor'] }).pick, 'original', 'neue Vorgabenverletzung');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3.5, violations: ['Zeitkorridor'] }, { valid: true, score: 3.0, violations: [] }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: false, hard: 2 }, { valid: true, score: 2 }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 4 }, { valid: true }).pick, 'original', 'Revision ohne Review gewinnt nicht');
+  assert.strictEqual(E.reviewScore({ criteria: [{ score: 2 }, { score: 3 }, { score: 4 }] }), 3);
+  assert.strictEqual(E.readiness(true, [], { criteria: [{ score: 2 }, { score: 3 }], weaknesses: [] }).level, 'schwach');
+  assert.strictEqual(E.readiness(true, ['Zeitkorridor'], { criteria: [{ score: 5 }] }).level, 'vorgaben');
+});
+t('Revision nur bei Bedarf; formatfremde Kritik wird verworfen', () => {
+  assert.strictEqual(E.revisionNeed({ assessment: 'tragfähig', weaknesses: [{ severity: 'hoch' }] }).revise, false);
+  assert.strictEqual(E.revisionNeed({ assessment: 'korrigierbar', weaknesses: [{ severity: 'mittel' }] }).revise, false);
+  assert.strictEqual(E.revisionNeed({ assessment: 'korrigierbar', weaknesses: [{ severity: 'hoch', correctable: true }] }).revise, true);
+  assert.strictEqual(E.revisionNeed({ assessment: 'ungeeignet', weaknesses: [] }).revise, true);
+  const rv = E.screenWeaknesses({ weaknesses: [{ issue: 'Zu viele gehaltene Einheiten, dynamischer Anteil nur 14 %', fix: 'mehr Dynamik', severity: 'hoch', correctable: true }, { issue: 'Reihenfolge springt zwischen Boden und Stand', fix: 'gruppieren', severity: 'mittel' }] }, 'S');
+  assert.ok(rv.weaknesses[0].dropped && !rv.weaknesses[1].dropped);
+  assert.strictEqual(E.revisionNeed({ ...rv, assessment: 'korrigierbar' }).revise, false);
 });
 t('Leere oder einschrittige Sequenz ist ungültig', () => {
   assert.ok(!E.evaluate([], { format: 'F' }, {}).valid); assert.ok(!E.evaluate([{ id: 'ya1' }], { format: 'F' }, {}).valid);
@@ -201,6 +215,43 @@ t('Nutzungsabwertung verdrängt keine für die Leitidee besonders geeignete Bewe
 t('Sprachprüfung mit Kontext: Chaos metaphorisch erlaubt, unkontrollierte Ausführung nicht, Verneinung erlaubt', () => {
   const f = E.languageCheck([['a', 'Nach dem Arbeitstag herrscht Chaos im Kopf.'], ['b', 'Locker, aber nicht unkontrolliert ausführen.'], ['c', 'Die Knie pendeln unkontrolliert.'], ['d', 'Vom Wackeln zum Greifen, von Chaos zu Kontrolle in jeder Übung.'], ['e', 'Ohne Heilversprechen.'], ['f', 'Die Brücke dekomprimiert die LWS.']]);
   assert.strictEqual(f.map(x => x[0]).join(), 'c,d,f');
+});
+t('Zeitmodell: eine Berechnung für Übungszeit, Erholung und Trainingsdauer; Erholung je Pause begrenzt', () => {
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }, { id: 'a-rolldown', dose: 2 }];
+  const ev = E.evaluate(its, { format: 'M', restSec: 118, targetSec: 180 }, {});
+  assert.strictEqual(E.exerciseGroups(its), 3, 'rechts/links derselben Übung = eine Übung');
+  assert.strictEqual(ev.quality.restPer, 20); assert.strictEqual(ev.quality.pauses, 2);
+  assert.strictEqual(ev.quality.trainSec, ev.v.exerciseSec + 40); assert.strictEqual(ev.quality.exerciseSec, ev.v.exerciseSec);
+  assert.strictEqual(ev.v.timeline.reduce((a, z) => a + z.total, 0), ev.v.exerciseSec);
+  const fit = E.fitDoses(its, { format: 'M', restSec: 10, targetSec: 180 }, {}); const ev2 = E.evaluate(fit.items, { format: 'M', restSec: 10, targetSec: 180 }, {});
+  assert.ok(Math.abs(ev2.quality.trainSec - 180) <= 180 * 0.2, 'Dosisanpassung berücksichtigt die Erholung: ' + ev2.quality.trainSec);
+  assert.strictEqual(E.evaluate(its, { format: 'S', restSec: 30 }, {}).quality.restSec, 0, 'Erholung nur Daily Moves');
+});
+t('KI-Felder: dose für Einzelbewegungen, rounds für Teilsequenzen; Fehler transparent korrigiert, Mehrdeutiges verworfen', () => {
+  const mn = E.menu(LEIT, { format: 'M', level: 3 }, {}, {}, 's1');
+  const mv = mn.entries.find(e => e.kind === 'move' && (L.doseFor(L.effItem(e.items[0], {}), 'M') || {}).t === 'w');
+  const hold = mn.entries.find(e => e.kind === 'move' && (L.doseFor(L.effItem(e.items[0], {}), 'M') || {}).t === 's');
+  const sq = mn.entries.find(e => e.kind === 'seq');
+  const n = E.normalizeSteps([{ code: mv.code, rounds: 15, dose: null }, { code: mv.code, rounds: 2, dose: 6 }, hold && { code: hold.code, rounds: 3 }, sq && { code: sq.code, dose: 8, rounds: 9 }, { code: mv.code, dose: 'viele' }].filter(Boolean), mn, {});
+  assert.strictEqual(n.steps[0].dose, 15); assert.strictEqual(n.steps[0].rounds, null); assert.ok(/als Wiederholungen/.test(n.fixes[0].text));
+  assert.strictEqual(n.steps[1].dose, 6); assert.strictEqual(n.steps[1].rounds, null);
+  if (hold) { assert.strictEqual(n.steps[2].dose, null); assert.ok(n.fixes.some(f => f.kind === 'mehrdeutig' && /nicht eindeutig/.test(f.text))); }
+  if (sq) { const st = n.steps[hold ? 3 : 2]; assert.strictEqual(st.dose, null); assert.strictEqual(st.rounds, 3); }
+  assert.ok(n.fixes.some(f => f.kind === 'mehrdeutig' && /keine Zahl/.test(f.text))); assert.strictEqual(n.steps[n.steps.length - 1].dose, null);
+});
+t('Abwechselnde Bewegung ohne side: Dosis eindeutig je Seite', () => {
+  const m = L.effItem({ id: 'b-diagreach' }, {}); assert.strictEqual(m.side, 'alt');
+  assert.ok(/6 Wdh\. je Seite \(im Wechsel/.test(E.doseWords({ id: 'b-diagreach', dose: 6 }, m, 'M')));
+  const mn = E.menu({ families: [m.family], planes: [E.plane(m.pos)] }, { format: 'M', level: 3 }, {}, {}, 's1');
+  const n = E.normalizeSteps([{ code: (mn.entries.find(e => e.items[0].id === 'b-diagreach') || {}).code || 'X', side: 'R', dose: 6 }], mn, {});
+  if (mn.entries.some(e => e.items[0].id === 'b-diagreach')) assert.strictEqual(n.steps[0].side, null);
+});
+t('Videoplanung Daily Moves/Stretch: Clip-Längen aus Wunschdauer, Trainingsdauer unverändert', () => {
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }, { id: 'a-rolldown', dose: 2 }];
+  const o = { format: 'M', targetSec: 180 }; const before = E.evaluate(its, o, {});
+  const vp = E.planVideo(its, { ...o, videoTarget: 45 }); const after = E.evaluate(vp.items, o, {});
+  assert.strictEqual(after.v.exerciseSec, before.v.exerciseSec); assert.ok(Math.abs(after.v.videoSec - 45) <= 8, 'Video ' + after.v.videoSec + ' statt ' + before.v.videoSec);
+  assert.ok(/Trainingsdauer bleibt unverändert/.test(vp.note));
 });
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
