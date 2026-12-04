@@ -65,7 +65,7 @@ t('Eigenständigkeit: nahezu unveränderte Referenz wird erkannt, Referenzvariat
   assert.ok(own.valid); assert.ok(own.quality.originality.share <= 0.5); assert.ok(own.quality.motifs.length >= 2);
 });
 t('Formatlogik: Daily Moves mit optionalen Pausen in der Trainingsdauer; Trainings- und Videodauer getrennt', () => {
-  const a = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung' }, { id: 'a-rolldown' }], { format: 'M', restSec: 10 }, {});
+  const a = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung', restAfter: true }, { id: 'a-rolldown' }], { format: 'M', restSec: 10 }, {});
   const b = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung' }, { id: 'a-rolldown' }], { format: 'M' }, {});
   assert.strictEqual(a.quality.trainSec - b.quality.trainSec, 10); assert.ok('videoSec' in a.quality);
   assert.strictEqual(E.RULES.F.corridor, 0.08); assert.strictEqual(E.RULES.S.corridor, 0.15);
@@ -217,8 +217,9 @@ t('Sprachprüfung mit Kontext: Chaos metaphorisch erlaubt, unkontrollierte Ausf�
   assert.strictEqual(f.map(x => x[0]).join(), 'c,d,f');
 });
 t('Zeitmodell: eine Berechnung für Übungszeit, Erholung und Trainingsdauer; Erholung je Pause begrenzt', () => {
-  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }, { id: 'a-rolldown', dose: 2 }];
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8, restAfter: true }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5, restAfter: true }, { id: 'a-rolldown', dose: 2 }];
   const ev = E.evaluate(its, { format: 'M', restSec: 118, targetSec: 180 }, {});
+  assert.strictEqual(E.evaluate(its.map(x => ({ ...x, restAfter: false })), { format: 'M', restSec: 20 }, {}).quality.restSec, 0, 'keine Pflichtpause nach jeder Übung');
   assert.strictEqual(E.exerciseGroups(its), 3, 'rechts/links derselben Übung = eine Übung');
   assert.strictEqual(ev.quality.restPer, 20); assert.strictEqual(ev.quality.pauses, 2);
   assert.strictEqual(ev.quality.trainSec, ev.v.exerciseSec + 40); assert.strictEqual(ev.quality.exerciseSec, ev.v.exerciseSec);
@@ -250,8 +251,10 @@ t('Videoplanung Daily Moves/Stretch: Clip-Längen aus Wunschdauer, Trainingsdaue
   const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }, { id: 'a-rolldown', dose: 2 }];
   const o = { format: 'M', targetSec: 180 }; const before = E.evaluate(its, o, {});
   const vp = E.planVideo(its, { ...o, videoTarget: 45 }); const after = E.evaluate(vp.items, o, {});
-  assert.strictEqual(after.v.exerciseSec, before.v.exerciseSec); assert.ok(Math.abs(after.v.videoSec - 45) <= 8, 'Video ' + after.v.videoSec + ' statt ' + before.v.videoSec);
-  assert.ok(/Trainingsdauer bleibt unverändert/.test(vp.note));
+  assert.strictEqual(after.v.exerciseSec, before.v.exerciseSec); assert.ok(after.v.videoSec > before.v.videoSec);
+  assert.ok(vp.items.every(x => x.clip === 0 || (x.clip >= 3 && x.clip <= 8)), 'keine unbrauchbar kurzen oder künstlich langen Clips');
+  assert.ok(/Trainingsdauer bleibt unverändert/.test(vp.note) && /Echtzeitabschnitte/.test(vp.note), 'Zielzeit nicht erzwungen, Hinweis für die Schnittplanung');
+  const vp2 = E.planVideo(its, { ...o, videoTarget: 20 }); assert.ok(Math.abs(E.evaluate(vp2.items, o, {}).v.videoSec - 20) <= 5);
 });
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));

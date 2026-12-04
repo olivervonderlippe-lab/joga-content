@@ -73,30 +73,37 @@ async function lpPipeline(p, state, save) {
   try {
     // 1. Leitidee (KI)
     const sp = LABE.space(opt, rv, lr);
+    const usage = LABE.usageFrom(state.labEngineRuns, 10);
+    const cat = LABE.catalog(opt, rv, lr, run, usage);
+    rec.catalog = cat.map(e => ({ code: e.code, key: e.key, kind: e.kind, name: e.name, tier: e.tier }));
     rec.leit = await stage('Leitidee', async (call) => {
       const d = await call('labLeitidee', { format: p.format, formatName: fmtName, theme: p.theme, situation: p.situation, focus: p.focus, level: ['', 'einfach', 'mittel', 'advanced'][p.level],
-        targetLabel, videoLabel: p.format === 'F' ? '' : p.videoSec + ' Sek.', sideMode: lpSideMode(p), wish: p.wish, formatLogic: LP_LOGIC[p.format], space: LABE.spaceText(sp), recent,
+        targetLabel, videoLabel: p.format === 'F' ? '' : p.videoSec + ' Sek.', sideMode: lpSideMode(p), wish: p.wish, formatLogic: LP_LOGIC[p.format], catalog: LABE.catalogText(cat, p.format, rv), families: Object.keys(sp.families).join(', '), recent,
         conflicts: p.conflicts || [], free: (p.free || []).filter(k => ['theme', 'situation', 'focus'].includes(k)).map(lpFieldName) });
       const L0 = d.json; const known = Object.keys(sp.families);
       const unknown = (L0.families || []).filter(f => !known.includes(f));
-      return { ...L0, families: (L0.families || []).filter(f => known.includes(f)), unknownFamilies: unknown };
+      // Anker auf Katalogbausteine abbilden; unbekannte Codes dokumentiert verwerfen
+      const byCode = {}; cat.forEach(e => { byCode[e.code] = e; });
+      const anchors = (L0.anchors || []).map(a => ({ ...a, key: (byCode[(a.code || '').trim()] || {}).key || null, name: (byCode[(a.code || '').trim()] || {}).name || null }));
+      return { ...L0, title: L0.title || null, anchors, anchorKeys: anchors.filter(a => a.key).map(a => a.key), unknownAnchors: anchors.filter(a => !a.key).map(a => a.code),
+        families: (L0.families || []).filter(f => known.includes(f)), unknownFamilies: unknown };
     });
     // 2. Bausteinmenü (lokal, ohne KI)
-    const mn = await stage('Bausteinmenü', async () => LABE.menu(rec.leit, { ...opt, usage: LABE.usageFrom(state.labEngineRuns, 10) }, rv, lr, run));
+    const mn = await stage('Bausteinmenü', async () => LABE.menu(rec.leit, { ...opt, usage, catalog: cat }, rv, lr, run));
     rec.menu = { log: mn.log, entries: mn.entries.map(e => ({ code: e.code, kind: e.kind, key: e.key, name: e.name, tier: e.tier, wild: !!e.wild, entry: e.entry.pos, exit: e.exit.pos, dynamic: e.dynamic })) };
     const menuTxt = LABE.menuText(mn, opt, rv);
     // 3. Sequenz (KI) und 4. Prüfung mit ideeerhaltender Reparatur; bei verbleibenden harten Verstößen genau ein zweiter Versuch
-    const base = { format: p.format, formatName: fmtName, leit: { title: rec.leit.title, idea: rec.leit.idea, principle: rec.leit.principle, motif: rec.leit.motif, character: rec.leit.character, structure: rec.leit.structure, dynamics: rec.leit.dynamics, sides: rec.leit.sides, dose: rec.leit.dose, distinct: rec.leit.distinct, avoid: rec.leit.avoid },
+    const base = { format: p.format, formatName: fmtName, leit: { title: rec.leit.title, idea: rec.leit.idea, principle: rec.leit.principle, motifMovement: rec.leit.motifMovement, anchors: (rec.leit.anchors || []).filter(a => a.key).map(a => { const e = mn.entries.find(x => x.key === a.key); return (e ? e.code : a.code) + ' ' + a.name + ' – ' + a.role; }), motif: rec.leit.motif, character: rec.leit.character, structure: rec.leit.structure, dynamics: rec.leit.dynamics, sides: rec.leit.sides, dose: rec.leit.dose, distinct: rec.leit.distinct, avoid: rec.leit.avoid },
       level: ['', 'einfach', 'mittel', 'advanced'][p.level], targetLabel, realtime: p.format === 'F', sideMode: lpSideMode(p), formatLogic: LP_LOGIC[p.format], guide: LP_GUIDE[p.format], menu: menuTxt };
     // Prüfkette für einen KI-Entwurf. Alle Zeit- und Qualitätswerte stammen aus EINER abschließenden Bewertung der finalen Schritte.
     const check = (choreo) => {
       const norm = LABE.normalizeSteps(choreo.steps || [], mn, rv);
-      const ex = LABE.expand(norm.steps.map(s => ({ code: s.code, side: s.side, dose: s.dose, breaths: s.breaths, rounds: s.rounds, fn: s.function })), mn, rv);
+      const ex = LABE.expand(norm.steps.map(s => ({ code: s.code, side: s.side, dose: s.dose, breaths: s.breaths, rounds: s.rounds, fn: s.function, restAfter: p.format === 'M' && !!s.restAfter })), mn, rv);
       ex.items = ex.items.map(x => ({ ...x, kiDose: x.dose }));
       const ctx = { oneSided: p.sides === 'einseitig', justify: choreo.justify || {}, referenceVariation: false };
       const restAsked = choreo.restSec != null ? choreo.restSec : opt.restSec;
       const o2 = { ...opt, restSec: LABE.clampRest(restAsked), videoTarget: p.format === 'F' ? null : p.videoSec };
-      const restFix = restAsked != null && +restAsked !== o2.restSec ? [{ step: null, kind: 'korrigiert', text: 'restSec ' + restAsked + ' auf ' + o2.restSec + ' Sek. je Pause begrenzt (0–20, keine Gesamtzeit)' }] : [];
+      const rd = LABE.restDecision(restAsked, ex.items, p.format); o2.restSec = rd.restSec; const restFix = rd.fixes;
       const fit = LABE.fitDoses(ex.items, o2, rv);
       const rep = LABE.repair(fit.items, o2, rv, mn, ctx);
       const fit2 = rep.log.length ? LABE.fitDoses(rep.items, o2, rv) : { items: rep.items, notes: [], changes: [] };
@@ -121,7 +128,7 @@ async function lpPipeline(p, state, save) {
     rec.draft = { ...pack(best), tries: tries.map(t => ({ label: t.label, valid: t.res.ev.valid, hard: t.res.ev.hard })) };
     rec.result = rec.draft; push();
     // Review der tatsächlichen Sequenz, ggf. genau eine gezielte Revision. Fehler hier lassen den Entwurf bestehen.
-    const leitShort = { title: rec.leit.title, idea: rec.leit.idea, principle: rec.leit.principle, motif: rec.leit.motif, structure: rec.leit.structure, planes: rec.leit.planes };
+    const leitShort = { idea: rec.leit.idea, principle: rec.leit.principle, motifMovement: rec.leit.motifMovement, anchors: (rec.leit.anchors || []).filter(a => a.key).map(a => a.name + ' – ' + a.role), planes: rec.leit.planes };
     const brief = labFmtName(p.format) + ' · ' + (p.theme || 'Thema frei') + ' · ' + (p.situation || 'Situation frei') + ' · ' + (p.focus || 'Körperbereich frei') + ' · Level ' + p.level + ' · Ziel ' + targetLabel + (p.wish ? ' · Wunsch: ' + p.wish : '');
     const langOf = (choreo) => LABE.languageCheck([['Leitidee', [rec.leit.idea, rec.leit.principle, rec.leit.structure, rec.leit.dynamics, rec.leit.character].join(' ')], ['Begründung', choreo.realization], ['Schritte', (choreo.steps || []).map(x => x.why).join(' ')]]);
     const doReview = (name, t) => stage(name, async (call) => { const tx = LABE.reviewText(t.res.items, t.res.ev, t.res.opt, rv); const lang = langOf(t.choreo);
@@ -136,12 +143,16 @@ async function lpPipeline(p, state, save) {
         const orig = (best.choreo.steps || []).map(x => x.code + (x.side ? ' ' + x.side : '') + (x.dose != null ? ' ' + x.dose : '') + (x.rounds > 1 ? ' ×' + x.rounds : '')).join(', ');
         const revCh = await stage('Revision', async (call) => (await call('labChoreo', { ...base, revision: { original: orig,
           strengths: (rec.review.strengths || []).join('; ') || '–', weaknesses: (rec.review.weaknesses || []).filter(w => !w.dropped).map(w => (w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : '') + w.issue + ' → ' + w.fix + ' (' + w.severity + ')').join('; '),
-          ideaViable: rec.review.ideaViable !== false, ideaNote: rec.review.ideaNote || '' } }, 'Revision')).json);
+          ideaViable: rec.review.ideaViable !== false, ideaNote: rec.review.ideaNote || '', newMotif: !!rec.revisionNeed.newMotif } }, 'Revision')).json);
         const revT = timed('Prüfung Revision', revCh, 'Revision');
         rec.revision = { ...pack(revT, 'Revision'), changes: revCh.changes || [], leitChange: revCh.leitChange || null };
         if (revT.res.ev.valid) rec.review2 = await doReview('Review Revision', revT);
-        choice = LABE.pickBetter({ valid: best.res.ev.valid, hard: best.res.ev.hard.length, violations: best.res.violations, score: rec.review.score, high: rec.review.high },
-          { valid: revT.res.ev.valid, hard: revT.res.ev.hard.length, violations: revT.res.violations, score: (rec.review2 || {}).score, high: (rec.review2 || {}).high });
+        // Bei ungeeigneter Leitidee zählt die Revision nur mit neuem Bewegungsmotiv (andere tragende Bausteine), nicht mit der alten Metapher
+        const oldAnchors = new Set((rec.leit.anchors || []).map(a => a.name)), nm = revCh.newMotif || {};
+        const motifUnchanged = !!rec.revisionNeed.newMotif && (!nm.motifMovement || !(nm.anchors || []).length || (nm.anchors || []).every(a => [...oldAnchors].some(o => String(a).includes(o) || o.includes(String(a)))));
+        const objOf = (res, rvw) => ({ valid: res.ev.valid, hard: res.ev.hard.length, violations: res.violations, score: (rvw || {}).score, high: (rvw || {}).high,
+          flags: res.ev.flags.filter(f => !f.justified).length, dev: Math.abs(res.ev.quality.dev || 0) });
+        choice = LABE.pickBetter({ ...objOf(best.res, rec.review), motifUnchanged }, objOf(revT.res, rec.review2));
         if (choice.pick === 'revision') rec.result = rec.revision;
       }
       rec.selection = choice;
@@ -237,9 +248,10 @@ function LpRun({ r, state }) {
     <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 4 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
     <div data-lp-stages style={{ fontSize: 13, marginTop: 4 }}>{r.stages.map((s, i) => <div key={i}>{s.name}: {s.status} · {lpSec(s.ms)}{s.usage && s.usage.length ? ' · ' + lpCt(s.cost || 0) + ' · ' + s.usage.reduce((a, e) => a + e.in + e.cr + e.cw, 0) + ' Token rein, ' + s.usage.reduce((a, e) => a + e.out, 0) + ' raus' : s.ki ? ' · KI ohne gemeldete Token' : ' · lokal, ohne KI'}{s.note ? ' · ' + s.note : ''}{s.error ? ' · ' + (LAB_STAGE[s.error.stage] || s.error.stage) + ': ' + s.error.error : ''}</div>)}
       {r.status !== 'läuft' && <div><b>Gesamt: {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</b></div>}</div>
-    {L0 && <div data-lp-leit style={{ marginTop: 8 }}><div className="hook">{L0.title}</div>
+    {L0 && <div data-lp-leit style={{ marginTop: 8 }}><div className="hook">{(r.finalReview && r.finalReview.name) || L0.title || (r.params.format === 'F' ? 'Leitidee' : 'Ordnungsprinzip')}</div>
+      {r.catalog && <details><summary className="meta">Bewegungskatalog ({r.catalog.length} Bausteine, Inspiration)</summary><div style={{ fontSize: 12 }}>{r.catalog.map(e => <div key={e.code}>{e.code} · {e.name}{(L0.anchors || []).some(a => a.key === e.key) ? ' ★' : ''}</div>)}</div></details>}
       <div style={{ fontSize: 13 }}>{L0.idea}</div>
-      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Prinzip: {L0.principle} · Motiv: {L0.motif} · Charakter: {L0.character}<br />Aufbau: {L0.structure}<br />Dynamik: {L0.dynamics} · Seiten: {L0.sides}{L0.dose ? ' · Dosis: ' + L0.dose : ''}<br />Unverwechselbar: {L0.distinct}<br />Vermeidet: {L0.avoid}<br />{L0.conflicts ? <><span style={{ color: LAB_PROV_COL.offen }}>Umgang mit Widersprüchen: {L0.conflicts}</span><br /></> : null}Familien: {(L0.families || []).join(', ') || '–'} · Ebenen: {(L0.planes || []).join(', ')}{(L0.unknownFamilies || []).length ? ' · unbekannte Familien verworfen: ' + L0.unknownFamilies.join(', ') : ''}</div></div>}
+      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Prinzip: {L0.principle} · Motiv: {L0.motif} · Charakter: {L0.character}<br />Aufbau: {L0.structure}<br />Dynamik: {L0.dynamics} · Seiten: {L0.sides}{L0.dose ? ' · Dosis: ' + L0.dose : ''}<br />Unverwechselbar: {L0.distinct}<br />Vermeidet: {L0.avoid}<br />{L0.motifMovement ? <><b>Bewegung:</b> {L0.motifMovement}<br /></> : null}{(L0.anchors || []).length ? <><b>Tragende Bausteine:</b> {L0.anchors.map(a => (a.name || a.code + ' (unbekannt)') + ' – ' + a.role).join(' · ')}<br /></> : null}{L0.conflicts ? <><span style={{ color: LAB_PROV_COL.offen }}>Umgang mit Widersprüchen: {L0.conflicts}</span><br /></> : null}Familien: {(L0.families || []).join(', ') || '–'} · Ebenen: {(L0.planes || []).join(', ')}{(L0.unknownFamilies || []).length ? ' · unbekannte Familien verworfen: ' + L0.unknownFamilies.join(', ') : ''}</div></div>}
     {r.menu && <details style={{ marginTop: 6 }} data-lp-menu><summary className="meta">Bausteinmenü: {r.menu.log.moves} Bewegungen aus {r.menu.log.families} Familien (davon {r.menu.log.wild} außerhalb der Wunschfamilien), {r.menu.log.seqs} Teilsequenzen · Pool {r.menu.log.poolMoves} / {r.menu.log.poolSeqs} · {r.menu.log.dupSeqs} ähnliche Teilsequenzen aussortiert</summary>
       <div style={{ fontSize: 12 }}>{r.menu.entries.map(e => <div key={e.code}>{e.code} · {e.name} · {e.tier}{e.wild ? ' · Öffnung' : ''} · {LAB.POS[e.entry]} → {LAB.POS[e.exit]}</div>)}</div></details>}
     {r.review && <LpReview rv1={r.review} title="Review des Entwurfs" />}
