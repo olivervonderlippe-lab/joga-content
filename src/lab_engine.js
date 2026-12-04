@@ -46,6 +46,11 @@ const LABE = (() => {
     if (L.isOpen(m)) { const of = Object.keys(m.prov).filter(k => m.prov[k] === 'offen' && k !== 'count');
       if (of.includes('pos') || of.includes('inp')) C.push('notwendige Zustände fehlen (Position, Ein-/Ausstieg nicht erfasst)'); else if (of.length) C.push('offene Felder: ' + of.join(', ')); }
     if (m.variantRequired && !m.variantKey) C.push('Variante muss gewählt werden');
+    // Ausdrücklich nicht freigegebene oder rein abgeleitete Ausführungen: Vorrang vor der allgemeinen B-Einstufung
+    const vdef = m.variantKey ? ((L.BY_ID[m.id] || {}).variants || []).find(v => v.key === m.variantKey) || {} : {};
+    const notReleased = /nicht freigegeben|nicht zur Generierung/i;
+    if (notReleased.test(vdef.derivedText || '') || notReleased.test(m.derivedText || '')) C.push('ausdrücklich nicht freigegeben');
+    else if (m.variantKey && vdef.derivedText && m.variantReview !== 'frei') C.push('abgeleitete Variante ohne fachliche Bestätigung (die Quelle der Bewegung gilt nicht für die abgeleitete Variante)');
     (checks()[key] || []).forEach(x => { if (x.level === 'fehler') C.push('Konsistenz: ' + x.text);
       else if (x.rule === 'seitenbezug') { const imp = sideImpact(m);
         if (imp.length) C.push('Seitenzuordnung ungeklärt und technisch wirksam (' + imp.join(', ') + ')');
@@ -62,9 +67,11 @@ const LABE = (() => {
     const C = [];
     if (v.open.length) C.push('unvollständig: ' + v.open.join('; '));
     if (c.candidate) C.push('Kandidat, noch nicht bestätigt');
+    if (/nicht freigegeben|nicht zur Generierung/i.test(c.derivedFrom || '')) C.push('ausdrücklich nicht freigegeben');
     v.items.forEach(it => { const t = tierOf(it, review); if (t.tier === 'C') C.push(((t.m || {}).name || it.id) + ': ' + t.reasons[0]); });
     if (C.length) return { tier: 'C', reasons: C, v };
     if (v.comboReview === 'frei') return { tier: 'A', reasons: ['Ablauf fachlich freigegeben'], v };
+    if (c.derivedFrom) return { tier: 'C', reasons: ['abgeleitete Ausführung ohne fachliche Bestätigung: ' + c.derivedFrom.slice(0, 80)], v };
     if (!(c.source || []).some(s => APP_SRC.test(s.ref || ''))) return { tier: 'C', reasons: ['abgeleiteter Ablauf ohne Quelle, nicht bestätigt'], v };
     return { tier: 'B', reasons: ['quellenbasierter Ablauf ohne individuelle Freigabe'], v };
   }
@@ -127,7 +134,7 @@ const LABE = (() => {
   // Prüft den Übergang vom Ende eines Bausteins zum Anfang des nächsten mit der Validierung des Kerns.
   function compat(aItems, bItems, opt, review) {
     const a = aItems[aItems.length - 1], b = bItems[0];
-    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true }, review);
+    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F' }, review);
     const t = v.trans[0] || {};
     const qs = (t.steps || []).map(s => s.q || 2);
     const awkward = qs.some(q => q === 3);
@@ -192,7 +199,7 @@ const LABE = (() => {
   // hard: verletzt eine harte Regel → Folge ist nicht gültig. flags: Abweichung von einem Richtwert, begründbar über ctx.justify[metric].
   function evaluate(items, opt, review, ctx = {}) {
     const fmt = opt.format || 'F', R = RULES[fmt] || RULES.F;
-    const v = L.validate(items, { realtime: fmt === 'F', level: 3, ...opt, format: fmt }, review);
+    const v = L.validate(items, { realtime: fmt === 'F', level: 3, keepPlane: fmt !== 'F', ...opt, format: fmt }, review);
     const hard = []; const H = (rule, i, text) => hard.push({ rule, i, text });
     const ms = items.map(it => L.effItem(it, review));
     items.forEach((it, i) => {
@@ -244,6 +251,11 @@ const LABE = (() => {
     if (R.maxHoldRun && maxHoldRun > R.maxHoldRun) F('holds', maxHoldRun + ' statische Haltungen hintereinander (Richtwert ≤ ' + R.maxHoldRun + ')');
     if (target && Math.abs(dev) > R.corridor) F('zeit', 'Dauer ' + Math.round(trainSec) + ' Sek., Ziel ' + target + ' Sek. (' + (dev > 0 ? '+' : '') + Math.round(dev * 100) + ' %, Korridor ±' + R.corridor * 100 + ' %)');
     if (!ctx.referenceVariation && (orig.share > 0.5 || orig.run >= 5)) F('eigenstaendigkeit', 'Nahe an „' + orig.name + '“: ' + Math.round(orig.share * 100) + ' % gemeinsame Folge, längste gleiche Strecke ' + orig.run + ' Schritte – nicht als Neuentwicklung ausgeben');
+    items.forEach((it, i) => {
+      if (!it.fn || i === 0) return; const t = v.trans[i - 1] || {}; const m = ms[i]; if (!m) return;
+      if ((it.fn === 'Verbindung' || it.fn === 'Durchgang') && (t.steps || []).length) F('funktion', m.name + ' ist als ' + it.fn + ' angegeben, die App setzt davor aber bereits einen Positionswechsel ein (' + t.steps.map(x => x.text).join(', dann ') + ')');
+      if (it.fn === 'Verbindung' && typeof it.dose === 'number' && (L.doseFor(m, fmt, opt) || {}).t === 'w' && it.dose > 1) F('funktion', m.name + ' ist als Verbindung angegeben, wird aber ' + it.dose + '× wiederholt');
+    });
     if (fmt === 'F' && !motifs.size) F('motiv', 'Kein erkennbares Bewegungsmotiv in den Daten (Leitidee prüfen)');
     return { valid: hard.length === 0, hard, flags, quality, v, tiers: items.map(it => tierOf(it, review).tier) };
   }
@@ -392,10 +404,47 @@ const LABE = (() => {
     return { items: list, log, evaluation: evaluate(list, opt, review, ctx) };
   }
   // Dosis an die Trainingsdauer anpassen, ohne Bewegungen zu entfernen (Leitidee bleibt)
+  // Jede Dosisänderung wird mit Ausgangswert, Endwert, Einheit und Grund dokumentiert.
   function fitDoses(items, opt, review) {
-    const f = L.fitToTarget(items, { ...opt, minMoves: items.length }, review);
-    return { items: f.items.map((x, i) => ({ ...items[i], ...x })), notes: f.notes };
+    const fmt = opt.format || 'S', changes = [];
+    const unit = (d) => d && d.t === 'w' ? 'Wdh.' : 'Sek.';
+    const pre = items.map((it, i) => {
+      const m = L.effItem(it, review); if (!m || it.breaths) return it;
+      const d = L.doseFor(m, fmt, opt); if (!d) return it;
+      if (m.repLock) { // Wiederholungen ohne bestätigten Rückweg gesperrt: genau eine Ausführung
+        if (d.t === 'w' && it.dose !== 1) { changes.push({ step: i + 1, name: m.name, from: it.dose, to: 1, unit: 'Wdh.', reason: 'Wiederholungen gesperrt (Rückweg nicht bestätigt): eine Ausführung' }); return { ...it, dose: 1, once: true }; }
+        return { ...it, once: true };
+      }
+      return it;
+    });
+    const nat = pre.map((it, i) => { const m = L.effItem(it, review); const d = m && !it.breaths && L.doseFor(m, fmt, opt); if (!d || it.dose == null || it.once && d.t === 'w') return it;
+      const n = L.naturalDose(d, it.dose); if (n !== it.dose) changes.push({ step: i + 1, name: m.name, from: it.dose, to: n, unit: unit(d), reason: it.dose < d.min || it.dose > d.max ? 'außerhalb des Dosisbereichs ' + d.min + '–' + d.max + ' ' + unit(d) : 'auf natürliche Stufe gerundet' });
+      return { ...it, dose: n }; });
+    const f = L.fitToTarget(nat, { ...opt, minMoves: nat.length }, review);
+    const out = f.items.map((x, i) => ({ ...nat[i], ...x }));
+    out.forEach((it, i) => { const before = nat[i]; if (it.dose !== before.dose && !(before.dose == null && it.dose != null && false)) { const m = L.effItem(it, review); const d = L.doseFor(m, fmt, opt);
+      changes.push({ step: i + 1, name: m.name + (it.side ? ' (' + (it.side === 'R' ? 'rechts' : 'links') + ')' : ''), from: before.dose, to: it.dose, unit: unit(d), reason: before.dose == null ? 'keine Dosis angegeben, Standardwert' : 'an die Zieldauer angepasst (' + (opt.targetSec || '–') + ' Sek.)' }); } });
+    return { items: out, notes: f.notes, changes };
   }
+  // Widersprüche zwischen Wunschtext und gewählten Vorgaben erkennen (wird angezeigt, nicht still ignoriert)
+  const TIME_WORDS = { morgen: /morgen|aufsteh|nach der nacht|der nacht\b|wach werden/i, abend: /abend|feierabend|vor dem schlafen|nach acht stunden|nach der arbeit|schreibtisch|büro/i };
+  function briefConflicts(p) {
+    const w = (p.wish || '').trim(); const out = []; if (!w) return out;
+    const sit = (p.situation || '').toLowerCase();
+    const sitTime = TIME_WORDS.morgen.test(sit) ? 'morgen' : TIME_WORDS.abend.test(sit) ? 'abend' : null;
+    const wishTime = TIME_WORDS.morgen.test(w) && !TIME_WORDS.abend.test(w) ? 'morgen' : TIME_WORDS.abend.test(w) && !TIME_WORDS.morgen.test(w) ? 'abend' : null;
+    if (sitTime && wishTime && sitTime !== wishTime) out.push('Wunsch spricht von ' + (wishTime === 'morgen' ? 'Morgen/Aufstehen' : 'Abend/Arbeitstag') + ', gewählte Situation ist „' + p.situation + '“');
+    const fmtWords = { F: /mini ?flow/i, M: /daily moves|eigenständige übungen/i, S: /daily stretch|dehn/i };
+    Object.entries(fmtWords).forEach(([f, re]) => { if (f !== p.format && re.test(w)) out.push('Wunsch beschreibt ein anderes Format (' + ({ F: 'Mini Flow', M: 'Daily Moves', S: 'Daily Stretch' })[f] + ') als gewählt'); });
+    if (p.format === 'S' && /dynamisch|schwung|power/i.test(w)) out.push('Wunsch verlangt Dynamik, Daily Stretch ist ruhig (keine künstliche Dynamik)');
+    if (p.format === 'F' && /eigenständige übungen|einzelne übungen/i.test(w)) out.push('Wunsch verlangt eigenständige Übungen, Mini Flow ist ein durchgehender Fluss');
+    const dm = w.match(/(\d+)\s*(min|minuten|sek|sekunden)/i);
+    if (dm) { const sec = +dm[1] * (/min/i.test(dm[2]) ? 60 : 1); const tgt = p.format === 'F' ? p.videoSec : p.exerciseSec; if (tgt && Math.abs(sec - tgt) / tgt > 0.2) out.push('Wunsch nennt ' + dm[0] + ', gewählt sind ' + tgt + ' Sek.'); }
+    return out;
+  }
+  // Formatbereiche (Trainingsdauer) und Videodauer für Daily Moves/Stretch
+  const RANGE = { F: [30, 120], M: [120, 600], S: [180, 900], video: [15, 60] };
+  const clampDur = (fmt, sec) => { const [lo, hi] = RANGE[fmt]; return Math.max(lo, Math.min(hi, Math.round(+sec || lo))); };
   // Übersicht der Stufen für die Prüfansicht
   function tierSummary(review) {
     const out = { A: [], B: [], C: [] };
@@ -405,6 +454,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

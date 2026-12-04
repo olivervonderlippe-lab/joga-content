@@ -74,7 +74,7 @@ Materialüberblick (was technisch zur Verfügung steht):
 ${p.space}
 Zuletzt entwickelte Leitideen (nicht wiederholen, bewusst anders denken):
 ${(p.recent || []).map(t => '- ' + t).join('\n') || '- keine'}
-Regeln: Die Leitidee entsteht vor der Bewegungsauswahl. Kein fester Spannungsbogen, kein Standardschema. Prinzipien sind Anregung: frei kombinieren, abwandeln oder eigene entwickeln (z. B. Loop, Welle, Spirale, Pendel, Reise, Progression, Wiederholung mit Variation, Umkehrung, Kontrast, Kraft und Leichtigkeit, Symmetrie und Asymmetrie). Nenne konkret, was die Idee unverwechselbar macht und was ein naheliegender Standardablauf wäre, den du vermeidest. Familien und Ebenen nur aus dem Materialüberblick.`;
+${(p.conflicts || []).length ? 'Die App erkennt Widersprüche zwischen Wunsch und Vorgaben: ' + p.conflicts.join('; ') + '. Die gewählten Vorgaben (Format, Situation, Dauer) haben Vorrang. Benenne in conflicts, wie du damit umgehst.\n' : ''}${p.free && p.free.length ? 'Frei zu entwickeln (nicht vorgegeben): ' + p.free.join(', ') + '.\n' : ''}Regeln: Die Leitidee entsteht vor der Bewegungsauswahl. Kein fester Spannungsbogen, kein Standardschema. Prinzipien sind Anregung: frei kombinieren, abwandeln oder eigene entwickeln (z. B. Loop, Welle, Spirale, Pendel, Reise, Progression, Wiederholung mit Variation, Umkehrung, Kontrast, Kraft und Leichtigkeit, Symmetrie und Asymmetrie). Nenne konkret, was die Idee unverwechselbar macht und was ein naheliegender Standardablauf wäre, den du vermeidest. Familien und Ebenen nur aus dem Materialüberblick.`;
   if (type === 'labChoreo') return `Aufgabe: Setze die Leitidee als ${p.formatName} um. Wähle NUR Bausteine aus dem Menü (Code M… = Einzelbewegung, T… = Teilsequenz aus einem Referenzablauf).
 Leitidee: ${JSON.stringify(p.leit)}
 Briefing: Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.realtime ? ' (Echtzeit: Video = Übung)' : ''} · Seiten: ${p.sideMode || 'symmetrisch'}
@@ -134,7 +134,7 @@ export const SCHEMAS = {
     properties: {
       title: S, idea: { type: 'string', description: '2–3 Sätze: die Idee in eigenen Worten' }, principle: { type: 'string', description: 'Choreografisches Prinzip, frei formuliert' }, motif: S,
       character: S, structure: { type: 'string', description: 'Wie sich die Idee in der Zeit entfaltet' }, families: SA, planes: { type: 'array', items: { type: 'string', enum: ['Stand', 'Hocke', 'Knie', 'Stütz', 'Boden'] } },
-      dynamics: S, sides: { type: 'string', enum: ['symmetrisch', 'einseitig', 'Seitenwechsel im Fluss', 'nicht relevant'] }, dose: S, distinct: { type: 'string', description: 'Was die Idee unverwechselbar macht' }, avoid: { type: 'string', description: 'Naheliegender Standardablauf, der vermieden wird' },
+      dynamics: S, sides: { type: 'string', enum: ['symmetrisch', 'einseitig', 'Seitenwechsel im Fluss', 'nicht relevant'] }, dose: S, conflicts: { type: ['string', 'null'], description: 'Widersprüche zwischen Wunsch und Vorgaben und wie sie gelöst werden, sonst null' }, distinct: { type: 'string', description: 'Was die Idee unverwechselbar macht' }, avoid: { type: 'string', description: 'Naheliegender Standardablauf, der vermieden wird' },
     },
     required: ['title', 'idea', 'principle', 'motif', 'character', 'structure', 'families', 'planes', 'dynamics', 'sides', 'distinct', 'avoid'],
   },

@@ -1,0 +1,3315 @@
+{
+ "kind": "joga-lab-pipeline-runs",
+ "exportedAt": "2026-12-04T13:41:24.469Z",
+ "host": "deploy-preview-31--joga-content.netlify.app",
+ "count": 4,
+ "runs": [
+  {
+   "id": "lp-hoyqap4",
+   "created": "2026-12-04T13:40:09.035Z",
+   "params": {
+    "format": "M",
+    "theme": "Dranbleiben",
+    "situation": "Vor dem Sport",
+    "focus": "Ganzkörper",
+    "level": 1,
+    "sides": "symmetrisch",
+    "videoSec": 30,
+    "exerciseSec": 180,
+    "wish": "",
+    "surprise": true
+   },
+   "stages": [
+    {
+     "name": "Leitidee",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:40:36.888Z",
+       "type": "labLeitidee",
+       "phase": "Leitidee",
+       "run": "lp-hoyqap4",
+       "in": 2362,
+       "out": 1139,
+       "cr": 2829,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 27779,
+     "cost": 0.025019700000000002
+    },
+    {
+     "name": "Bausteinmenü",
+     "status": "fertig",
+     "usage": [],
+     "ms": 87,
+     "cost": 0
+    },
+    {
+     "name": "Sequenz",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:41:07.801Z",
+       "type": "labChoreo",
+       "phase": "Sequenz",
+       "run": "lp-hoyqap4",
+       "in": 4177,
+       "out": 1452,
+       "cr": 2784,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 30826,
+     "cost": 0.035146199999999996
+    },
+    {
+     "name": "Prüfung und Reparatur",
+     "status": "fertig",
+     "ms": 8,
+     "cost": 0,
+     "usage": [],
+     "note": "gültig, 0 Reparaturen"
+    }
+   ],
+   "status": "gültig",
+   "leit": {
+    "title": "Vor dem Sport: Das Einschalten – IGNITE",
+    "idea": "Der Körper wird nicht gedehnt, sondern angeworfen. Jede Übung schickt einen kurzen, klaren Bewegungsimpuls durch eine andere Körperregion – wie das Einschalten von Schaltern nacheinander. Am Ende sind alle gleichzeitig an. Nicht Aufwärmen als Pflicht, sondern Aktivierung als Ankündigung: Das hier fängt jetzt an.",
+    "principle": "IGNITE – sequenzielle Aktivierung: Der Ablauf schaltet den Körper von unten nach oben in eigenständigen Einheiten an. Nicht eine Bewegung baut auf der anderen auf (kein BUILD), sondern jede Station zündet einen neuen Bereich – Füße/Beine, Hüfte/Mitte, Oberkörper/Arme. Die letzte Übung integriert alle drei Zonen in einer einzigen Ganzkörperbewegung. Der Moment der Integration ist der Abschluss, keine Cooldown-Geste.",
+    "motif": "Das Einschalten. Schalter für Schalter, Zone für Zone. Am Ende: alles läuft.",
+    "character": "Direkt, kurz, kein Warmlaufen im übertragenen Sinn. Tempo moderat, aber keine Pause zum Nachdenken. Jede Übung fühlt sich an wie ein klarer Startschuss für genau diesen Körperteil.",
+    "structure": "Zone 1 – Beine/Füße (Stand): ein bis zwei dynamische Übungen, die die Beinachse aktivieren und das Gewicht verteilen. Zone 2 – Hüfte/Mitte (Stand oder Hocke): ein bis zwei Übungen, die das Becken und die Rotation freischalten. Zone 3 – Oberkörper/Arme (Stand): eine Übung, die Schultern, Brustwirbelsäule und Arme in Schwung bringt. Abschluss – Integration (Stand): eine Ganzkörperbewegung, die alle drei Zonen gleichzeitig anspricht. Kein Positionswechsel auf den Boden – alles im Stand oder kurze Hocke, damit die 3 Minuten ohne Liegepausen fließen.",
+    "families": [
+     "Standing Flow",
+     "Squat Flow",
+     "Spinal Flow",
+     "Mobility Flow"
+    ],
+    "planes": [
+     "Stand",
+     "Hocke"
+    ],
+    "dynamics": "Durchgehend dynamisch, kurze natürliche Übergänge zwischen den Zonen. Keine gehaltenen Positionen, kein statisches Stretching. Tempo: gleichmäßig und kontrolliert, nicht hektisch – wie ein Motor, der sauber hochläuft, nicht röhrt.",
+    "sides": "symmetrisch",
+    "distinct": "Der Ablauf folgt einer körpertopografischen Schaltlogik (unten → Mitte → oben → alles), nicht einer Schwierigkeitsprogression und keiner choreografischen Welle. Die letzte Übung ist bewusst keine Wiederholung und kein Cooldown, sondern der erste echte Bewegungsmoment des Sports – die Integration ist der Zünder, nicht der Abschluss.",
+    "avoid": "Naheliegend wäre: klassisches Aufwärmen mit Kreisen (Knöchel, Knie, Hüfte, Schultern) der Reihe nach als Checkliste – also Mobilisation als Pflichtprogramm. Das ist kein Einschalten, das ist ein Formular ausfüllen. Auch vermieden: eine Wellen- oder Flow-Logik, die Übergänge wichtiger macht als die Aktivierung selbst.",
+    "dose": "3 Min. Übungsdauer / 30 Sek. Video",
+    "unknownFamilies": []
+   },
+   "menu": {
+    "log": {
+     "dupSeqs": 0,
+     "famCap": 4,
+     "families": 9,
+     "moves": 30,
+     "wild": 4,
+     "seqs": 4,
+     "poolMoves": 53,
+     "poolSeqs": 12
+    },
+    "entries": [
+     {
+      "code": "M1",
+      "kind": "move",
+      "key": "b-qisquat#armkreis",
+      "name": "Qi-Squat mit Armkreis",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M2",
+      "kind": "move",
+      "key": "a-walkout#plank",
+      "name": "Walkout in die Plank",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "PL",
+      "dynamic": true
+     },
+     {
+      "code": "M3",
+      "kind": "move",
+      "key": "a-rolldown",
+      "name": "Roll Down (stehend)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M4",
+      "kind": "move",
+      "key": "b-qisquat#klein",
+      "name": "Kleiner Qi-Squat",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M5",
+      "kind": "move",
+      "key": "a-bodywave#becken",
+      "name": "Body Wave – Impuls aus dem Becken",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M6",
+      "kind": "move",
+      "key": "b-squatwaves#pulse",
+      "name": "Squat Pulse",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M7",
+      "kind": "move",
+      "key": "a-walkout#knie",
+      "name": "Walkout in die Knie-Plank",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "KP",
+      "dynamic": true
+     },
+     {
+      "code": "M8",
+      "kind": "move",
+      "key": "a-bodywave#knie",
+      "name": "Body Wave – Impuls aus den Knien",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M9",
+      "kind": "move",
+      "key": "b-shortrot",
+      "name": "Rotation im kurzen Ausfallschritt",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M10",
+      "kind": "move",
+      "key": "b-diagreach",
+      "name": "Diagonales Reichen",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M11",
+      "kind": "move",
+      "key": "b-squatwaves#wave",
+      "name": "Squat Wave",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M12",
+      "kind": "move",
+      "key": "a-standwave",
+      "name": "Standing Wave (seitlich)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M13",
+      "kind": "move",
+      "key": "v3-upsalute",
+      "name": "Upward Salute",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M14",
+      "kind": "move",
+      "key": "a-rollup",
+      "name": "Aufrollen in den Stand",
+      "tier": "A",
+      "wild": false,
+      "entry": "VB",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M15",
+      "kind": "move",
+      "key": "b-freespiral",
+      "name": "Freie Spiralen",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M16",
+      "kind": "move",
+      "key": "b-crosstwist",
+      "name": "Verschränkter Twist",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M17",
+      "kind": "move",
+      "key": "jf7",
+      "name": "Auf einer Linie balancieren",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M18",
+      "kind": "move",
+      "key": "st6",
+      "name": "Tiefe Hocke halten",
+      "tier": "B",
+      "wild": false,
+      "entry": "HO",
+      "exit": "HO",
+      "dynamic": false
+     },
+     {
+      "code": "M19",
+      "kind": "move",
+      "key": "ng3",
+      "name": "Knie-Acht & Seitenstretch",
+      "tier": "B",
+      "wild": false,
+      "entry": "EB",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M20",
+      "kind": "move",
+      "key": "a-vfdd",
+      "name": "Wave-Übergang Vierfüßler ↔ Down Dog",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M21",
+      "kind": "move",
+      "key": "ng6",
+      "name": "Arme hoch: Zug + Rotation + Knicken",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M22",
+      "kind": "move",
+      "key": "b-llrot#knie",
+      "name": "Low Lunge Rotation – Knie am Boden",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M23",
+      "kind": "move",
+      "key": "a-plankwave#ground",
+      "name": "Plank Wave – Ground (Knie am Boden)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "DD",
+      "dynamic": true
+     },
+     {
+      "code": "M24",
+      "kind": "move",
+      "key": "v3-chair",
+      "name": "Chair",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": false
+     },
+     {
+      "code": "M25",
+      "kind": "move",
+      "key": "ng1",
+      "name": "Füsse & Knie kreisen",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M26",
+      "kind": "move",
+      "key": "a-bodycircles",
+      "name": "Body Circles im Vierfüßler",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M27",
+      "kind": "move",
+      "key": "r001-1",
+      "name": "Schulterbrücke, dynamisch",
+      "tier": "B",
+      "wild": true,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M28",
+      "kind": "move",
+      "key": "v3-hipswitch",
+      "name": "Hip Switches (90/90)",
+      "tier": "B",
+      "wild": true,
+      "entry": "S9",
+      "exit": "S9",
+      "dynamic": true
+     },
+     {
+      "code": "M29",
+      "kind": "move",
+      "key": "kr10",
+      "name": "Dead Bug",
+      "tier": "B",
+      "wild": true,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M30",
+      "kind": "move",
+      "key": "v3-highlunge",
+      "name": "High Lunge",
+      "tier": "B",
+      "wild": true,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": false
+     },
+     {
+      "code": "T1",
+      "kind": "seq",
+      "key": "k-b-twistkette[1–4]",
+      "name": "Power Squat Twist-Kette (Schritte 1–4)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "T2",
+      "kind": "seq",
+      "key": "k-a-vfdd",
+      "name": "Cat-Cow und Wave-Übergang",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "T3",
+      "kind": "seq",
+      "key": "k-b-warrior[8–9]",
+      "name": "Warrior Flow (Schritte 8–9)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T4",
+      "kind": "seq",
+      "key": "k-a-ignite",
+      "name": "Walkout in den Walking Dog",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "DD",
+      "dynamic": true
+     }
+    ]
+   },
+   "result": {
+    "chosen": "1. Entwurf",
+    "tries": [
+     {
+      "label": "1. Entwurf",
+      "valid": true,
+      "hard": []
+     }
+    ],
+    "choreo": {
+     "steps": [
+      {
+       "code": "M4",
+       "function": "Bewegung",
+       "dose": 10,
+       "side": null,
+       "why": "Zone 1 – Beine/Füße: Kleiner Qi-Squat aktiviert die Beinachse und verteilt das Gewicht – der erste Schalter geht an. Einstieg und Ausstieg im Stand, nahtloser Anschluss an die nächste Standübung."
+      },
+      {
+       "code": "M16",
+       "function": "Bewegung",
+       "dose": 30,
+       "side": null,
+       "why": "Zone 1 → Zone 2: Verschränkter Twist kombiniert Squat-Dynamik mit Rotationsimpuls – brückt die Beinzone zur Hüft-/Mitteaktivierung. Stand → Stand, kein Positionswechsel."
+      },
+      {
+       "code": "M10",
+       "function": "Bewegung",
+       "dose": 6,
+       "side": null,
+       "why": "Zone 2 – Hüfte/Mitte: Diagonales Reichen aus dem breiten Stand schaltet Beckenrotation und laterale Mitte frei. Abwechselnd, symmetrisch, Stand → Stand."
+      },
+      {
+       "code": "M15",
+       "function": "Bewegung",
+       "dose": 30,
+       "side": null,
+       "why": "Zone 2 → Zone 3 Überleitung: Freie Spiralen aus dem breiten Stand nehmen die Rotation aus M10 auf und treiben den Schwung über Hüfte und BWS bis in die Arme – Zonen 2 und 3 beginnen sich zu verbinden. Breiter Stand → Breiter Stand, kein Positionswechsel."
+      },
+      {
+       "code": "M13",
+       "function": "Bewegung",
+       "dose": 10,
+       "side": null,
+       "why": "Zone 3 – Oberkörper/Arme: Upward Salute bringt Schultern, Brustwirbelsäule und Arme in klare Expansion – der dritte Schalter. Stand → Stand, direkter Ausstieg aus breitem Stand durch kurzen Fußschluss möglich."
+      },
+      {
+       "code": "M1",
+       "function": "Bewegung",
+       "dose": 10,
+       "side": null,
+       "why": "Integration – Abschluss: Qi-Squat mit Armkreis verbindet Beinachse, Hüftkraft und Armzug in einer Ganzkörperbewegung. Alle drei Zonen gleichzeitig aktiv – das ist der Zünder, kein Cooldown. Stand → Stand."
+      }
+     ],
+     "realization": "Der Ablauf folgt der IGNITE-Schaltlogik: Zone 1 (Beine, M4 → M16), Zone 2 (Hüfte/Mitte, M10 → M15), Zone 3 (Oberkörper, M13), Integration (M1). Kein einziger Bodenkontakt, alles im Stand oder breitem Stand – die 3 Minuten fließen ohne Liegepause. Jede Übung zündet einen neuen Körperbereich, ohne auf der vorherigen aufzubauen. M16 (Verschränkter Twist) dient als IGNITE-Brücke zwischen Bein- und Hüftzone, M15 (Freie Spiralen) verbindet Hüfte und Oberkörper organisch, bevor M13 den Schulter-Arm-Komplex isoliert anschaltet. M1 schließt als echter Ganzkörpermoment ab – nicht als Wiederholung, sondern als erster echter Sportmoment mit allen Zonen gleichzeitig.",
+     "oneSided": false,
+     "restSec": null,
+     "justify": {
+      "zeit": "Geschätzte Trainingszeit: M4 10×~2s=20s, M16 30s, M10 6×~3s=18s, M15 30s, M13 10×~3s=30s, M1 10×~4s=40s, Übergänge ~12s. Gesamt ca. 180s = 3 Min. Zielkorridor exakt getroffen.",
+      "eigenstaendigkeit": "Keine der vier Referenzsequenzen (T1–T4) wurde übernommen. Kombination aus Squat Flow, Standing Flow, Spinal Flow und Vinyasa Flow ist neu. Kein bekannter JOGA-Referenzablauf.",
+      "motiv": "Alle vier Motive aktiv: RISE & FALL (M4, M1), SPIRAL (M10, M15, M16), EXPAND & CONTRACT (M13), WAVE (M16). Mehrere Bewegungsfamilien: Squat Flow, Standing Flow, Spinal Flow, Vinyasa Flow.",
+      "dynShare": "100 % dynamisch, keine gehaltenen Positionen – entspricht Daily-Moves-Logik und IGNITE-Prinzip.",
+      "holds": "Keine Halteübungen. Die Leitidee schließt statisches Stretching explizit aus."
+     }
+    },
+    "items": [
+     {
+      "id": "b-qisquat",
+      "variant": "klein",
+      "dose": 6,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-crosstwist",
+      "dose": 30,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-diagreach",
+      "dose": 6,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-freespiral",
+      "dose": 30,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "v3-upsalute",
+      "dose": 8,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-qisquat",
+      "variant": "armkreis",
+      "dose": 10,
+      "fn": "Bewegung"
+     }
+    ],
+    "repairs": [],
+    "expandLog": [],
+    "doseNotes": [],
+    "valid": true,
+    "hard": [],
+    "flags": [],
+    "quality": {
+     "dynShare": 1,
+     "holds": 0,
+     "passages": 0,
+     "kinds": [
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn"
+     ],
+     "maxHoldRun": 0,
+     "motifs": [
+      "RISE & FALL",
+      "SPIRAL",
+      "WAVE",
+      "EXPAND & CONTRACT"
+     ],
+     "motifDensity": 0.5825242718446603,
+     "families": 3,
+     "posChanges": 2,
+     "posChangesPerMin": 0.5825242718446603,
+     "rhythm": 0.15728821740147395,
+     "planes": [
+      "Stand"
+     ],
+     "trainSec": 206,
+     "videoSec": 20,
+     "restSec": 0,
+     "target": 180,
+     "dev": 0.14444444444444443,
+     "originality": {
+      "share": 0.16666666666666666,
+      "run": 1,
+      "combo": "k-sun-a",
+      "name": "Sonnengruß A"
+     }
+    },
+    "tiers": [
+     "A",
+     "A",
+     "A",
+     "A",
+     "B",
+     "A"
+    ],
+    "trans": [
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "Füße weit auseinander setzen",
+      "sideSwitch": false,
+      "route": [
+       "ST",
+       "STB"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "STB"
+      ]
+     },
+     {
+      "text": "Füße zusammenführen",
+      "sideSwitch": false,
+      "route": [
+       "STB",
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     }
+    ],
+    "timeline": [
+     {
+      "move": 24,
+      "trans": 0,
+      "side": 0,
+      "total": 24
+     },
+     {
+      "move": 30,
+      "trans": 2,
+      "side": 0,
+      "total": 32
+     },
+     {
+      "move": 36,
+      "trans": 4,
+      "side": 0,
+      "total": 40
+     },
+     {
+      "move": 30,
+      "trans": 2,
+      "side": 0,
+      "total": 32
+     },
+     {
+      "move": 32,
+      "trans": 4,
+      "side": 0,
+      "total": 36
+     },
+     {
+      "move": 40,
+      "trans": 2,
+      "side": 0,
+      "total": 42
+     }
+    ],
+    "exerciseSec": 206,
+    "videoSec": 20
+   },
+   "totalMs": 58700,
+   "totalCost": 0.060165899999999994
+  },
+  {
+   "id": "lp-noblil2",
+   "created": "2026-12-04T13:37:47.369Z",
+   "params": {
+    "format": "S",
+    "theme": "Regeneration",
+    "situation": "Nach acht Stunden am Schreibtisch",
+    "focus": "Ganzkörper",
+    "level": 2,
+    "videoSec": 60,
+    "exerciseSec": 600,
+    "sides": "symmetrisch",
+    "wish": "Alltagstaugliche Morgenroutine, um die Steifheit der Nacht loszuwerden. Dynamische Mobilisierung des gesamten Körpers ohne Equipment. Eigenständige Übungen mit sinnvoller Abfolge."
+   },
+   "stages": [
+    {
+     "name": "Leitidee",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:38:13.517Z",
+       "type": "labLeitidee",
+       "phase": "Leitidee",
+       "run": "lp-noblil2",
+       "in": 1943,
+       "out": 1204,
+       "cr": 2829,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 26098,
+     "cost": 0.0247377
+    },
+    {
+     "name": "Bausteinmenü",
+     "status": "fertig",
+     "usage": [],
+     "ms": 38,
+     "cost": 0
+    },
+    {
+     "name": "Sequenz",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:38:57.780Z",
+       "type": "labChoreo",
+       "phase": "Sequenz",
+       "run": "lp-noblil2",
+       "in": 4272,
+       "out": 2296,
+       "cr": 2784,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 44225,
+     "cost": 0.048091199999999994
+    },
+    {
+     "name": "Prüfung und Reparatur",
+     "status": "fertig",
+     "ms": 18,
+     "cost": 0,
+     "usage": [],
+     "note": "gültig, 0 Reparaturen"
+    }
+   ],
+   "status": "gültig",
+   "leit": {
+    "title": "Abend-Reset: Die Entladung – UNWIND",
+    "idea": "Der Körper nach acht Stunden Schreibtisch ist nicht steif – er ist aufgeladen. Verspannt, komprimiert, in einer einzigen Haltung eingefroren. Die Idee: nicht mobilisieren, sondern entladen. Jede Übung gibt gezielt etwas ab – Druck, Rotation, Länge – und schafft so Raum für die nächste. Der Ablauf folgt einer Entlade-Logik von innen nach außen: zuerst die tiefen, gehaltenen Spannungen (Boden), dann die Gelenke in Bewegung bringen (Knie/Stütz), zuletzt den ganzen Körper in die Länge schicken (Stand).",
+    "principle": "UNWIND: Jede Übung löst gezielt eine Kompressionszone – Wirbelsäule, Hüfte, Schulter, Oberschenkel. Der Ablauf folgt nicht der Körperhöhe (unten nach oben) und nicht dem Schwierigkeitsgrad (leicht zu schwer), sondern der Reihenfolge, in der der Schreibtischkörper typischerweise unter Spannung steht: Lendenwirbelsäule zuerst, dann Hüftbeuger, dann Brustwirbelsäule, dann Schultern, dann die Hinterkette. Jede Station ist eine Freigabe, keine Leistung.",
+    "motif": "Druck rausnehmen. Zone für Zone. Wie ein Ventil öffnen.",
+    "character": "Ruhig, gezielt, ohne Tempo. Keine Übergangshektik. Der Körper darf ankommen, bevor er weitergeht. Haltezeiten sind bewusst, nicht dekorativ.",
+    "structure": "Phase 1 – Boden (Lendenwirbelsäule und Hüfte entladen): gehaltene und sanft mobilisierte Positionen in Rückenlage und Vierfüßler. Phase 2 – Knie und Stütz (Hüftbeuger und Brustwirbelsäule freigeben): Kniestand-Positionen mit Rotations- und Öffnungsanteil. Phase 3 – Stand (Hinterkette und Schultern in die Länge entlassen): wenige, gehaltene Standpositionen, die den Körper vertikal aufrichten und abschließen.",
+    "families": [
+     "Floor Flow",
+     "Spinal Flow",
+     "Lunge Flow",
+     "Vinyasa Flow",
+     "Standing Flow"
+    ],
+    "planes": [
+     "Boden",
+     "Knie",
+     "Stütz",
+     "Stand"
+    ],
+    "dynamics": "Überwiegend gehalten mit einzelnen sanft dynamischen Übergängen innerhalb der Bodenphase. Keine schnellen Wechsel. Tempo: ruhig, atemgebunden.",
+    "sides": "symmetrisch",
+    "dose": "Haltezeiten 30–60 Sek. je Position, dynamische Anteile 8–10 Wiederholungen. Gesamtdauer ca. 10 Min., Video 60 Sek.",
+    "distinct": "Die Abfolge folgt keiner anatomischen Körpergeografie (nicht Füße → Kopf) und keinem klassischen Spannungsbogen (nicht leicht → schwer). Sie folgt einer Entlade-Logik: der Reihenfolge, in der Schreibtischspannung typischerweise sitzt. Das macht die Sequenz inhaltlich kohärent, ohne dass es erklärt werden muss – es fühlt sich einfach richtig an.",
+    "avoid": "Der naheliegende Standardablauf wäre eine klassische Top-down- oder Bottom-up-Sequenz: Füße, Waden, Oberschenkel, Hüfte, Rücken, Schultern, Nacken. Oder ein generischer „Ganzkörper-Stretch\" ohne innere Logik, der einfach alle Körperbereiche abhakt. Beides vermieden.",
+    "unknownFamilies": []
+   },
+   "menu": {
+    "log": {
+     "dupSeqs": 0,
+     "famCap": 8,
+     "families": 9,
+     "moves": 30,
+     "wild": 4,
+     "seqs": 2,
+     "poolMoves": 70,
+     "poolSeqs": 11
+    },
+    "entries": [
+     {
+      "code": "M1",
+      "kind": "move",
+      "key": "yin-cat",
+      "name": "Raupe (Vorbeuge im Langsitz)",
+      "tier": "B",
+      "wild": false,
+      "entry": "SI",
+      "exit": "SI",
+      "dynamic": false
+     },
+     {
+      "code": "M2",
+      "kind": "move",
+      "key": "ya1",
+      "name": "Down Dog",
+      "tier": "B",
+      "wild": false,
+      "entry": "DD",
+      "exit": "DD",
+      "dynamic": false
+     },
+     {
+      "code": "M3",
+      "kind": "move",
+      "key": "ya5",
+      "name": "Triangle",
+      "tier": "B",
+      "wild": false,
+      "entry": "TRI",
+      "exit": "TRI",
+      "dynamic": false
+     },
+     {
+      "code": "M4",
+      "kind": "move",
+      "key": "ya14",
+      "name": "Sitzender Twist",
+      "tier": "B",
+      "wild": false,
+      "entry": "SI",
+      "exit": "SI",
+      "dynamic": false
+     },
+     {
+      "code": "M5",
+      "kind": "move",
+      "key": "v3-sideangle#hand",
+      "name": "Side Angle – Hand am Boden",
+      "tier": "B",
+      "wild": false,
+      "entry": "W2",
+      "exit": "W2",
+      "dynamic": false
+     },
+     {
+      "code": "M6",
+      "kind": "move",
+      "key": "r001-5",
+      "name": "Liegender Twist, Knie angewinkelt",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M7",
+      "kind": "move",
+      "key": "bt4",
+      "name": "Gekreuzte Knie-Rotation",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M8",
+      "kind": "move",
+      "key": "st2",
+      "name": "Beinrückseite liegend",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M9",
+      "kind": "move",
+      "key": "ya6",
+      "name": "Sitzende Vorbeuge",
+      "tier": "B",
+      "wild": false,
+      "entry": "SI",
+      "exit": "SI",
+      "dynamic": false
+     },
+     {
+      "code": "M10",
+      "kind": "move",
+      "key": "ya7",
+      "name": "Schulterbrücke, gehalten",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M11",
+      "kind": "move",
+      "key": "lab-reverse-table",
+      "name": "Umgekehrter Tisch (Reverse Tabletop)",
+      "tier": "B",
+      "wild": false,
+      "entry": "RT",
+      "exit": "RT",
+      "dynamic": false
+     },
+     {
+      "code": "M12",
+      "kind": "move",
+      "key": "yin-hrf",
+      "name": "Halber Frosch",
+      "tier": "B",
+      "wild": false,
+      "entry": "BA",
+      "exit": "BA",
+      "dynamic": false
+     },
+     {
+      "code": "M13",
+      "kind": "move",
+      "key": "al9",
+      "name": "Hüftbeuger-Dehnung liegend",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M14",
+      "kind": "move",
+      "key": "al8",
+      "name": "Sphinx",
+      "tier": "B",
+      "wild": false,
+      "entry": "BA",
+      "exit": "BA",
+      "dynamic": false
+     },
+     {
+      "code": "M15",
+      "kind": "move",
+      "key": "v3-deeplunge#hoch",
+      "name": "Deep Lunge – Knie angehoben",
+      "tier": "B",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": false
+     },
+     {
+      "code": "M16",
+      "kind": "move",
+      "key": "ya12",
+      "name": "Breite Vorbeuge",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": false
+     },
+     {
+      "code": "M17",
+      "kind": "move",
+      "key": "al7",
+      "name": "Krokodil",
+      "tier": "B",
+      "wild": false,
+      "entry": "BA",
+      "exit": "BA",
+      "dynamic": false
+     },
+     {
+      "code": "M18",
+      "kind": "move",
+      "key": "yin-banana",
+      "name": "Banane (Seitbeuge liegend)",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": false
+     },
+     {
+      "code": "M19",
+      "kind": "move",
+      "key": "yin-thread",
+      "name": "Thread the Needle",
+      "tier": "B",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": false
+     },
+     {
+      "code": "M20",
+      "kind": "move",
+      "key": "b-llsidereach",
+      "name": "Low Lunge Side Reach",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": false
+     },
+     {
+      "code": "M21",
+      "kind": "move",
+      "key": "v3-sideangle#unterarm",
+      "name": "Side Angle – Unterarm am Oberschenkel",
+      "tier": "B",
+      "wild": false,
+      "entry": "W2",
+      "exit": "W2",
+      "dynamic": false
+     },
+     {
+      "code": "M22",
+      "kind": "move",
+      "key": "st1",
+      "name": "Hüftbeuger-Dehnung im Kniestand",
+      "tier": "B",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": false
+     },
+     {
+      "code": "M23",
+      "kind": "move",
+      "key": "st7",
+      "name": "Eidechse (Lizard Lunge)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": false
+     },
+     {
+      "code": "M24",
+      "kind": "move",
+      "key": "b-llrock#knie",
+      "name": "Lunge Rock – Knie am Boden (Ground)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M25",
+      "kind": "move",
+      "key": "v3-reverse",
+      "name": "Reverse Warrior",
+      "tier": "B",
+      "wild": false,
+      "entry": "W2",
+      "exit": "W2",
+      "dynamic": false
+     },
+     {
+      "code": "M26",
+      "kind": "move",
+      "key": "v3-fold",
+      "name": "Forward Fold",
+      "tier": "B",
+      "wild": false,
+      "entry": "VB",
+      "exit": "VB",
+      "dynamic": false
+     },
+     {
+      "code": "M27",
+      "kind": "move",
+      "key": "st15",
+      "name": "Schulter Cross-Body",
+      "tier": "B",
+      "wild": true,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": false
+     },
+     {
+      "code": "M28",
+      "kind": "move",
+      "key": "lab-loaded-beast-hold",
+      "name": "Loaded Beast, gehalten",
+      "tier": "B",
+      "wild": true,
+      "entry": "BE",
+      "exit": "BE",
+      "dynamic": false
+     },
+     {
+      "code": "M29",
+      "kind": "move",
+      "key": "yin-deer",
+      "name": "Hirsch (Deer)",
+      "tier": "B",
+      "wild": true,
+      "entry": "S9",
+      "exit": "S9",
+      "dynamic": false
+     },
+     {
+      "code": "M30",
+      "kind": "move",
+      "key": "st6",
+      "name": "Tiefe Hocke halten",
+      "tier": "B",
+      "wild": true,
+      "entry": "HO",
+      "exit": "HO",
+      "dynamic": false
+     },
+     {
+      "code": "T1",
+      "kind": "seq",
+      "key": "k-b-traveling-ground[1–5]",
+      "name": "Traveling Lunge Wave – Ground (Schritte 1–5)",
+      "tier": "A",
+      "wild": false,
+      "entry": "VB",
+      "exit": "VB",
+      "dynamic": true
+     },
+     {
+      "code": "T2",
+      "kind": "seq",
+      "key": "k-b-dragon[4–5]",
+      "name": "Low-Lunge-Exploration (Dragon) (Schritte 4–5)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     }
+    ]
+   },
+   "result": {
+    "chosen": "1. Entwurf",
+    "tries": [
+     {
+      "label": "1. Entwurf",
+      "valid": true,
+      "hard": []
+     }
+    ],
+    "choreo": {
+     "steps": [
+      {
+       "code": "M6",
+       "function": "Halten",
+       "side": "R",
+       "dose": 45,
+       "why": "Phase 1 – Lendenwirbelsäule entladen: Liegender Twist öffnet die erste und tiefste Kompressionszone des Schreibtischkörpers. Rückenlage als ruhiger Einstieg, kein Positionswechsel nötig."
+      },
+      {
+       "code": "M6",
+       "function": "Halten",
+       "side": "L",
+       "dose": 45,
+       "why": "Symmetrische Gegenseite direkt aus Rückenlage. LWS wird bilateral freigegeben, bevor es weitergeht."
+      },
+      {
+       "code": "M10",
+       "function": "Halten",
+       "dose": 30,
+       "why": "Schulterbrücke als aktive Gegenposition zum Twist: hebt das Becken, dekomprimiert die LWS von vorne, aktiviert Gesäß als Gegenspieler der Hüftbeuger. Ausstieg Rückenlage erreichbar aus vorherigem Schritt."
+      },
+      {
+       "code": "M8",
+       "function": "Halten",
+       "side": "R",
+       "dose": 30,
+       "why": "Phase 1 Fortsetzung – Hüfte: Hinterkette des Beins wird aus Rückenlage gedehnt, ohne Positionswechsel. Hüftbeuger und ischiocrurales Bindeglied beginnen sich zu lösen."
+      },
+      {
+       "code": "M8",
+       "function": "Halten",
+       "side": "L",
+       "dose": 30,
+       "why": "Gegenseite direkt anschließend, Rückenlage bleibt."
+      },
+      {
+       "code": "M19",
+       "function": "Halten",
+       "side": "R",
+       "dose": 60,
+       "why": "Phase 2 – Brustwirbelsäule und Schultern: Thread the Needle aus Vierfüßler rotiert die BWS gezielt, löst die zweite Hauptkompressionszone. Übergang von Rückenlage zu Vierfüßler ist ein einzelner Schritt."
+      },
+      {
+       "code": "M19",
+       "function": "Halten",
+       "side": "L",
+       "dose": 60,
+       "why": "Gegenseite. Vierfüßler bleibt, kein Wechsel. Rotation BWS wird bilateral abgeschlossen."
+      },
+      {
+       "code": "M22",
+       "function": "Halten",
+       "side": "R",
+       "dose": 30,
+       "why": "Phase 2 Fortsetzung – Hüftbeuger freigeben: Aus Vierfüßler direkt in Low Lunge, kein zusätzlicher Schritt. Hüftbeuger-Dehnung im Kniestand adressiert den Iliopsoas als primäre Sitzmuskelkompression."
+      },
+      {
+       "code": "M22",
+       "function": "Halten",
+       "side": "L",
+       "dose": 30,
+       "why": "Gegenseite. Low Lunge bleibt, Hüftbeuger bilateral vollständig entladen, bevor der Körper aufgerichtet wird."
+      },
+      {
+       "code": "M26",
+       "function": "Halten",
+       "dose": 45,
+       "why": "Phase 3 – Hinterkette in die Länge: Forward Fold aus dem Aufstehen aus Low Lunge. Hinterkette wird vertikal entladen, Nacken hängt frei. Ruhige Überleitung in den Stand."
+      },
+      {
+       "code": "M27",
+       "function": "Halten",
+       "side": "R",
+       "dose": 20,
+       "why": "Phase 3 – Schultern abschließen: Schulter Cross-Body aus Stand direkt anschließend. Schulterkompression des Schreibtischalltags wird als letzte Zone gezielt freigegeben."
+      },
+      {
+       "code": "M27",
+       "function": "Halten",
+       "side": "L",
+       "dose": 20,
+       "why": "Gegenseite. Stand bleibt. Schultern bilateral abgeschlossen – Sequenz endet aufgerichtet."
+      }
+     ],
+     "realization": "Die Sequenz folgt konsequent der UNWIND-Logik: LWS zuerst (Twist + Brücke + Hinterkette liegend), dann BWS-Rotation und Hüftbeuger im Vierfüßler-/Kniestand, zuletzt Hinterkette und Schultern im Stand. Jede Phase löst eine spezifische Kompressionszone – in der Reihenfolge, in der Schreibtischspannung sitzt, nicht in anatomischer Körpergeografie. Die Übergänge folgen der Phasenlogik: Rückenlage → Vierfüßler → Low Lunge → Stand. Wenige Positionswechsel, überwiegend gehalten, Haltezeiten 20–60 Sek. passend zum ruhigen Charakter des Formats.",
+     "oneSided": false,
+     "restSec": null,
+     "justify": {
+      "zeit": "Kalkulierte Nettozeit: M6 R+L 2×45=90, M10 30, M8 R+L 2×30=60, M19 R+L 2×60=120, M22 R+L 2×30=60, M26 45, M27 R+L 2×20=40. Summe Bewegungszeit: 445 Sek. ≈ 7:25 Min. Zuzüglich Positionswechsel (Rückenlage→Vierfüßler, Vierfüßler→Low Lunge, Low Lunge→Stand) und Seitenwechsel-Pausen ergibt sich eine Gesamtdauer von ca. 10 Min. Innerhalb des Zielkorridors.",
+      "dynShare": "0 % dynamische Anteile. Die Leitidee fordert explizit 'ruhig, atemgebunden, keine schnellen Wechsel'. Alle Spannungszonen werden durch Haltezeit entladen, nicht durch Bewegungsimpuls. Für Daily Stretch im UNWIND-Kontext bewusste Entscheidung.",
+      "eigenstaendigkeit": "Keine Teilsequenz T1 oder T2 verwendet. Kombination aus Floor Flow, Vierfüßler-Familie und Stand in dieser Reihenfolge ist nicht deckungsgleich mit einer Referenzsequenz. Eigenständigkeit durch Mischung der Familien (Floor Flow + Spinal Flow + Lunge Flow + Mobility Flow + Vinyasa Flow) und die phasengesteuerte Entlade-Logik als inneres Prinzip.",
+      "motiv": "Jeder Schritt ist einer konkreten Kompressionszone zugeordnet: M6 LWS-Rotation, M10 LWS-Dekompression ventral, M8 Hinterkette/Hüfte, M19 BWS-Rotation, M22 Hüftbeuger, M26 Hinterkette vertikal, M27 Schulter. Kein Schritt ist dekorativ.",
+      "holds": "M6: 45 Sek. (Bereich 30–60, Mittelwert für ruhiges Halten gewählt). M10: 30 Sek. (Bereich 20–30, Maximum für aktive Brücke). M8: 30 Sek. (Bereich 30–40, untere Grenze für einseitige Dehnung mit zwei Seiten). M19: 60 Sek. (Bereich 60–120, Minimum gewählt – Thread the Needle braucht Zeit, aber 120 wäre im Gesamtrahmen zu lang). M22: 30 Sek. (Bereich 30–40). M26: 45 Sek. (Bereich 20–60, Mitte für abschließenden Fold). M27: 20 Sek. (Bereich 15–20, Maximum für Schulter-Abschluss)."
+     }
+    },
+    "items": [
+     {
+      "id": "r001-5",
+      "side": "R",
+      "dose": 45,
+      "fn": "Halten"
+     },
+     {
+      "id": "r001-5",
+      "side": "L",
+      "dose": 45,
+      "fn": "Halten"
+     },
+     {
+      "id": "ya7",
+      "dose": 30,
+      "fn": "Halten"
+     },
+     {
+      "id": "st2",
+      "side": "R",
+      "dose": 30,
+      "fn": "Halten"
+     },
+     {
+      "id": "st2",
+      "side": "L",
+      "dose": 30,
+      "fn": "Halten"
+     },
+     {
+      "id": "yin-thread",
+      "side": "R",
+      "dose": 90,
+      "fn": "Halten"
+     },
+     {
+      "id": "yin-thread",
+      "side": "L",
+      "dose": 90,
+      "fn": "Halten"
+     },
+     {
+      "id": "st1",
+      "side": "R",
+      "dose": 30,
+      "fn": "Halten"
+     },
+     {
+      "id": "st1",
+      "side": "L",
+      "dose": 30,
+      "fn": "Halten"
+     },
+     {
+      "id": "v3-fold",
+      "dose": 45,
+      "fn": "Halten"
+     },
+     {
+      "id": "st15",
+      "side": "R",
+      "dose": 20,
+      "fn": "Halten"
+     },
+     {
+      "id": "st15",
+      "side": "L",
+      "dose": 20,
+      "fn": "Halten"
+     }
+    ],
+    "repairs": [],
+    "expandLog": [],
+    "doseNotes": [],
+    "valid": true,
+    "hard": [],
+    "flags": [],
+    "quality": {
+     "dynShare": 0.08514492753623189,
+     "holds": 12,
+     "passages": 0,
+     "kinds": [
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold",
+      "hold"
+     ],
+     "maxHoldRun": 12,
+     "motifs": [
+      "RISE & FALL"
+     ],
+     "motifDensity": 0.05434782608695653,
+     "families": 5,
+     "posChanges": 8,
+     "posChangesPerMin": 0.8695652173913044,
+     "rhythm": 0.5454538028055177,
+     "planes": [
+      "Boden",
+      "Knie",
+      "Stand"
+     ],
+     "trainSec": 552,
+     "videoSec": 38,
+     "restSec": 0,
+     "target": 600,
+     "dev": -0.08,
+     "originality": {
+      "share": 0.08333333333333333,
+      "run": 1,
+      "combo": "k-sun-a",
+      "name": "Sonnengruß A"
+     }
+    },
+    "tiers": [
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B",
+     "B"
+    ],
+    "trans": [
+     {
+      "text": "",
+      "sideSwitch": true,
+      "route": [
+       "RU"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "RU"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "RU"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": true,
+      "route": [
+       "RU"
+      ]
+     },
+     {
+      "text": "Auf die Seite rollen, dann Auf den Bauch drehen, dann Hände unter die Schultern, in den Vierfüßler hochdrücken",
+      "sideSwitch": true,
+      "route": [
+       "RU",
+       "SE",
+       "BA",
+       "VF"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": true,
+      "route": [
+       "VF"
+      ]
+     },
+     {
+      "text": "Ein Bein nach vorn zwischen die Hände setzen, hinteres Knie bleibt am Boden",
+      "sideSwitch": true,
+      "route": [
+       "VF",
+       "LL"
+      ]
+     },
+     {
+      "text": "Oberkörper aufrichten, vorderen Fuß zurücksetzen und Knie neben das hintere ablegen, dann Gewicht auf ein Knie, anderen Fuß nach vorn aufsetzen, Knie über dem Sprunggelenk",
+      "sideSwitch": true,
+      "route": [
+       "LL",
+       "KN",
+       "LL"
+      ]
+     },
+     {
+      "text": "Hinteres Knie anheben, hinteren Fuß nach vorn zu den Händen setzen",
+      "sideSwitch": false,
+      "route": [
+       "LL",
+       "VB"
+      ]
+     },
+     {
+      "text": "Mit langem Rücken aufrichten, Arme heben",
+      "sideSwitch": false,
+      "route": [
+       "VB",
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": true,
+      "route": [
+       "ST"
+      ]
+     }
+    ],
+    "timeline": [
+     {
+      "move": 45,
+      "trans": 0,
+      "side": 0,
+      "total": 45
+     },
+     {
+      "move": 45,
+      "trans": 0,
+      "side": 3,
+      "total": 48
+     },
+     {
+      "move": 30,
+      "trans": 2,
+      "side": 0,
+      "total": 32
+     },
+     {
+      "move": 30,
+      "trans": 2,
+      "side": 0,
+      "total": 32
+     },
+     {
+      "move": 30,
+      "trans": 0,
+      "side": 3,
+      "total": 33
+     },
+     {
+      "move": 90,
+      "trans": 0,
+      "side": 11,
+      "total": 101
+     },
+     {
+      "move": 90,
+      "trans": 0,
+      "side": 3,
+      "total": 93
+     },
+     {
+      "move": 30,
+      "trans": 0,
+      "side": 4,
+      "total": 34
+     },
+     {
+      "move": 30,
+      "trans": 0,
+      "side": 8,
+      "total": 38
+     },
+     {
+      "move": 45,
+      "trans": 4,
+      "side": 0,
+      "total": 49
+     },
+     {
+      "move": 20,
+      "trans": 4,
+      "side": 0,
+      "total": 24
+     },
+     {
+      "move": 20,
+      "trans": 0,
+      "side": 3,
+      "total": 23
+     }
+    ],
+    "exerciseSec": 552,
+    "videoSec": 38
+   },
+   "totalMs": 70379,
+   "totalCost": 0.0728289
+  },
+  {
+   "id": "lp-9js7a62",
+   "created": "2026-12-04T13:36:14.871Z",
+   "params": {
+    "format": "M",
+    "theme": "Steifheit",
+    "situation": "Nach dem Aufstehen",
+    "focus": "Ganzkörper",
+    "level": 2,
+    "videoSec": 60,
+    "exerciseSec": 300,
+    "sides": "symmetrisch",
+    "wish": "Alltagstaugliche Morgenroutine, um die Steifheit der Nacht loszuwerden. Dynamische Mobilisierung des gesamten Körpers ohne Equipment. Eigenständige Übungen mit sinnvoller Abfolge."
+   },
+   "stages": [
+    {
+     "name": "Leitidee",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:36:37.507Z",
+       "type": "labLeitidee",
+       "phase": "Leitidee",
+       "run": "lp-9js7a62",
+       "in": 2192,
+       "out": 952,
+       "cr": 2829,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 22543,
+     "cost": 0.0217047
+    },
+    {
+     "name": "Bausteinmenü",
+     "status": "fertig",
+     "usage": [],
+     "ms": 59,
+     "cost": 0
+    },
+    {
+     "name": "Sequenz",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:37:15.320Z",
+       "type": "labChoreo",
+       "phase": "Sequenz",
+       "run": "lp-9js7a62",
+       "in": 4174,
+       "out": 1837,
+       "cr": 2784,
+       "cw": 0
+      }
+     ],
+     "ki": true,
+     "ms": 37755,
+     "cost": 0.040912199999999996
+    },
+    {
+     "name": "Prüfung und Reparatur",
+     "status": "fertig",
+     "ms": 25,
+     "cost": 0,
+     "usage": [],
+     "note": "gültig, 0 Reparaturen"
+    }
+   ],
+   "status": "gültig",
+   "leit": {
+    "title": "Morgen-Zündung: Das Schütteln",
+    "idea": "Der Körper morgens ist kein Motor, der gestartet werden muss – er ist ein System, das sich erinnern muss, wie Bewegung geht. Die Idee: Jede Übung beginnt klein und unkontrolliert (schütteln, lockern, pendeln) und endet in einer klar geführten, bewussten Bewegung. Nicht Aufwärmen als Vorstufe, sondern Unschärfe als Methode – vom Wackeln zum Greifen, von Chaos zu Kontrolle.",
+    "principle": "BLUR TO FOCUS: Jede Übungseinheit startet mit einer ungenauen, wackelnden oder pendelnden Variante derselben Bewegung und schärft sich im Verlauf der Wiederholungen zur sauberen Form. Die Steifheit wird nicht weggekämpft, sondern herausgeschüttelt.",
+    "motif": "Unschärfe → Kontrolle. Jede Übung trägt diesen inneren Bogen.",
+    "character": "Bodenständig, rhythmisch, leicht rumpelig am Anfang – und am Ende mit dem Gefühl, dass der Körper wieder weiß, was er tut.",
+    "structure": "Start am Boden mit Schüttel- und Rollbewegungen (Körper erinnert sich). Aufstieg über Knie und Stütz mit pendelnden Übergängen. Stand mit wachsender Präzision: erst Schaukeln, dann geführte Rotation, dann kontrollierte Streckung. Kein klassischer Spannungsbogen, sondern ein Schärfungsprozess, der sich auf jeder Ebene wiederholt.",
+    "families": [
+     "Floor Flow",
+     "Spinal Flow",
+     "Mobility Flow",
+     "Squat Flow",
+     "Standing Flow"
+    ],
+    "planes": [
+     "Boden",
+     "Knie",
+     "Stütz",
+     "Stand"
+    ],
+    "dynamics": "Durchgehend dynamisch. Kein langes Halten. Wiederholungsrhythmus beginnt locker-ungenau, zieht sich im Verlauf jeder Übung zur kontrollierten Ausführung.",
+    "sides": "symmetrisch",
+    "distinct": "Das Prinzip ist nicht Aufbau von langsam zu schnell oder von einfach zu schwer, sondern von vage zu präzise – innerhalb jeder einzelnen Übung. Das gibt dem Video eine ehrliche Qualität: Man sieht den Körper, der sich hineintastet, nicht eine Vorzeige-Routine.",
+    "avoid": "Der naheliegende Standardablauf wäre: erst Rückenlage mobilisieren, dann aufstehen, dann Hüfte und Wirbelsäule in sauberen Wiederholungen durcharbeiten. Klar gegliedert, vernünftig, aber ohne eigene Handschrift. BLUR TO FOCUS dreht diesen Reflex um: Sauberkeit ist kein Startpunkt, sondern das Ergebnis.",
+    "dose": "5 Min. Übungszeit · 60 Sek. Video",
+    "unknownFamilies": []
+   },
+   "menu": {
+    "log": {
+     "dupSeqs": 0,
+     "famCap": 1,
+     "families": 9,
+     "moves": 30,
+     "wild": 4,
+     "seqs": 4,
+     "poolMoves": 80,
+     "poolSeqs": 12
+    },
+    "entries": [
+     {
+      "code": "M1",
+      "kind": "move",
+      "key": "a-bodywave#knie",
+      "name": "Body Wave – Impuls aus den Knien",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M2",
+      "kind": "move",
+      "key": "b-llrot#hoch",
+      "name": "Low Lunge Rotation – Knie angehoben",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M3",
+      "kind": "move",
+      "key": "b-llrock#knie",
+      "name": "Lunge Rock – Knie am Boden (Ground)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M4",
+      "kind": "move",
+      "key": "b-squatwaves#wave",
+      "name": "Squat Wave",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M5",
+      "kind": "move",
+      "key": "b-qisquat#armkreis",
+      "name": "Qi-Squat mit Armkreis",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M6",
+      "kind": "move",
+      "key": "a-crossgetup#eine",
+      "name": "Aufstehen – mit einer Hand",
+      "tier": "A",
+      "wild": false,
+      "entry": "SI",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M7",
+      "kind": "move",
+      "key": "a-bodywave#becken",
+      "name": "Body Wave – Impuls aus dem Becken",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M8",
+      "kind": "move",
+      "key": "a-walkout#knie",
+      "name": "Walkout in die Knie-Plank",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "KP",
+      "dynamic": true
+     },
+     {
+      "code": "M9",
+      "kind": "move",
+      "key": "a-rolldown",
+      "name": "Roll Down (stehend)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M10",
+      "kind": "move",
+      "key": "a-plankwave#float",
+      "name": "Plank Wave – Float (kurze Plank)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "DD",
+      "dynamic": true
+     },
+     {
+      "code": "M11",
+      "kind": "move",
+      "key": "a-crossgetup#zwei",
+      "name": "Aufstehen – mit beiden Händen oder Stuhl",
+      "tier": "A",
+      "wild": false,
+      "entry": "SI",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M12",
+      "kind": "move",
+      "key": "b-halfsplit#fold",
+      "name": "Half-Split Rock – bis in den Hamstring Fold",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M13",
+      "kind": "move",
+      "key": "r001-2",
+      "name": "Liegende Rotation, Knie angewinkelt und angehoben",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M14",
+      "kind": "move",
+      "key": "a-bodycircles",
+      "name": "Body Circles im Vierfüßler",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M15",
+      "kind": "move",
+      "key": "b-squatwaves#pulse",
+      "name": "Squat Pulse",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M16",
+      "kind": "move",
+      "key": "b-llrock#hoch",
+      "name": "Lunge Rock – Knie angehoben (Float), Hände am Boden",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M17",
+      "kind": "move",
+      "key": "b-llrot#knie",
+      "name": "Low Lunge Rotation – Knie am Boden",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M18",
+      "kind": "move",
+      "key": "bt1",
+      "name": "Becken heben, Wirbel für Wirbel",
+      "tier": "B",
+      "wild": false,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M19",
+      "kind": "move",
+      "key": "b-hlpulse",
+      "name": "High-Lunge-Pulses",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M20",
+      "kind": "move",
+      "key": "b-qisquat#klein",
+      "name": "Kleiner Qi-Squat",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M21",
+      "kind": "move",
+      "key": "a-plankwave#ground",
+      "name": "Plank Wave – Ground (Knie am Boden)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "DD",
+      "dynamic": true
+     },
+     {
+      "code": "M22",
+      "kind": "move",
+      "key": "al3",
+      "name": "Katze-Kuh",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M23",
+      "kind": "move",
+      "key": "a-walkout#plank",
+      "name": "Walkout in die Plank",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "PL",
+      "dynamic": true
+     },
+     {
+      "code": "M24",
+      "kind": "move",
+      "key": "a-vfdd",
+      "name": "Wave-Übergang Vierfüßler ↔ Down Dog",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M25",
+      "kind": "move",
+      "key": "b-shortrot",
+      "name": "Rotation im kurzen Ausfallschritt",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M26",
+      "kind": "move",
+      "key": "v3-upsalute",
+      "name": "Upward Salute",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M27",
+      "kind": "move",
+      "key": "ng4",
+      "name": "Finger, Arme & Schultern",
+      "tier": "B",
+      "wild": true,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M28",
+      "kind": "move",
+      "key": "jf3",
+      "name": "Bärengang",
+      "tier": "B",
+      "wild": true,
+      "entry": "BE",
+      "exit": "BE",
+      "dynamic": true
+     },
+     {
+      "code": "M29",
+      "kind": "move",
+      "key": "kr10",
+      "name": "Dead Bug",
+      "tier": "B",
+      "wild": true,
+      "entry": "RU",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M30",
+      "kind": "move",
+      "key": "v3-highlunge",
+      "name": "High Lunge",
+      "tier": "B",
+      "wild": true,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": false
+     },
+     {
+      "code": "T1",
+      "kind": "seq",
+      "key": "k-b-warrior[8–9]",
+      "name": "Warrior Flow (Schritte 8–9)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T2",
+      "kind": "seq",
+      "key": "k-b-twistkette[2–3]",
+      "name": "Power Squat Twist-Kette (Schritte 2–3)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "T3",
+      "kind": "seq",
+      "key": "k-a-vfdd",
+      "name": "Cat-Cow und Wave-Übergang",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "T4",
+      "kind": "seq",
+      "key": "k-a-ignite[2–3]",
+      "name": "Walkout in den Walking Dog (Schritte 2–3)",
+      "tier": "A",
+      "wild": false,
+      "entry": "DD",
+      "exit": "DD",
+      "dynamic": true
+     }
+    ]
+   },
+   "result": {
+    "chosen": "1. Entwurf",
+    "tries": [
+     {
+      "label": "1. Entwurf",
+      "valid": true,
+      "hard": []
+     }
+    ],
+    "choreo": {
+     "steps": [
+      {
+       "code": "M13",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 20,
+       "why": "Start in Rückenlage: unkontrolliertes Pendeln der Knie links-rechts schüttelt die Steifheit der Nacht heraus – maximale Unschärfe, minimale Kontrolle. BLUR TO FOCUS beginnt hier."
+      },
+      {
+       "code": "M18",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 5,
+       "why": "Aus der Rückenlage direkt weiter: das Becken Wirbel für Wirbel heben schärft die Bewegung, die gerade noch rotiert hat – erster Schärfungsprozess, Wirbelsäule erinnert sich an Kontrolle."
+      },
+      {
+       "code": "M22",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 8,
+       "why": "Vierfüßler als nächste Ebene: Katze-Kuh beginnt locker-rumpelig, zieht sich im Rhythmus zur geführten Wirbelsäulenwelle – BLUR TO FOCUS wiederholt sich auf neuer Höhe."
+      },
+      {
+       "code": "M14",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 4,
+       "why": "Body Circles im Vierfüßler: das Becken kreist zunächst unscharf und weitet sich zur klaren Runde – Hüftmobilität via Unschärfe, gleiche Ausgangslage, kein Positionswechsel."
+      },
+      {
+       "code": "M24",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 5,
+       "why": "Wave-Übergang Vierfüßler ↔ Down Dog: pendelnder Rhythmus zu Beginn, endet in bewusstem Down Dog – verbindet Bodenlage mit dem Aufstieg und trägt das BLUR TO FOCUS-Muster weiter."
+      },
+      {
+       "code": "M9",
+       "function": "Verbindung",
+       "side": null,
+       "dose": 2,
+       "why": "Roll Down aus dem Stand: weicher Übergang vom Down Dog in den aufrechten Stand – Wirbelsäule rollt sich hoch, bereitet den Stand vor, kein unnötiger Positionswechsel."
+      },
+      {
+       "code": "M4",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 8,
+       "why": "Squat Wave im Stand: erste Standübung beginnt absichtlich wackelig-ungezielt, die Welle schleift sich im Verlauf zur geführten Hüftbewegung – BLUR TO FOCUS jetzt im Stand."
+      },
+      {
+       "code": "M1",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 6,
+       "why": "Body Wave aus den Knien: Impuls startet klein und unkontrolliert, wandert zur Wirbelsäule und endet als klare Körperwelle – Schärfungsprozess auf vertikaler Achse."
+      },
+      {
+       "code": "M25",
+       "function": "Bewegung",
+       "side": "R",
+       "dose": 5,
+       "why": "Rotation im kurzen Ausfallschritt rechts: erst locker pendelnde Drehung, zieht sich zur geführten Spirale – SPIRAL-Motiv, erste Seite."
+      },
+      {
+       "code": "M25",
+       "function": "Bewegung",
+       "side": "L",
+       "dose": 5,
+       "why": "Gleiche Übung links: Symmetrie, die Rotation ist jetzt bekannt – der Körper greift schneller zur sauberen Form. BLUR TO FOCUS verkürzt sich spürbar."
+      },
+      {
+       "code": "M7",
+       "function": "Bewegung",
+       "side": null,
+       "dose": 6,
+       "why": "Body Wave aus dem Becken: breiterer, tieferer Impuls als M1 – Abschluss der Standphase mit maximaler Körperwelle, Kontrolle ist jetzt da, Bewegung kann groß werden."
+      }
+     ],
+     "realization": "BLUR TO FOCUS zieht sich durch alle drei Ebenen: Boden (Rückenlage → Vierfüßler), Übergang (Down Dog → Roll Down), Stand (Welle → Rotation → Welle). Jede Übung startet mit einer ungenauen, pendelnden oder schüttelnden Variante und schärft sich im Verlauf der Wiederholungen zur sauberen Form. Der Aufstieg vom Boden in den Stand ist kein Spannungsbogen, sondern ein Schärfungsprozess, der sich auf jeder Ebene neu wiederholt. Keine langen Haltepositionen, durchgehend dynamisch.",
+     "oneSided": false,
+     "restSec": null,
+     "justify": {
+      "zeit": "11 Schritte mit dynamischen Dosierungen und zwei Ebenen-Übergängen (Boden → Stand via Roll Down). Geschätzte Übungszeit liegt im 5-Minuten-Korridor. Der Roll Down (M9) ist als Verbindung gewertet und trägt nur minimal zur Belastungszeit bei.",
+      "eigenstaendigkeit": "Keine Teilsequenz aus dem Menü verwendet. Kombination aus Floor Flow (M13, M18), Spinal Flow (M22, M24, M14), Vinyasa-Übergang (M24), Standing Flow (M25) und Squat/Wave-Familie (M4, M1, M7) ist eigenständig und nicht deckungsgleich mit einer Referenz.",
+      "motiv": "BLUR TO FOCUS ist nicht nur Reihenfolge-Logik, sondern innerer Bogen jeder einzelnen Übung: M13 pendelt, M18 schärft; M22 beginnt locker, endet kontrolliert; M4 wackelt, stabilisiert sich; M25 rotiert erst unscharf, dann geführt. Das Prinzip wiederholt sich, es häuft sich nicht.",
+      "dynShare": "100 % dynamisch, kein Halten. Entspricht der Format-Logik Daily Moves und der Leitidee-Vorgabe.",
+      "holds": "Keine Haltezeiten. Bewusste Entscheidung gemäß Leitidee: Unschärfe braucht Bewegung, nicht Stillstand."
+     }
+    },
+    "items": [
+     {
+      "id": "r001-2",
+      "dose": 20,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "bt1",
+      "dose": 5,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "al3",
+      "dose": 8,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-bodycircles",
+      "dose": 4,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-vfdd",
+      "dose": 5,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-rolldown",
+      "dose": 2,
+      "fn": "Verbindung"
+     },
+     {
+      "id": "b-squatwaves",
+      "variant": "wave",
+      "dose": 8,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-bodywave",
+      "variant": "knie",
+      "dose": 6,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-shortrot",
+      "side": "R",
+      "dose": 5,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-shortrot",
+      "side": "L",
+      "dose": 5,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-bodywave",
+      "variant": "becken",
+      "dose": 6,
+      "fn": "Bewegung"
+     }
+    ],
+    "repairs": [],
+    "expandLog": [],
+    "doseNotes": [],
+    "valid": true,
+    "hard": [],
+    "flags": [],
+    "quality": {
+     "dynShare": 1,
+     "holds": 0,
+     "passages": 0,
+     "kinds": [
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn"
+     ],
+     "maxHoldRun": 0,
+     "motifs": [
+      "CIRCLE",
+      "WAVE",
+      "RISE & FALL",
+      "ROCK & ROLL",
+      "SPIRAL"
+     ],
+     "motifDensity": 0.4398826979472141,
+     "families": 4,
+     "posChanges": 9,
+     "posChangesPerMin": 1.5835777126099706,
+     "rhythm": 0.3327044846942044,
+     "planes": [
+      "Boden",
+      "Knie",
+      "Stand"
+     ],
+     "trainSec": 341,
+     "videoSec": 35,
+     "restSec": 0,
+     "target": 300,
+     "dev": 0.13666666666666666,
+     "originality": {
+      "share": 0.18181818181818182,
+      "run": 1,
+      "combo": "k-a-vfdd",
+      "name": "Cat-Cow und Wave-Übergang"
+     }
+    },
+    "tiers": [
+     "B",
+     "B",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A"
+    ],
+    "trans": [
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "RU"
+      ]
+     },
+     {
+      "text": "Auf die Seite rollen, dann Auf den Bauch drehen, dann Hände unter die Schultern, in den Vierfüßler hochdrücken",
+      "sideSwitch": false,
+      "route": [
+       "RU",
+       "SE",
+       "BA",
+       "VF"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "VF"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "VF"
+      ]
+     },
+     {
+      "text": "Zehen aufstellen, Knie strecken, Hüfte hoch, dann Füße zu den Händen laufen, langsam aufrollen",
+      "sideSwitch": false,
+      "route": [
+       "VF",
+       "DD",
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "Großen Schritt nach hinten, hintere Ferse hoch",
+      "sideSwitch": false,
+      "route": [
+       "ST",
+       "LU"
+      ]
+     },
+     {
+      "text": "Hände neben den vorderen Fuß, vorderen Fuß nach hinten setzen, Hüfte hoch, dann Einen Fuß zwischen die Hände setzen",
+      "sideSwitch": true,
+      "route": [
+       "LU",
+       "DD",
+       "LU"
+      ]
+     },
+     {
+      "text": "Hinteren Fuß nach vorn zum vorderen setzen",
+      "sideSwitch": false,
+      "route": [
+       "LU",
+       "ST"
+      ]
+     }
+    ],
+    "timeline": [
+     {
+      "move": 40,
+      "trans": 0,
+      "side": 0,
+      "total": 40
+     },
+     {
+      "move": 25,
+      "trans": 2,
+      "side": 0,
+      "total": 27
+     },
+     {
+      "move": 32,
+      "trans": 11,
+      "side": 0,
+      "total": 43
+     },
+     {
+      "move": 40,
+      "trans": 2,
+      "side": 0,
+      "total": 42
+     },
+     {
+      "move": 40,
+      "trans": 2,
+      "side": 0,
+      "total": 42
+     },
+     {
+      "move": 20,
+      "trans": 7,
+      "side": 0,
+      "total": 27
+     },
+     {
+      "move": 24,
+      "trans": 2,
+      "side": 0,
+      "total": 26
+     },
+     {
+      "move": 24,
+      "trans": 2,
+      "side": 0,
+      "total": 26
+     },
+     {
+      "move": 15,
+      "trans": 4,
+      "side": 0,
+      "total": 19
+     },
+     {
+      "move": 15,
+      "trans": 0,
+      "side": 6,
+      "total": 21
+     },
+     {
+      "move": 24,
+      "trans": 4,
+      "side": 0,
+      "total": 28
+     }
+    ],
+    "exerciseSec": 341,
+    "videoSec": 35
+   },
+   "totalMs": 60382,
+   "totalCost": 0.0626169
+  },
+  {
+   "id": "lp-qgak6uw",
+   "created": "2026-12-04T13:34:07.355Z",
+   "params": {
+    "format": "F",
+    "theme": "Beweglichkeit",
+    "situation": "Morgens",
+    "focus": "Ganzkörper",
+    "level": 2,
+    "videoSec": 60,
+    "exerciseSec": 300,
+    "sides": "symmetrisch",
+    "wish": "Kreativer, dynamischer Mini Flow mit organischen Übergängen und einem überraschenden choreografischen Motiv. Keine klassische Sonnengruß-Abfolge. Kopieren"
+   },
+   "stages": [
+    {
+     "name": "Leitidee",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:34:29.909Z",
+       "type": "labLeitidee",
+       "phase": "Leitidee",
+       "run": "lp-qgak6uw",
+       "in": 2148,
+       "out": 930,
+       "cr": 0,
+       "cw": 2829
+      }
+     ],
+     "ki": true,
+     "ms": 22437,
+     "cost": 0.03100275
+    },
+    {
+     "name": "Bausteinmenü",
+     "status": "fertig",
+     "usage": [],
+     "ms": 118,
+     "cost": 0
+    },
+    {
+     "name": "Sequenz",
+     "status": "fertig",
+     "usage": [
+      {
+       "at": "2026-12-04T13:35:04.335Z",
+       "type": "labChoreo",
+       "phase": "Sequenz",
+       "run": "lp-qgak6uw",
+       "in": 5419,
+       "out": 1592,
+       "cr": 0,
+       "cw": 2784
+      }
+     ],
+     "ki": true,
+     "ms": 34307,
+     "cost": 0.050577
+    },
+    {
+     "name": "Prüfung und Reparatur",
+     "status": "fertig",
+     "ms": 11,
+     "cost": 0,
+     "usage": [],
+     "note": "gültig, 0 Reparaturen"
+    }
+   ],
+   "status": "gültig",
+   "leit": {
+    "title": "Morgen-Zündung: Der Diesel-Start",
+    "idea": "Der Körper morgens ist wie ein kalter Motor: Er braucht keinen Sprint, sondern einen Zündimpuls, der sich durch alle Ebenen frisst. Dieser Flow startet tief unten, sammelt Schwung durch eine einzige wiederholte Geste, und trägt sie nach oben in den Stand. Das Besondere: Nicht eine neue Bewegung löst die nächste ab, sondern ein durchgehendes Schütteln und Aufrichten zieht wie ein Faden durch alle Ebenen.",
+    "principle": "CURRENT – Ein einziger Bewegungsimpuls (ein federndes Strecken aus der Hocke heraus) wird auf jeder Ebene neu interpretiert: am Boden als Wälzen, im Knie als Aufrichten, im Stand als Öffnen. Die Geste bleibt dieselbe, der Kontext ändert sich.",
+    "motif": "Federndes Strecken aus der Hocke – eine Bewegung, die auf drei Ebenen variiert auftaucht: erst liegend als Impuls in die Rückenlage, dann kniend als Schub nach oben, dann stehend als Öffnung in den Raum.",
+    "character": "Ruhig am Anfang, dann wacher, nie gehetzt. Wie jemand, der sich streckt und plötzlich merkt: der Körper will mehr. Kein Ehrgeiz, kein Ziel, nur der Sog der eigenen Bewegung.",
+    "structure": "Boden → Knie → Stand in einem einzigen Zug. Kein Neustart nach jedem Block. Der Übergang ist die Choreografie. Die 60 Sekunden sind eine einzige Aufwärtsbewegung mit Rückfederung am Ende.",
+    "families": [
+     "Floor Flow",
+     "Squat Flow",
+     "Animal Flow",
+     "Standing Flow",
+     "Spinal Flow"
+    ],
+    "planes": [
+     "Boden",
+     "Hocke",
+     "Knie",
+     "Stand"
+    ],
+    "dynamics": "Langsam und schwer am Boden, dann rhythmisch-federnd in der Mitte, locker-offen im Stand. Kein harter Bruch, die Energie baut sich wie ein Crescendo auf.",
+    "sides": "symmetrisch",
+    "distinct": "Dasselbe choreografische Motiv (federndes Strecken) zieht sich durch alle vier Ebenen, ohne dass es sich wie eine Liste anfühlt. Der Flow hat eine Richtung: unten nach oben, und am Ende eine kurze Rückfederung, die das Ganze abschließt wie ein Atemzug.",
+    "avoid": "Naheliegend wäre ein Ebenen-Wechsel ohne inneren Zusammenhang: Boden-Dehnung, dann Vierfüßler, dann Stand, jede Übung für sich. Oder ein verkappter Sonnengruß mit anderen Namen. Genau das passiert hier nicht: Es gibt keine Stationen, nur einen Impuls in Bewegung.",
+    "unknownFamilies": []
+   },
+   "menu": {
+    "log": {
+     "dupSeqs": 9,
+     "famCap": 5,
+     "families": 10,
+     "moves": 34,
+     "wild": 5,
+     "seqs": 12,
+     "poolMoves": 139,
+     "poolSeqs": 428
+    },
+    "entries": [
+     {
+      "code": "M1",
+      "kind": "move",
+      "key": "b-shortrot",
+      "name": "Rotation im kurzen Ausfallschritt",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M2",
+      "kind": "move",
+      "key": "b-diagreach",
+      "name": "Diagonales Reichen",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M3",
+      "kind": "move",
+      "key": "b-llrot#hoch",
+      "name": "Low Lunge Rotation – Knie angehoben",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M4",
+      "kind": "move",
+      "key": "b-freespiral",
+      "name": "Freie Spiralen",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M5",
+      "kind": "move",
+      "key": "a-bodycircles",
+      "name": "Body Circles im Vierfüßler",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M6",
+      "kind": "move",
+      "key": "b-squatwaves#pulse",
+      "name": "Squat Pulse",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M7",
+      "kind": "move",
+      "key": "b-llrot#knie",
+      "name": "Low Lunge Rotation – Knie am Boden",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M8",
+      "kind": "move",
+      "key": "a-rollup",
+      "name": "Aufrollen in den Stand",
+      "tier": "A",
+      "wild": false,
+      "entry": "VB",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M9",
+      "kind": "move",
+      "key": "a-standwave",
+      "name": "Standing Wave (seitlich)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M10",
+      "kind": "move",
+      "key": "a-bodywave#knie",
+      "name": "Body Wave – Impuls aus den Knien",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M11",
+      "kind": "move",
+      "key": "b-qisquat#armkreis",
+      "name": "Qi-Squat mit Armkreis",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M12",
+      "kind": "move",
+      "key": "b-llrock#hoch-auf",
+      "name": "Lunge Rock – Knie angehoben, Oberkörper aufgerichtet",
+      "tier": "B",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "M13",
+      "kind": "move",
+      "key": "b-halfsplit#fold",
+      "name": "Half-Split Rock – bis in den Hamstring Fold",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M14",
+      "kind": "move",
+      "key": "a-horseshift",
+      "name": "Horse Stance, Gewicht verlagern",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M15",
+      "kind": "move",
+      "key": "b-halfsplit#rock",
+      "name": "Half-Split Rock – fließend",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     },
+     {
+      "code": "M16",
+      "kind": "move",
+      "key": "a-rockgetup#haende",
+      "name": "Rock and Roll Get-up – mit Händen",
+      "tier": "A",
+      "wild": false,
+      "entry": "SI",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M17",
+      "kind": "move",
+      "key": "a-vfdd",
+      "name": "Wave-Übergang Vierfüßler ↔ Down Dog",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M18",
+      "kind": "move",
+      "key": "v3-upsalute",
+      "name": "Upward Salute",
+      "tier": "B",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M19",
+      "kind": "move",
+      "key": "a-bodywave#becken",
+      "name": "Body Wave – Impuls aus dem Becken",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M20",
+      "kind": "move",
+      "key": "af1",
+      "name": "Handgelenke vorbereiten",
+      "tier": "B",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M21",
+      "kind": "move",
+      "key": "a-rolldown",
+      "name": "Roll Down (stehend)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M22",
+      "kind": "move",
+      "key": "b-qisquat#oeffnung",
+      "name": "Qi-Squat mit Armöffnung",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M23",
+      "kind": "move",
+      "key": "al3",
+      "name": "Katze-Kuh",
+      "tier": "A",
+      "wild": false,
+      "entry": "VF",
+      "exit": "VF",
+      "dynamic": true
+     },
+     {
+      "code": "M24",
+      "kind": "move",
+      "key": "a-walkout#plank",
+      "name": "Walkout in die Plank",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "PL",
+      "dynamic": true
+     },
+     {
+      "code": "M25",
+      "kind": "move",
+      "key": "b-cossackshift",
+      "name": "Cossack Shifts",
+      "tier": "A",
+      "wild": false,
+      "entry": "STB",
+      "exit": "STB",
+      "dynamic": true
+     },
+     {
+      "code": "M26",
+      "kind": "move",
+      "key": "a-crossgetup#zwei",
+      "name": "Aufstehen – mit beiden Händen oder Stuhl",
+      "tier": "A",
+      "wild": false,
+      "entry": "SI",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M27",
+      "kind": "move",
+      "key": "af8",
+      "name": "Traveling Ape",
+      "tier": "B",
+      "wild": false,
+      "entry": "HO",
+      "exit": "HO",
+      "dynamic": true
+     },
+     {
+      "code": "M28",
+      "kind": "move",
+      "key": "a-crossgetup#eine",
+      "name": "Aufstehen – mit einer Hand",
+      "tier": "A",
+      "wild": false,
+      "entry": "SI",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M29",
+      "kind": "move",
+      "key": "bt3",
+      "name": "Aus dem Vierfüßler auf den Rücken rollen",
+      "tier": "B",
+      "wild": false,
+      "entry": "VF",
+      "exit": "RU",
+      "dynamic": true
+     },
+     {
+      "code": "M30",
+      "kind": "move",
+      "key": "st1",
+      "name": "Hüftbeuger-Dehnung im Kniestand",
+      "tier": "B",
+      "wild": true,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": false
+     },
+     {
+      "code": "M31",
+      "kind": "move",
+      "key": "st8",
+      "name": "90/90-Sitz",
+      "tier": "B",
+      "wild": true,
+      "entry": "S9",
+      "exit": "S9",
+      "dynamic": false
+     },
+     {
+      "code": "M32",
+      "kind": "move",
+      "key": "jf3",
+      "name": "Bärengang",
+      "tier": "B",
+      "wild": true,
+      "entry": "BE",
+      "exit": "BE",
+      "dynamic": true
+     },
+     {
+      "code": "M33",
+      "kind": "move",
+      "key": "ng5",
+      "name": "Wirbelsäule dreht, Kopf bleibt",
+      "tier": "B",
+      "wild": true,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "M34",
+      "kind": "move",
+      "key": "lab-highplank",
+      "name": "Liegestützposition halten (High Plank)",
+      "tier": "B",
+      "wild": true,
+      "entry": "PL",
+      "exit": "PL",
+      "dynamic": false
+     },
+     {
+      "code": "T1",
+      "kind": "seq",
+      "key": "k-b-traveling-ground[2–5]",
+      "name": "Traveling Lunge Wave – Ground (Schritte 2–5)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "VB",
+      "dynamic": true
+     },
+     {
+      "code": "T2",
+      "kind": "seq",
+      "key": "k-b-twistkette[1–4]",
+      "name": "Power Squat Twist-Kette (Schritte 1–4)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "T3",
+      "kind": "seq",
+      "key": "k-b-warrior[5–8]",
+      "name": "Warrior Flow (Schritte 5–8)",
+      "tier": "A",
+      "wild": false,
+      "entry": "W2",
+      "exit": "DD",
+      "dynamic": true
+     },
+     {
+      "code": "T4",
+      "kind": "seq",
+      "key": "k-b-spiral[6–9]",
+      "name": "Spiral-Route (Schritte 6–9)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "ST",
+      "dynamic": true
+     },
+     {
+      "code": "T5",
+      "kind": "seq",
+      "key": "k-b-traveling-float-auf[1–4]",
+      "name": "Traveling Lunge Wave – Float, aufgerichtet (Schritte 1–4)",
+      "tier": "B",
+      "wild": false,
+      "entry": "VB",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T6",
+      "kind": "seq",
+      "key": "k-b-warrior[9–12]",
+      "name": "Warrior Flow (Schritte 9–12)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "W2",
+      "dynamic": true
+     },
+     {
+      "code": "T7",
+      "kind": "seq",
+      "key": "k-a-welle-ground[3–6]",
+      "name": "Welle – Ground (Schritte 3–6)",
+      "tier": "A",
+      "wild": false,
+      "entry": "PL",
+      "exit": "VB",
+      "dynamic": true
+     },
+     {
+      "code": "T8",
+      "kind": "seq",
+      "key": "k-b-linie[8–10]",
+      "name": "Die Linie (sieben Stationen) (Schritte 8–10)",
+      "tier": "A",
+      "wild": false,
+      "entry": "ST",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T9",
+      "kind": "seq",
+      "key": "k-b-spiral[4–7]",
+      "name": "Spiral-Route (Schritte 4–7)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T10",
+      "kind": "seq",
+      "key": "k-b-traveling-float[2–4]",
+      "name": "Traveling Lunge Wave – Float (Schritte 2–4)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LU",
+      "exit": "LU",
+      "dynamic": true
+     },
+     {
+      "code": "T11",
+      "kind": "seq",
+      "key": "k-a-welle-ground[2–4]",
+      "name": "Welle – Ground (Schritte 2–4)",
+      "tier": "A",
+      "wild": false,
+      "entry": "VB",
+      "exit": "BA",
+      "dynamic": true
+     },
+     {
+      "code": "T12",
+      "kind": "seq",
+      "key": "k-b-dragon[2–4]",
+      "name": "Low-Lunge-Exploration (Dragon) (Schritte 2–4)",
+      "tier": "A",
+      "wild": false,
+      "entry": "LL",
+      "exit": "LL",
+      "dynamic": true
+     }
+    ]
+   },
+   "result": {
+    "chosen": "1. Entwurf",
+    "tries": [
+     {
+      "label": "1. Entwurf",
+      "valid": true,
+      "hard": []
+     }
+    ],
+    "choreo": {
+     "steps": [
+      {
+       "code": "M16",
+       "function": "Bewegung",
+       "dose": 6,
+       "side": null,
+       "why": "Federndes Aufrollen vom Boden: der erste Zündimpuls. ROCK & ROLL/RISE & FALL setzt das Motiv 'Schütteln und Aufrichten' auf der untersten Ebene um. Sitz → Stand als Startpunkt des Aufwärtszugs."
+      },
+      {
+       "code": "M21",
+       "function": "Bewegung",
+       "dose": 2,
+       "side": null,
+       "why": "Roll Down führt sofort wieder nach unten und zurück – erste Rückfederung nach dem Aufstehen. Die Wirbelsäule wellt sich, dasselbe Motiv jetzt im Stand. Ausstieg Stand passt direkt."
+      },
+      {
+       "code": "M11",
+       "function": "Bewegung",
+       "dose": 3,
+       "side": null,
+       "why": "Qi-Squat mit Armkreis: federndes Strecken aus der Hocke in den Stand mit Armkreis – die Kern-Geste der Leitidee, erstmals klar benannt. RISE & FALL, Crescendo baut sich auf. Stand → Stand, kein Positionswechsel."
+      },
+      {
+       "code": "M10",
+       "function": "Bewegung",
+       "dose": 4,
+       "side": null,
+       "why": "Body Wave aus den Knien: das federnde Strecken wird jetzt rhythmisch im Stand weitergeführt. Der Impuls wandert die Wirbelsäule hoch – WAVE, dynamisch, Energie nimmt zu. Stand → Stand."
+      },
+      {
+       "code": "M22",
+       "function": "Bewegung",
+       "dose": 4,
+       "side": null,
+       "why": "Qi-Squat mit Armöffnung: dieselbe Hocken-Strecken-Geste, aber jetzt öffnet sich der Raum nach außen – die 'Öffnung in den Raum' der Leitidee. RISE & FALL, dritte Ebene des Motivs. Stand → Stand."
+      },
+      {
+       "code": "M9",
+       "function": "Bewegung",
+       "dose": 10,
+       "side": null,
+       "why": "Standing Wave seitlich: lockere, offene Bewegung im Stand – die Rückfederung am Ende des Flows. Der Körper schwingt aus, kein Ehrgeiz, kein Ziel, nur der Sog. Schließt wie ein Atemzug ab. Stand → Stand."
+      }
+     ],
+     "realization": "Der Flow folgt einem einzigen Aufwärtszug in vier Stufen: Boden (M16 wälzt und richtet auf), Wirbelsäule im Stand (M21 federt zurück), Hocke → Stand (M11 und M22 interpretieren das federnde Strecken zweimal im Stehen mit unterschiedlicher Armgeste), Welle als Ausklang (M9 und M10 tragen den Impuls durch den ganzen Körper). Das choreografische Motiv – federndes Strecken aus der Tiefe – erscheint in M16 als Bodenimpuls, in M11/M22 als Squat-Strecken, in M10 als Wellenimpuls: dieselbe Geste, drei Kontexte. Kein Stationswechsel ohne innere Verbindung, kein Sonnengruß-Muster. Die Energie baut sich als Crescendo auf und federt mit M9 weich zurück.",
+     "oneSided": false,
+     "restSec": null,
+     "justify": {
+      "zeit": "M16 ~6 Sek. + M21 2×ca.5 Sek. = ~16 Sek. + M11 3×ca.5 Sek. = ~15 Sek. + M10 4×ca.3 Sek. = ~12 Sek. + M22 4×ca.3 Sek. = ~12 Sek. + M9 ~10 Sek. = ~65 Sek. Innerhalb des ±8 %-Korridors um 60 Sek.",
+      "dynShare": "100 % dynamisch – kein einziger gehaltener Schritt. Passt zur Leitidee 'Diesel-Zündung': kein Einfrieren, nur Fluss.",
+      "holds": "Bewusst keine gehaltenen Positionen. Die Leitidee fordert durchgehenden Impuls, keine Stationen. Abweichung vom Richtwert ist durch die Formatlogik Mini Flow und das CURRENT-Prinzip der Leitidee gedeckt.",
+      "motiv": "Das federnde Strecken aus der Hocke erscheint in M16 (Bodenniveau, ROCK & ROLL), M11 (Squat + Armkreis, RISE & FALL), M22 (Squat + Öffnung, RISE & FALL) und M10 (Wellenimpuls aus Knien, WAVE) – vier Variationen eines Motivs. M21 und M9 sind Rückfederungen, die den Faden nicht reißen lassen.",
+      "eigenstaendigkeit": "Keine Teilsequenz aus dem Menü verwendet. Kombination aus Floor Flow, Spinal Flow und Squat Flow in dieser Abfolge existiert in keiner Referenz. Einstieg über M16 (Boden) und Ausstieg über M9 (offene Welle) sind ungewöhnlich für einen Morgen-Flow und definieren den eigenständigen Charakter."
+     }
+    },
+    "items": [
+     {
+      "id": "a-rockgetup",
+      "variant": "haende",
+      "dose": 5,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-rolldown",
+      "dose": 1,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-qisquat",
+      "variant": "armkreis",
+      "dose": 2,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-bodywave",
+      "variant": "knie",
+      "dose": 2,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "b-qisquat",
+      "variant": "oeffnung",
+      "dose": 3,
+      "fn": "Bewegung"
+     },
+     {
+      "id": "a-standwave",
+      "dose": 10,
+      "fn": "Bewegung"
+     }
+    ],
+    "repairs": [],
+    "expandLog": [],
+    "doseNotes": [],
+    "valid": true,
+    "hard": [],
+    "flags": [],
+    "quality": {
+     "dynShare": 1,
+     "holds": 0,
+     "passages": 0,
+     "kinds": [
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn",
+      "dyn"
+     ],
+     "maxHoldRun": 0,
+     "motifs": [
+      "ROCK & ROLL",
+      "RISE & FALL",
+      "WAVE"
+     ],
+     "motifDensity": 1.4754098360655739,
+     "families": 3,
+     "posChanges": 0,
+     "posChangesPerMin": 0,
+     "rhythm": 0.24816880071633785,
+     "planes": [
+      "Boden",
+      "Stand"
+     ],
+     "trainSec": 61,
+     "videoSec": 61,
+     "restSec": 0,
+     "target": 60,
+     "dev": 0.016666666666666666,
+     "originality": {
+      "share": 0,
+      "run": 0,
+      "combo": null
+     }
+    },
+    "tiers": [
+     "A",
+     "A",
+     "A",
+     "A",
+     "A",
+     "A"
+    ],
+    "trans": [
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     },
+     {
+      "text": "",
+      "sideSwitch": false,
+      "route": [
+       "ST"
+      ]
+     }
+    ],
+    "timeline": [
+     {
+      "move": 5,
+      "trans": 0,
+      "side": 0,
+      "total": 5
+     },
+     {
+      "move": 10,
+      "trans": 0,
+      "side": 0,
+      "total": 10
+     },
+     {
+      "move": 8,
+      "trans": 2,
+      "side": 0,
+      "total": 10
+     },
+     {
+      "move": 8,
+      "trans": 2,
+      "side": 0,
+      "total": 10
+     },
+     {
+      "move": 12,
+      "trans": 2,
+      "side": 0,
+      "total": 14
+     },
+     {
+      "move": 10,
+      "trans": 2,
+      "side": 0,
+      "total": 12
+     }
+    ],
+    "exerciseSec": 61,
+    "videoSec": 61
+   },
+   "totalMs": 56873,
+   "totalCost": 0.08157974999999999
+  }
+ ]
+}

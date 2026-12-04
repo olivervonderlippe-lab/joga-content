@@ -12,7 +12,7 @@ t('Stufe A: fachlich bestätigt (schriftlich oder in der App)', () => {
 });
 t('Stufe B: quellenbasiert ohne Einzelfreigabe – fehlende Freigabe schließt nicht aus', () => {
   const b = E.tierOf({ id: 'ya1' }, {}); assert.strictEqual(b.tier, 'B'); assert.match(b.reasons[0], /quellenbasiert/);
-  assert.strictEqual(E.tierOf({ id: 'b-llrock', variant: 'hoch-auf' }, {}).tier, 'B', 'abgeleitete Variante einer quellenbasierten Bewegung ohne Sperre');
+  assert.strictEqual(E.tierOf({ id: 'b-llrock', variant: 'hoch-auf' }, {}).tier, 'C', 'abgeleitete, nicht freigegebene Variante erbt nicht die Quelle der Bewegung');
 });
 t('Stufe C: offen, gesperrt, praktische Prüfung, Korrektur, Pflichtvariante ohne Wahl, offene Annahmen', () => {
   const C = (it, rv) => E.tierOf(it, rv || {}).tier;

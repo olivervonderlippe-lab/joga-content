@@ -16,11 +16,33 @@ const LP_STAGE_NAMES = ['Leitidee', 'Bausteinmenü', 'Sequenz', 'Prüfung und Re
 const lpTarget = (p) => p.format === 'F' ? p.videoSec : p.exerciseSec;
 const lpOpt = (p) => ({ format: p.format, level: p.level, realtime: p.format === 'F', targetSec: lpTarget(p), restSec: p.format === 'M' ? (p.restSec || 0) : 0 });
 const lpSideMode = (p) => p.sides === 'einseitig' ? 'einseitig (bewusst gebrieft)' : 'symmetrisch';
-const lpSurprise = (last) => {
-  const format = labPick(['F', 'M', 'S'].filter(f => f !== (last || {}).format));
-  return { format, theme: labPick(LAB_THEMES), situation: labPick(LAB_SITUATIONS), focus: labPick(Object.keys(LAB_FOCUS)), level: labPick([1, 2, 2, 3]), sides: 'symmetrisch',
-    videoSec: format === 'F' ? labPick([30, 45, 60]) : 30, exerciseSec: format === 'F' ? 0 : labPick([180, 300]), wish: '', surprise: true };
-};
+const LP_DUR = { F: [30, 45, 60, 90, 120], M: [120, 180, 300, 480, 600], S: [180, 300, 600, 900] }, LP_VIDEO = [15, 30, 45, 60];
+const LP_DEFAULT = { F: 45, M: 300, S: 600 };
+const LP_FIELDS = [['format', 'Format'], ['theme', 'Thema'], ['situation', 'Situation'], ['focus', 'Körperbereich'], ['level', 'Level'], ['dur', 'Dauer'], ['videoSec', 'Videodauer']];
+// Aus Formular und Modus die verbindlichen Parameter bilden. null = frei.
+// gezielt: freie Felder entwickelt die KI (Format, Level und Dauer bekommen einen nachvollziehbaren Standard bzw. Zufallswert)
+// vorgaben: gesetzte Felder bleiben verbindlich, freie Felder werden zufällig gewählt
+// komplett: alles zufällig, Formular und Wunsch werden ignoriert
+function lpResolve(form, mode, last) {
+  const src = mode === 'komplett' ? { sides: 'symmetrisch' } : form;
+  const fixed = [], free = [], notes = [];
+  const pick = (k, list) => { if (src[k] != null && src[k] !== '') { fixed.push(k); return src[k]; } free.push(k); return labPick(list); };
+  const format = src.format || (mode === 'komplett' ? labPick(['F', 'M', 'S'].filter(f => f !== (last || {}).format)) : labPick(['F', 'M', 'S']));
+  (src.format ? fixed : free).push('format');
+  const keepAI = mode === 'gezielt'; // im gezielten Modus entwickelt die KI Thema, Situation und Körperbereich selbst
+  const soft = (k, list) => src[k] != null && src[k] !== '' ? (fixed.push(k), src[k]) : (free.push(k), keepAI ? null : labPick(list));
+  const theme = soft('theme', LAB_THEMES), situation = soft('situation', LAB_SITUATIONS), focus = soft('focus', Object.keys(LAB_FOCUS));
+  let level = src.level; if (level == null) { free.push('level'); level = keepAI ? 2 : labPick([1, 2, 2, 3]); if (keepAI) notes.push('Level frei → Standard mittel'); } else fixed.push('level');
+  let dur = src.format === format && src.dur != null ? src.dur : null; if (dur == null) { free.push('dur'); dur = keepAI ? LP_DEFAULT[format] : labPick(LP_DUR[format]); } else fixed.push('dur');
+  dur = LABE.clampDur(format, dur);
+  let videoSec = format === 'F' ? dur : src.videoSec; if (format !== 'F') { if (videoSec == null) { free.push('videoSec'); videoSec = keepAI ? 30 : labPick(LP_VIDEO); } else fixed.push('videoSec'); videoSec = Math.max(15, Math.min(60, +videoSec)); }
+  const p = { format, theme, situation, focus, level, sides: src.sides || 'symmetrisch', videoSec, exerciseSec: format === 'F' ? 0 : dur, wish: mode === 'komplett' ? '' : (src.wish || ''), mode, fixed: [...new Set(fixed)], free: [...new Set(free)], notes, surprise: mode !== 'gezielt' };
+  p.conflicts = LABE.briefConflicts(p);
+  return p;
+}
+const lpModeName = { gezielt: 'Gezielt', vorgaben: 'Überraschen innerhalb meiner Vorgaben', komplett: 'Vollständig überraschen' };
+const lpFieldName = (k) => (LP_FIELDS.find(f => f[0] === k) || [k, k])[1];
+const lpDose = (m, p, x) => x.once ? '1× (eine Ausführung' + ((LAB.doseFor(m, p.format) || {}).t === 's' && x.dose ? ', ca. ' + x.dose + ' Sek.' : '') + ')' : labDoseOf(m, p, x);
 // Kosten und Dauer je Stufe aus den Usage-Einträgen der Stufe
 const lpCost = (u) => (u || []).reduce((s, e) => s + labCost(e), 0);
 const lpCt = (x) => (x * 100).toFixed(1).replace('.', ',') + ' Ct.';
@@ -53,7 +75,8 @@ async function lpPipeline(p, state, save) {
     const sp = LABE.space(opt, rv, lr);
     rec.leit = await stage('Leitidee', async (call) => {
       const d = await call('labLeitidee', { format: p.format, formatName: fmtName, theme: p.theme, situation: p.situation, focus: p.focus, level: ['', 'einfach', 'mittel', 'advanced'][p.level],
-        targetLabel, videoLabel: p.format === 'F' ? '' : p.videoSec + ' Sek.', sideMode: lpSideMode(p), wish: p.wish, formatLogic: LP_LOGIC[p.format], space: LABE.spaceText(sp), recent });
+        targetLabel, videoLabel: p.format === 'F' ? '' : p.videoSec + ' Sek.', sideMode: lpSideMode(p), wish: p.wish, formatLogic: LP_LOGIC[p.format], space: LABE.spaceText(sp), recent,
+        conflicts: p.conflicts || [], free: (p.free || []).filter(k => ['theme', 'situation', 'focus'].includes(k)).map(lpFieldName) });
       const L0 = d.json; const known = Object.keys(sp.families);
       const unknown = (L0.families || []).filter(f => !known.includes(f));
       return { ...L0, families: (L0.families || []).filter(f => known.includes(f)), unknownFamilies: unknown };
@@ -67,13 +90,14 @@ async function lpPipeline(p, state, save) {
       level: ['', 'einfach', 'mittel', 'advanced'][p.level], targetLabel, realtime: p.format === 'F', sideMode: lpSideMode(p), formatLogic: LP_LOGIC[p.format], guide: LP_GUIDE[p.format], menu: menuTxt };
     const check = (choreo) => {
       const ex = LABE.expand((choreo.steps || []).map(s => ({ code: s.code, side: s.side, dose: s.dose, breaths: s.breaths, fn: s.function })), mn, rv);
+      ex.items = ex.items.map(x => ({ ...x, kiDose: x.dose }));
       const ctx = { oneSided: p.sides === 'einseitig', justify: choreo.justify || {}, referenceVariation: false };
       const o2 = { ...opt, restSec: choreo.restSec != null ? choreo.restSec : opt.restSec };
       const fit = LABE.fitDoses(ex.items, o2, rv);
       const rep = LABE.repair(fit.items, o2, rv, mn, ctx);
-      const fit2 = rep.log.length ? LABE.fitDoses(rep.items, o2, rv) : { items: rep.items, notes: [] };
+      const fit2 = rep.log.length ? LABE.fitDoses(rep.items, o2, rv) : { items: rep.items, notes: [], changes: [] };
       const ev = LABE.evaluate(fit2.items, o2, rv, ctx);
-      return { items: fit2.items, expandLog: ex.log, origin: ex.origin, doseNotes: fit.notes.concat(fit2.notes), repairs: rep.log, ev, opt: o2 };
+      return { items: fit2.items, expandLog: ex.log, origin: ex.origin, doseNotes: fit.notes.concat(fit2.notes), doseChanges: fit.changes.concat(fit2.changes.map(c => ({ ...c, afterRepair: true }))), repairs: rep.log, ev, opt: o2 };
     };
     const choreo1 = await stage('Sequenz', async (call) => (await call('labChoreo', base)).json);
     const timed = (name, choreo, label) => { const t0 = Date.now(); const res = check(choreo); rec.stages.push({ name, status: 'fertig', ms: Date.now() - t0, cost: 0, usage: [], note: (res.ev.valid ? 'gültig' : res.ev.hard.length + ' harte Verstöße') + ', ' + res.repairs.length + ' Reparaturen' }); push(); return { choreo, res, label }; };
@@ -87,7 +111,7 @@ async function lpPipeline(p, state, save) {
     const v = best.res.ev.v;
     rec.result = {
       chosen: best.label, tries: tries.map(t => ({ label: t.label, valid: t.res.ev.valid, hard: t.res.ev.hard })),
-      choreo: best.choreo, items: best.res.items, repairs: best.res.repairs, expandLog: best.res.expandLog, doseNotes: best.res.doseNotes,
+      choreo: best.choreo, items: best.res.items, repairs: best.res.repairs, expandLog: best.res.expandLog, doseNotes: best.res.doseNotes, doseChanges: best.res.doseChanges,
       valid: best.res.ev.valid, hard: best.res.ev.hard, flags: best.res.ev.flags, quality: best.res.ev.quality, tiers: best.res.ev.tiers,
       trans: v.trans.map(t => ({ text: (t.steps || []).map(s => s.text).join(', dann '), sideSwitch: !!t.sideSwitch, route: t.route })),
       timeline: v.timeline.map(z => ({ move: z.move, trans: z.trans, side: z.side, total: z.total })), exerciseSec: v.exerciseSec, videoSec: v.videoSec,
@@ -104,34 +128,50 @@ async function lpPipeline(p, state, save) {
 // Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
 const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
 function LabPipeline({ state, update }) {
-  const [form, setForm] = useState({ format: 'F', theme: 'Beweglichkeit', situation: 'Morgens', focus: 'Ganzkörper', level: 2, videoSec: 45, exerciseSec: 300, sides: 'symmetrisch', wish: '' });
+  const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
+  const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
   const runs = state.labEngineRuns || [];
   const save = (r) => update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40) }));
-  const go = async (surprise) => {
+  const go = async (mode) => {
     if (busy) return; setBusy(true);
-    const p = surprise ? lpSurprise((runs[0] || {}).params) : { ...form };
+    const p = lpResolve(form, mode, (runs[0] || {}).params);
     let first = true;
     await lpPipeline(p, state, (r) => { save(r); if (first) { setOpenId(r.id); first = false; } });
     setBusy(false);
   };
   const f = (k, v) => setForm({ ...form, [k]: v });
-  const chips = (opts, k) => <div className="row wrap" style={{ margin: '4px 0' }}>{opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <Tag key={v} on={form[k] === v} onClick={() => f(k, v)}>{l}</Tag>; })}</div>;
+  const setFormat = (v) => { setForm({ ...form, format: v, dur: v ? LP_DEFAULT[v] : null }); };
+  const chips = (opts, k, withFree) => <div className="row wrap" style={{ margin: '4px 0' }}>{withFree && <Tag on={form[k] == null} onClick={() => f(k, null)}>frei</Tag>}{opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <Tag key={v} on={form[k] === v} onClick={() => f(k, v)}>{l}</Tag>; })}</div>;
+  const fmt = form.format, unitMin = fmt && fmt !== 'F';
+  const preview = lpResolve(form, 'gezielt', null);
+  const stale = form.wish && wishFrom && wishFrom !== fmt;
   const cur = runs.find(r => r.id === openId);
+  const show = (k) => form[k] == null ? 'frei' : k === 'format' ? labFmtName(form[k]) : k === 'level' ? ['', 'einfach', 'mittel', 'advanced'][form[k]] : form[k];
   return <div data-lp style={{ marginTop: 10 }}>
     <div className="card slim">
       <b>Neue Pipeline testen</b>
-      <div className="hint">Leitidee zuerst, dann ein kontextbezogenes Bausteinmenü, dann die Sequenz mit technischer Prüfung. Echte KI-Aufrufe mit Kosten. Der bisherige Generator bleibt unverändert. Review und Überarbeitung folgen in PR 3.</div>
-      <div className="meta" style={{ marginTop: 6 }}>Format</div>{chips(LP_FORMATS, 'format')}
-      <div className="meta">Thema</div>{chips(LAB_THEMES.slice(0, 9), 'theme')}
-      <div className="meta">Situation</div>{chips(LAB_SITUATIONS.slice(0, 6), 'situation')}
-      <div className="meta">Körperbereich</div>{chips(Object.keys(LAB_FOCUS), 'focus')}
-      <div className="meta">Level</div>{chips([[1, 'einfach'], [2, 'mittel'], [3, 'advanced']], 'level')}
-      {form.format === 'F' ? <><div className="meta">Dauer (Echtzeit)</div>{chips([[30, '30 Sek.'], [45, '45 Sek.'], [60, '60 Sek.']], 'videoSec')}</>
-        : <><div className="meta">Trainingsdauer</div>{chips([[180, '3 Min.'], [300, '5 Min.'], [600, '10 Min.']], 'exerciseSec')}</>}
+      <div className="hint">Leitidee zuerst, dann ein kontextbezogenes Bausteinmenü, dann die Sequenz mit technischer Prüfung. Echte KI-Aufrufe mit Kosten. Der bisherige Generator bleibt unverändert. „frei“ heißt: nicht vorgegeben.</div>
+      <div className="meta" style={{ marginTop: 6 }}>Format</div><div className="row wrap" style={{ margin: '4px 0' }}><Tag on={fmt == null} onClick={() => setFormat(null)}>frei</Tag>{LP_FORMATS.map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFormat(v)}>{l}</Tag>)}</div>
+      <div className="meta">Thema</div>{chips(LAB_THEMES.slice(0, 9), 'theme', true)}
+      <div className="meta">Situation</div>{chips(LAB_SITUATIONS.slice(0, 6), 'situation', true)}
+      <div className="meta">Körperbereich</div>{chips(Object.keys(LAB_FOCUS), 'focus', true)}
+      <div className="meta">Level</div>{chips([[1, 'einfach'], [2, 'mittel'], [3, 'advanced']], 'level', true)}
+      {fmt && <><div className="meta">{fmt === 'F' ? 'Dauer (Echtzeit, 30–120 Sek.)' : 'Trainingsdauer (' + (fmt === 'M' ? '2–10' : '3–15') + ' Min.)'}</div>
+        <div className="row wrap" style={{ margin: '4px 0', alignItems: 'center' }}><Tag on={form.dur == null} onClick={() => f('dur', null)}>frei</Tag>{LP_DUR[fmt].map(v => <Tag key={v} on={form.dur === v} onClick={() => f('dur', v)}>{fmt === 'F' ? v + ' Sek.' : v / 60 + ' Min.'}</Tag>)}
+          <input type="number" data-lp-dur value={form.dur == null ? '' : unitMin ? form.dur / 60 : form.dur} placeholder={unitMin ? 'Min.' : 'Sek.'} style={{ width: 64 }}
+            onChange={e => f('dur', e.target.value === '' ? null : LABE.clampDur(fmt, unitMin ? +e.target.value * 60 : +e.target.value))} /></div></>}
+      {fmt && fmt !== 'F' && <><div className="meta">Videodauer (15–60 Sek.)</div>{chips(LP_VIDEO.map(v => [v, v + ' Sek.']), 'videoSec', true)}</>}
       <div className="meta">Seiten</div>{chips(['symmetrisch', 'einseitig'], 'sides')}
-      <input placeholder="Wunsch (optional), z. B. „mit Pendel“" value={form.wish} onChange={e => f('wish', e.target.value)} style={{ width: '100%', marginTop: 4 }} data-lp-wish />
-      <div className="row" style={{ marginTop: 8 }}><Btn kind="primary" onClick={() => go(false)} data-lp-go>{busy ? 'Läuft …' : 'Gezielt generieren'}</Btn><Btn onClick={() => go(true)} data-lp-surprise>Surprise Me</Btn></div>
+      <input placeholder="Wunsch (optional), z. B. „mit Pendel“" value={form.wish} onChange={e => { f('wish', e.target.value); setWishFrom(fmt); }} style={{ width: '100%', marginTop: 4 }} data-lp-wish />
+      {stale && <div style={{ fontSize: 12, color: LAB_PROV_COL.abgeleitet }}>Der Wunsch wurde für {labFmtName(wishFrom)} geschrieben. Bitte prüfen. <a onClick={() => { f('wish', ''); setWishFrom(null); }} style={{ textDecoration: 'underline', cursor: 'pointer' }}>Wunsch leeren</a></div>}
+      <div data-lp-applies style={{ fontSize: 12, marginTop: 6 }}><b>Es gilt:</b> {LP_FIELDS.filter(([k]) => k !== 'videoSec' || (fmt && fmt !== 'F')).map(([k, l]) => l + ' ' + (k === 'dur' ? (form.dur == null ? 'frei' : fmt === 'F' ? form.dur + ' Sek.' : form.dur / 60 + ' Min.') : k === 'videoSec' ? (form.videoSec == null ? 'frei' : form.videoSec + ' Sek.') : show(k))).join(' · ')} · Seiten {form.sides}{form.wish ? ' · Wunsch: „' + form.wish + '“' : ''}</div>
+      {preview.conflicts.length > 0 && fmt && <div data-lp-conflicts style={{ fontSize: 12, color: LAB_PROV_COL.offen, marginTop: 4 }}>Widerspruch erkannt: {preview.conflicts.join(' · ')}. Die Vorgaben haben Vorrang, die KI muss den Widerspruch benennen.</div>}
+      <div className="row wrap" style={{ marginTop: 8, gap: 6 }}>
+        <Btn kind="primary" onClick={() => go('gezielt')}>{busy ? 'Läuft …' : 'Generieren'}</Btn>
+        <Btn onClick={() => go('vorgaben')}>Überraschen – Vorgaben bleiben</Btn>
+        <Btn onClick={() => go('komplett')}>Vollständig überraschen</Btn></div>
+      <div className="hint" style={{ marginTop: 4 }}>Generieren: „frei“ entwickelt die KI selbst. Überraschen – Vorgaben bleiben: gesetzte Felder gelten, freie Felder werden zufällig gewählt. Vollständig überraschen: alle Einstellungen und der Wunsch werden ignoriert.</div>
     </div>
     {cur && <LpRun r={cur} state={state} />}
     {runs.length > 0 && <div className="card slim" style={{ marginTop: 8 }} data-lp-runs><b>Bisherige Läufe ({runs.length})</b>
@@ -148,27 +188,31 @@ function LpRun({ r, state }) {
   const pct = (x) => Math.round(x * 100) + ' %';
   const col = r.status === 'gültig' ? '#3a9d5d' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
   return <div className="card" data-lp-run={r.id} style={{ marginTop: 8 }}>
-    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{labFmtName(r.params.format)} · {r.params.theme} · {r.params.situation} · {r.params.focus} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.surprise ? ' · Surprise Me' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish : ''}</div>
+    <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish : ''}
+      {r.params.fixed && <><br />Vorgegeben: {r.params.fixed.map(lpFieldName).join(', ') || '–'} · frei: {r.params.free.map(lpFieldName).join(', ') || '–'}{(r.params.notes || []).length ? ' · ' + r.params.notes.join(', ') : ''}</>}
+      {(r.params.conflicts || []).length > 0 && <><br /><span style={{ color: LAB_PROV_COL.offen }}>Widerspruch: {r.params.conflicts.join(' · ')}</span></>}</div>
     <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 4 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
     <div data-lp-stages style={{ fontSize: 13, marginTop: 4 }}>{r.stages.map((s, i) => <div key={i}>{s.name}: {s.status} · {lpSec(s.ms)}{s.usage && s.usage.length ? ' · ' + lpCt(s.cost || 0) + ' · ' + s.usage.reduce((a, e) => a + e.in + e.cr + e.cw, 0) + ' Token rein, ' + s.usage.reduce((a, e) => a + e.out, 0) + ' raus' : s.ki ? ' · KI ohne gemeldete Token' : ' · lokal, ohne KI'}{s.note ? ' · ' + s.note : ''}{s.error ? ' · ' + (LAB_STAGE[s.error.stage] || s.error.stage) + ': ' + s.error.error : ''}</div>)}
       {r.status !== 'läuft' && <div><b>Gesamt: {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</b></div>}</div>
     {L0 && <div data-lp-leit style={{ marginTop: 8 }}><div className="hook">{L0.title}</div>
       <div style={{ fontSize: 13 }}>{L0.idea}</div>
-      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Prinzip: {L0.principle} · Motiv: {L0.motif} · Charakter: {L0.character}<br />Aufbau: {L0.structure}<br />Dynamik: {L0.dynamics} · Seiten: {L0.sides}{L0.dose ? ' · Dosis: ' + L0.dose : ''}<br />Unverwechselbar: {L0.distinct}<br />Vermeidet: {L0.avoid}<br />Familien: {(L0.families || []).join(', ') || '–'} · Ebenen: {(L0.planes || []).join(', ')}{(L0.unknownFamilies || []).length ? ' · unbekannte Familien verworfen: ' + L0.unknownFamilies.join(', ') : ''}</div></div>}
+      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Prinzip: {L0.principle} · Motiv: {L0.motif} · Charakter: {L0.character}<br />Aufbau: {L0.structure}<br />Dynamik: {L0.dynamics} · Seiten: {L0.sides}{L0.dose ? ' · Dosis: ' + L0.dose : ''}<br />Unverwechselbar: {L0.distinct}<br />Vermeidet: {L0.avoid}<br />{L0.conflicts ? <><span style={{ color: LAB_PROV_COL.offen }}>Umgang mit Widersprüchen: {L0.conflicts}</span><br /></> : null}Familien: {(L0.families || []).join(', ') || '–'} · Ebenen: {(L0.planes || []).join(', ')}{(L0.unknownFamilies || []).length ? ' · unbekannte Familien verworfen: ' + L0.unknownFamilies.join(', ') : ''}</div></div>}
     {r.menu && <details style={{ marginTop: 6 }} data-lp-menu><summary className="meta">Bausteinmenü: {r.menu.log.moves} Bewegungen aus {r.menu.log.families} Familien (davon {r.menu.log.wild} außerhalb der Wunschfamilien), {r.menu.log.seqs} Teilsequenzen · Pool {r.menu.log.poolMoves} / {r.menu.log.poolSeqs} · {r.menu.log.dupSeqs} ähnliche Teilsequenzen aussortiert</summary>
       <div style={{ fontSize: 12 }}>{r.menu.entries.map(e => <div key={e.code}>{e.code} · {e.name} · {e.tier}{e.wild ? ' · Öffnung' : ''} · {LAB.POS[e.entry]} → {LAB.POS[e.exit]}</div>)}</div></details>}
     {res && <div data-lp-seq style={{ marginTop: 8 }}>
       <b>Sequenz</b> <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>({res.chosen})</span>
-      <div style={{ fontSize: 13, marginTop: 2 }}>{res.choreo.realization}</div>
+      <div style={{ fontSize: 13, marginTop: 2 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Begründung der KI zum Entwurf{((res.doseChanges || []).length + res.repairs.length + res.flags.filter(f => f.metric === 'funktion').length) ? ' (bezieht sich auf den Entwurf, Abweichungen siehe unten)' : ''}: </span>{res.choreo.realization}</div>
       <div style={{ fontSize: 13, marginTop: 4 }}>{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null; const k = res.quality.kinds[i];
         return <div key={i} style={{ marginTop: 3 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
-          {i + 1}. {m ? m.name : x.id}{labSideName(x, m)} – {m ? labDoseOf(m, r.params, x) : ''} · <i>{k === 'dyn' ? 'Bewegung' : k === 'passage' ? 'Durchgang' : 'gehalten'}</i>{x.fn ? ' (KI: ' + x.fn + ')' : ''} · Stufe {res.tiers[i]}{x.repair ? ' · Reparatur' : ''}</div>; })}</div>
+          {i + 1}. {m ? m.name : x.id}{labSideName(x, m)} – {m ? lpDose(m, r.params, x) : ''}{x.kiDose != null && x.kiDose !== x.dose ? ' (KI: ' + x.kiDose + ')' : ''} · <i>{k === 'dyn' ? 'Bewegung' : k === 'passage' ? 'Durchgang' : 'gehalten'}</i>{x.fn ? ' (KI: ' + x.fn + ')' : ''} · Stufe {res.tiers[i]}{x.repair ? ' · Reparatur' : ''}</div>; })}</div>
       <details style={{ marginTop: 4 }}><summary className="meta">Begründungen der KI je Schritt</summary><div style={{ fontSize: 12 }}>{(res.choreo.steps || []).map((s, i) => <div key={i}>{s.code}{s.side ? ' ' + s.side : ''} · {s.function}: {s.why}</div>)}</div></details>
       <div data-lp-valid style={{ marginTop: 6, color: res.valid ? '#3a9d5d' : LAB_PROV_COL.offen }}><b>{res.valid ? 'Technisch gültig' : 'Nicht gültig – harte Regel verletzt'}</b></div>
       {res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
       {res.flags.map((f, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>Richtwert · {f.text}{f.justified ? ' – Begründung der KI: ' + f.justified : ''}</div>)}
-      {(res.repairs.length + res.expandLog.length + res.doseNotes.length) > 0 && <div data-lp-repairs style={{ fontSize: 13, marginTop: 4 }}><b>Reparaturen und Anpassungen</b>
-        {res.expandLog.map((l, i) => <div key={'e' + i}>· {l.text}</div>)}{res.repairs.map((l, i) => <div key={'r' + i}>· {l.text}</div>)}{res.doseNotes.map((l, i) => <div key={'d' + i}>· Dosis: {l}</div>)}</div>}
+      {(res.repairs.length + res.expandLog.length + res.doseNotes.length + (res.doseChanges || []).length) > 0 && <div data-lp-repairs style={{ fontSize: 13, marginTop: 4 }}><b>Reparaturen und Anpassungen</b>
+        {res.expandLog.map((l, i) => <div key={'e' + i}>· {l.text}</div>)}{res.repairs.map((l, i) => <div key={'r' + i}>· {l.text}</div>)}
+        {(res.doseChanges || []).map((c, i) => <div key={'c' + i} data-lp-dosechange>· Dosis {c.name}: {c.from == null ? '–' : c.from} → {c.to} {c.unit} ({c.reason}){c.afterRepair ? ', nach Reparatur' : ''}</div>)}
+        {res.doseNotes.map((l, i) => <div key={'d' + i}>· Dosis: {l}</div>)}</div>}
       {res.tries.length > 1 && <div style={{ fontSize: 13, marginTop: 4 }}>Versuche: {res.tries.map(t => t.label.split(' (')[0] + (t.valid ? ' gültig' : ' ungültig (' + t.hard.length + ')')).join(' · ')}</div>}
       <div className="meta" data-lp-quality style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Trainingsdauer {labMin(res.exerciseSec + (res.quality.restSec || 0))} (Ziel {labMin(lpTarget(r.params))}) · Video {r.params.format === 'F' ? labMin(res.videoSec) + ' (Echtzeit)' : 'getrennt, ca. ' + r.params.videoSec + ' Sek.'} · Dynamisch {pct(res.quality.dynShare)} · gehalten {res.quality.holds} (max. {res.quality.maxHoldRun} am Stück) · Durchgänge {res.quality.passages} · Familien {res.quality.families} · Motive {res.quality.motifs.join(', ') || '–'} · Ebenen {res.quality.planes.join(' → ')} · Positionsschritte {res.quality.posChanges} · Nähe zur Referenz {pct(res.quality.originality.share)}{res.quality.originality.name ? ' („' + res.quality.originality.name + '“, ' + res.quality.originality.run + ' gleiche Schritte am Stück)' : ''}</div>
     </div>}
