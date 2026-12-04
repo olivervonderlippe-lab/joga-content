@@ -28,11 +28,21 @@ await t('Musikcharakter und Schnittidee sind Pflicht (Texte und Mini Statement)'
   ['labContent', 'labStatement'].forEach(k => { assert.ok(SCHEMAS[k].required.includes('music'), k); assert.ok(SCHEMAS[k].required.includes('cut'), k); });
 });
 await t('P1-d: Leitidee vor der Bewegungsauswahl, Sequenz nur aus Menü-Codes', async () => {
-  const pl = labPrompt('labLeitidee', { formatName: 'Mini Flow', formatLogic: 'F', space: 'RAUM' });
-  assert.ok(/Noch keine Bewegungsauswahl/.test(pl) && /RAUM/.test(pl) && /kein Standardschema/.test(pl));
+  const pl = labPrompt('labLeitidee', { format: 'F', formatName: 'Mini Flow', formatLogic: 'F', catalog: 'K1 | KATALOG', families: 'X' });
+  assert.ok(/aus konkretem Bewegungsmaterial/.test(pl) && /KATALOG/.test(pl) && /was der KÖRPER tatsächlich macht/.test(pl) && /anchors/.test(pl));
+  const pm = labPrompt('labLeitidee', { format: 'M', formatName: 'Daily Moves', formatLogic: 'M', catalog: 'K1', families: 'X' });
+  assert.ok(/ORDNUNGSPRINZIP/.test(pm) && /keine Choreografie/.test(pm) && !/KÖRPER tatsächlich/.test(pm));
+  assert.ok(SCHEMAS.labLeitidee.required.includes('anchors') && SCHEMAS.labLeitidee.required.includes('motifMovement') && !SCHEMAS.labLeitidee.required.includes('title'));
   const pc = labPrompt('labChoreo', { formatName: 'Mini Flow', format: 'F', leit: { title: 'X' }, menu: 'M1 | A', guide: 'G', formatLogic: 'F' });
   assert.ok(/NUR Bausteine aus dem Menü/.test(pc) && /Richtwerte/.test(pc) && /M1 \| A/.test(pc));
-  assert.ok(SCHEMAS.labLeitidee.required.includes('avoid') && SCHEMAS.labChoreo.required.includes('steps'));
+  assert.ok(SCHEMAS.labChoreo.required.includes('steps'));
   assert.deepEqual(checkSchema({ steps: [{ code: 'M1', side: null, function: 'Bewegung', why: 'x' }, { code: 'T2', side: 'R', function: 'Durchgang', why: 'y' }], realization: 'r', oneSided: false }, SCHEMAS.labChoreo, 'e'), []);
+});
+await t('PR 3: Review bewertet die tatsächliche Sequenz formatspezifisch; Revision gezielt', async () => {
+  const pr = labPrompt('labReview', { format: 'M', formatName: 'Daily Moves', leit: {}, brief: 'B', sequence: '1. X', metrics: 'M', criteria: 'Alltagsnutzen', notes: '' });
+  assert.ok(/TATSÄCHLICHE Sequenz/.test(pr) && /Alltagsnutzen/.test(pr) && /Kein Maßstab für Choreografie/.test(pr) && /Schönschreibung/.test(pr));
+  const rv = labPrompt('labChoreo', { formatName: 'Mini Flow', format: 'F', leit: {}, menu: 'M1', guide: 'G', formatLogic: 'F', revision: { original: 'M1, M2', strengths: 'S', weaknesses: 'W', ideaViable: false, ideaNote: 'N' } });
+  assert.ok(/GEZIELTE ÜBERARBEITUNG/.test(rv) && /leitChange/.test(rv) && /unkontrolliert/.test(rv));
+  assert.deepEqual(checkSchema({ criteria: [{ name: 'a', score: 4, note: 'n' }], overall: 4, strengths: [], weaknesses: [{ issue: 'i', fix: 'f', severity: 'hoch', steps: [1], correctable: true }], assessment: 'korrigierbar', ideaViable: true, verdict: 'überarbeiten', description: 'd' }, SCHEMAS.labReview, 'e'), []);
 });
 console.log(pass + ' Tests bestanden');

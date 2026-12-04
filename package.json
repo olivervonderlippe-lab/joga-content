@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "dev": "node build.js && npx serve .",
-    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs && node tests/lab_ai.test.mjs && node tests/lab_engine.test.js && node tests/lab_pipeline_regression.test.js"
+    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs && node tests/lab_ai.test.mjs && node tests/lab_engine.test.js && node tests/lab_pipeline_regression.test.js && node tests/lab_pipeline_regression_pr32.test.js"
   },
   "keywords": [],
   "author": "",

@@ -65,7 +65,7 @@ t('Eigenständigkeit: nahezu unveränderte Referenz wird erkannt, Referenzvariat
   assert.ok(own.valid); assert.ok(own.quality.originality.share <= 0.5); assert.ok(own.quality.motifs.length >= 2);
 });
 t('Formatlogik: Daily Moves mit optionalen Pausen in der Trainingsdauer; Trainings- und Videodauer getrennt', () => {
-  const a = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung' }, { id: 'a-rolldown' }], { format: 'M', restSec: 10 }, {});
+  const a = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung', restAfter: true }, { id: 'a-rolldown' }], { format: 'M', restSec: 10 }, {});
   const b = E.evaluate([{ id: 'b-qisquat', variant: 'oeffnung' }, { id: 'a-rolldown' }], { format: 'M' }, {});
   assert.strictEqual(a.quality.trainSec - b.quality.trainSec, 10); assert.ok('videoSec' in a.quality);
   assert.strictEqual(E.RULES.F.corridor, 0.08); assert.strictEqual(E.RULES.S.corridor, 0.15);
@@ -130,6 +130,131 @@ t('Dosisanpassung entfernt keine Bewegungen', () => {
   const its = [{ id: 'b-squatwaves', variant: 'wave', dose: 4 }, { id: 'a-horse', dose: 15 }, { id: 'v3-fold', dose: 8 }, { id: 'ya1', dose: 8 }];
   const f = E.fitDoses(its, { format: 'F', realtime: true, targetSec: 15 }, {});
   assert.strictEqual(f.items.length, its.length); assert.ok(f.notes.some(n => /überschritten/.test(n)));
+});
+// ---------- PR 3: Menü-Ausgleich, Teilsequenz-Infos, Review, Auswahl ----------
+t('Menü: Stufe A und neue Bewegungen nicht übergewichtet, eine Variante je Bewegung (weitere nur mit Begründung)', () => {
+  const fams = ['Standing Flow', 'Spinal Flow', 'Vinyasa Flow', 'Floor Flow', 'Squat Flow', 'Mobility Flow', 'Lunge Flow'], pls = E.PLANES;
+  const B = E.blocks({ format: 'F', level: 3 }); const poolA = B.moves.filter(b => b.tier === 'A').length / B.moves.length;
+  const poolNew = B.moves.filter(b => L.BY_ID[b.items[0].id].lib === 3).length / B.moves.length;
+  let a = 0, nw = 0, n = 0;
+  for (let i = 0; i < 30; i++) { const mn = E.menu({ families: [fams[i % 7], fams[(i * 3 + 1) % 7]], planes: [pls[i % 5]], principle: 'x' }, { format: 'F', level: 3 }, {}, {}, 's' + i);
+    const mv = mn.entries.filter(e => e.kind === 'move'); mv.forEach(e => { n++; if (e.tier === 'A') a++; if (L.BY_ID[e.items[0].id].lib === 3) nw++; });
+    const ids = {}; mv.forEach(e => { (ids[e.items[0].id] = ids[e.items[0].id] || []).push(e); });
+    Object.values(ids).filter(x => x.length > 1).forEach(x => assert.ok(x.slice(1).every(e => e.extra), 'zweite Variante ohne Begründung: ' + x[1].key)); }
+  assert.ok(a / n - poolA < 0.1, 'Stufe A im Menü ' + Math.round(a / n * 100) + ' % vs Pool ' + Math.round(poolA * 100) + ' %');
+  assert.ok(nw / n - poolNew < 0.1, 'neue Bewegungen im Menü ' + Math.round(nw / n * 100) + ' % vs Pool ' + Math.round(poolNew * 100) + ' %');
+  const v = E.menu({ families: ['Vinyasa Flow', 'Standing Flow'], planes: ['Stand', 'Stütz'], principle: 'Welle mit Variation', structure: 'wiederholt und variiert' }, { format: 'F', level: 3 }, {}, {}, 's1');
+  assert.ok(v.log.extraVariants.length >= 1 && v.log.extraVariants.every(x => /:/.test(x)), 'Variation in der Leitidee erlaubt begründete Zusatzvarianten');
+  const u = E.menu(LEIT, { format: 'F', level: 3, usage: { 'a-walkout': 10, 'a-plankwave': 10 } }, {}, {}, 's1');
+  assert.ok(u.entries.filter(e => ['a-walkout', 'a-plankwave'].includes(e.items[0].id)).length <= E.menu(LEIT, { format: 'F', level: 3 }, {}, {}, 's1').entries.filter(e => ['a-walkout', 'a-plankwave'].includes(e.items[0].id)).length);
+});
+t('Teilsequenz-Text: Bewegungen, Zustände, Zwischenzustände, Seiten, Motiv, Besonderheit, Dosierung, Zeit inkl. Übergänge', () => {
+  const mn = E.menu(LEIT, { format: 'F', level: 3 }, {}, {}, 's1'); const sq = mn.entries.find(e => e.kind === 'seq' && e.items.length >= 3);
+  const tx = E.seqText(sq, 'F', {});
+  ['Ablauf: 1.', 'Einstieg', 'Ausstieg', 'Zwischenzustände', 'Seiten:', 'Motiv', 'Besonderheit', 'Dosierung:', 'inkl.', 'Übergänge'].forEach(k => assert.ok(tx.includes(k), k + ' fehlt: ' + tx));
+  const ex = E.expand([{ code: sq.code, rounds: 2 }], mn, {}); assert.strictEqual(ex.items.length, sq.items.length * (E.repeatable(sq, { format: 'F' }, {}).ok ? 2 : 1), 'rounds nur bei zulässiger Wiederholung');
+});
+t('Review-Text beschreibt die tatsächliche Sequenz: Dosis mit Einheit, einmalige Ausführung, Übergänge, Messwerte, formatspezifische Kriterien', () => {
+  const items = [{ id: 'a-rockgetup', variant: 'haende', dose: 5, once: true }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }];
+  const ev = E.evaluate(items, { format: 'M', targetSec: 120 }, {}); const tx = E.reviewText(items, ev, { format: 'M', targetSec: 120 }, {});
+  assert.ok(/1× \(eine Ausführung/.test(tx.sequence)); assert.ok(/5 Wdh\. rechts/.test(tx.sequence)); assert.ok(/↳ Seitenwechsel/.test(tx.sequence));
+  assert.ok(/Trainingsdauer/.test(tx.metrics)); assert.ok(/Alltagsnutzen/.test(tx.criteria) && !/Motiv/.test(tx.criteria), 'Daily Moves nicht nach Choreografie bewertet');
+  assert.ok(/Motiv/.test(E.CRITERIA.F.join()) && /Haltezeiten/.test(E.CRITERIA.S.join()));
+});
+t('Sprachprüfung findet unkontrolliert, wackelig und unbelegte Wirkungen', () => {
+  const f = E.languageCheck([['A', 'Die Bewegung beginnt klein und unkontrolliert, absichtlich wackelig'], ['B', 'dekomprimiert die LWS'], ['C', 'locker und spielerisch']]);
+  assert.strictEqual(f.length, 2); assert.ok(/unkontrolliert/.test(f[0]) && /wackel/.test(f[0]) && /dekompri/.test(f[1]));
+});
+t('Auswahl: Gültigkeit, dann Vorgaben, dann Qualität mit deutlichem Abstand', () => {
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: false, score: 5 }).pick, 'original');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: true, score: 3.5 }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3 }, { valid: true, score: 3.2 }).pick, 'original', 'geringfügig besser reicht nicht');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3, high: 1 }, { valid: true, score: 3.2, high: 0 }).pick, 'revision', 'behebt schwere Schwäche');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 2.8, violations: [] }, { valid: true, score: 3.9, violations: ['Zeitkorridor'] }).pick, 'original', 'neue Vorgabenverletzung');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 3.5, violations: ['Zeitkorridor'] }, { valid: true, score: 3.0, violations: [] }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: false, hard: 2 }, { valid: true, score: 2 }).pick, 'revision');
+  assert.strictEqual(E.pickBetter({ valid: true, score: 4 }, { valid: true }).pick, 'original', 'Revision ohne Review gewinnt nicht');
+  assert.strictEqual(E.reviewScore({ criteria: [{ score: 2 }, { score: 3 }, { score: 4 }] }), 3);
+  assert.strictEqual(E.readiness(true, [], { criteria: [{ score: 2 }, { score: 3 }], weaknesses: [] }).level, 'schwach');
+  assert.strictEqual(E.readiness(true, ['Zeitkorridor'], { criteria: [{ score: 5 }] }).level, 'vorgaben');
+});
+t('Revision nur bei Bedarf; formatfremde Kritik wird verworfen', () => {
+  assert.strictEqual(E.revisionNeed({ assessment: 'tragfähig', weaknesses: [{ severity: 'hoch' }] }).revise, false);
+  assert.strictEqual(E.revisionNeed({ assessment: 'korrigierbar', weaknesses: [{ severity: 'mittel' }] }).revise, false);
+  assert.strictEqual(E.revisionNeed({ assessment: 'korrigierbar', weaknesses: [{ severity: 'hoch', correctable: true }] }).revise, true);
+  assert.strictEqual(E.revisionNeed({ assessment: 'ungeeignet', weaknesses: [] }).revise, true);
+  const rv = E.screenWeaknesses({ weaknesses: [{ issue: 'Zu viele gehaltene Einheiten, dynamischer Anteil nur 14 %', fix: 'mehr Dynamik', severity: 'hoch', correctable: true }, { issue: 'Reihenfolge springt zwischen Boden und Stand', fix: 'gruppieren', severity: 'mittel' }] }, 'S');
+  assert.ok(rv.weaknesses[0].dropped && !rv.weaknesses[1].dropped);
+  assert.strictEqual(E.revisionNeed({ ...rv, assessment: 'korrigierbar' }).revise, false);
+});
+t('Leere oder einschrittige Sequenz ist ungültig', () => {
+  assert.ok(!E.evaluate([], { format: 'F' }, {}).valid); assert.ok(!E.evaluate([{ id: 'ya1' }], { format: 'F' }, {}).valid);
+});
+t('Wiederholung ganzer Teilsequenzen nur bei passendem Rückweg und fachlich sinnvoll', () => {
+  const mn = E.menu({ families: ['Vinyasa Flow', 'Standing Flow'], planes: ['Stand', 'Stütz'], principle: 'Welle', motif: 'WAVE' }, { format: 'F', level: 3 }, {}, {}, 's1');
+  const seqs = mn.entries.filter(e => e.kind === 'seq'); const ok = seqs.filter(e => E.repeatable(e, { format: 'F' }, {}).ok), no = seqs.filter(e => !E.repeatable(e, { format: 'F' }, {}).ok);
+  assert.ok(ok.length && no.length);
+  ok.forEach(e => { const c = E.compat([e.items[e.items.length - 1]], [e.items[0]], { format: 'F' }, {}); assert.ok(c.ok && c.steps.length <= 1 && !c.awkward, e.key); });
+  const ex = E.expand([{ code: no[0].code, rounds: 3 }], mn, {}); assert.strictEqual(ex.items.length, no[0].items.length); assert.strictEqual(ex.log[0].type, 'wiederholung');
+  const ex2 = E.expand([{ code: ok[0].code, rounds: 2 }], mn, {}); assert.strictEqual(ex2.items.length, ok[0].items.length * 2);
+  assert.ok(/nicht wiederholbar|wiederholbar/.test(E.seqText(no[0], 'F', {})));
+  const rg = { kind: 'seq', items: [{ id: 'a-rockgetup', variant: 'haende' }, { id: 'a-rolldown' }], entry: { pos: 'SI' }, exit: { pos: 'ST' } };
+  assert.ok(!E.repeatable(rg, { format: 'F' }, {}).ok, 'gesperrte Wiederholung im Block');
+  const unbal = { kind: 'seq', items: [{ id: 'ya4', side: 'R' }, { id: 'ya4', side: 'L' }, { id: 'ya4', side: 'R' }], entry: { pos: 'LU' }, exit: { pos: 'LU' } };
+  assert.ok(!E.repeatable(unbal, { format: 'F' }, {}).ok);
+});
+t('Nutzungsabwertung verdrängt keine für die Leitidee besonders geeignete Bewegung', () => {
+  const leit = { families: ['Vinyasa Flow'], planes: ['Stütz'], principle: 'Welle', motif: 'WAVE' };
+  const base = E.menu(leit, { format: 'F', level: 3 }, {}, {}, 's1'), fit = base.entries.filter(e => e.kind === 'move' && !e.wild).slice(0, 5).map(e => e.items[0].id);
+  const usage = {}; fit.forEach(id => { usage[id] = 10; });
+  const u = E.menu(leit, { format: 'F', level: 3, usage }, {}, {}, 's1');
+  fit.forEach(id => { const m = L.BY_ID[id]; const suits = [m.family].concat(m.families || []).includes('Vinyasa Flow') && (E.plane(m.pos) === 'Stütz' || (m.principles || []).includes('WAVE'));
+    if (suits) assert.ok(u.entries.some(e => e.items[0].id === id), id + ' trotz Eignung verdrängt'); });
+  assert.ok(u.log.usageKept.length > 0);
+});
+t('Sprachprüfung mit Kontext: Chaos metaphorisch erlaubt, unkontrollierte Ausführung nicht, Verneinung erlaubt', () => {
+  const f = E.languageCheck([['a', 'Nach dem Arbeitstag herrscht Chaos im Kopf.'], ['b', 'Locker, aber nicht unkontrolliert ausführen.'], ['c', 'Die Knie pendeln unkontrolliert.'], ['d', 'Vom Wackeln zum Greifen, von Chaos zu Kontrolle in jeder Übung.'], ['e', 'Ohne Heilversprechen.'], ['f', 'Die Brücke dekomprimiert die LWS.']]);
+  assert.strictEqual(f.map(x => x[0]).join(), 'c,d,f');
+});
+t('Zeitmodell: eine Berechnung für Übungszeit, Erholung und Trainingsdauer; Erholung je Pause begrenzt', () => {
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8, restAfter: true }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5, restAfter: true }, { id: 'a-rolldown', dose: 2 }];
+  const ev = E.evaluate(its, { format: 'M', restSec: 118, targetSec: 180 }, {});
+  assert.strictEqual(E.evaluate(its.map(x => ({ ...x, restAfter: false })), { format: 'M', restSec: 20 }, {}).quality.restSec, 0, 'keine Pflichtpause nach jeder Übung');
+  assert.strictEqual(E.exerciseGroups(its), 3, 'rechts/links derselben Übung = eine Übung');
+  assert.strictEqual(ev.quality.restPer, 20); assert.strictEqual(ev.quality.pauses, 2);
+  assert.strictEqual(ev.quality.trainSec, ev.v.exerciseSec + 40); assert.strictEqual(ev.quality.exerciseSec, ev.v.exerciseSec);
+  assert.strictEqual(ev.v.timeline.reduce((a, z) => a + z.total, 0), ev.v.exerciseSec);
+  const fit = E.fitDoses(its, { format: 'M', restSec: 10, targetSec: 180 }, {}); const ev2 = E.evaluate(fit.items, { format: 'M', restSec: 10, targetSec: 180 }, {});
+  assert.ok(Math.abs(ev2.quality.trainSec - 180) <= 180 * 0.2, 'Dosisanpassung berücksichtigt die Erholung: ' + ev2.quality.trainSec);
+  assert.strictEqual(E.evaluate(its, { format: 'S', restSec: 30 }, {}).quality.restSec, 0, 'Erholung nur Daily Moves');
+});
+t('KI-Felder: dose für Einzelbewegungen, rounds für Teilsequenzen; Fehler transparent korrigiert, Mehrdeutiges verworfen', () => {
+  const mn = E.menu(LEIT, { format: 'M', level: 3 }, {}, {}, 's1');
+  const mv = mn.entries.find(e => e.kind === 'move' && (L.doseFor(L.effItem(e.items[0], {}), 'M') || {}).t === 'w');
+  const hold = mn.entries.find(e => e.kind === 'move' && (L.doseFor(L.effItem(e.items[0], {}), 'M') || {}).t === 's');
+  const sq = mn.entries.find(e => e.kind === 'seq');
+  const n = E.normalizeSteps([{ code: mv.code, rounds: 15, dose: null }, { code: mv.code, rounds: 2, dose: 6 }, hold && { code: hold.code, rounds: 3 }, sq && { code: sq.code, dose: 8, rounds: 9 }, { code: mv.code, dose: 'viele' }].filter(Boolean), mn, {});
+  assert.strictEqual(n.steps[0].dose, 15); assert.strictEqual(n.steps[0].rounds, null); assert.ok(/als Wiederholungen/.test(n.fixes[0].text));
+  assert.strictEqual(n.steps[1].dose, 6); assert.strictEqual(n.steps[1].rounds, null);
+  if (hold) { assert.strictEqual(n.steps[2].dose, null); assert.ok(n.fixes.some(f => f.kind === 'mehrdeutig' && /nicht eindeutig/.test(f.text))); }
+  if (sq) { const st = n.steps[hold ? 3 : 2]; assert.strictEqual(st.dose, null); assert.strictEqual(st.rounds, 3); }
+  assert.ok(n.fixes.some(f => f.kind === 'mehrdeutig' && /keine Zahl/.test(f.text))); assert.strictEqual(n.steps[n.steps.length - 1].dose, null);
+});
+t('Abwechselnde Bewegung ohne side: Dosis eindeutig je Seite', () => {
+  const m = L.effItem({ id: 'b-diagreach' }, {}); assert.strictEqual(m.side, 'alt');
+  assert.ok(/6 Wdh\. je Seite \(im Wechsel/.test(E.doseWords({ id: 'b-diagreach', dose: 6 }, m, 'M')));
+  const mn = E.menu({ families: [m.family], planes: [E.plane(m.pos)] }, { format: 'M', level: 3 }, {}, {}, 's1');
+  const n = E.normalizeSteps([{ code: (mn.entries.find(e => e.items[0].id === 'b-diagreach') || {}).code || 'X', side: 'R', dose: 6 }], mn, {});
+  if (mn.entries.some(e => e.items[0].id === 'b-diagreach')) assert.strictEqual(n.steps[0].side, null);
+});
+t('Videoplanung Daily Moves/Stretch: Clip-Längen aus Wunschdauer, Trainingsdauer unverändert', () => {
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }, { id: 'a-rolldown', dose: 2 }];
+  const o = { format: 'M', targetSec: 180 }; const before = E.evaluate(its, o, {});
+  const vp = E.planVideo(its, { ...o, videoTarget: 45 }); const after = E.evaluate(vp.items, o, {});
+  assert.strictEqual(after.v.exerciseSec, before.v.exerciseSec); assert.ok(after.v.videoSec > before.v.videoSec);
+  assert.ok(vp.items.every(x => x.clip === 0 || (x.clip >= 3 && x.clip <= 8)), 'keine unbrauchbar kurzen oder künstlich langen Clips');
+  assert.ok(/Trainingsdauer bleibt unverändert/.test(vp.note) && /Echtzeitabschnitte/.test(vp.note), 'Zielzeit nicht erzwungen, Hinweis für die Schnittplanung');
+  const vp2 = E.planVideo(its, { ...o, videoTarget: 20 }); assert.ok(Math.abs(E.evaluate(vp2.items, o, {}).v.videoSec - 20) <= 5);
 });
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
