@@ -101,6 +101,8 @@ async function lpPipeline(p, state, save) {
   return rec;
 }
 
+// Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
+const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
 function LabPipeline({ state, update }) {
   const [form, setForm] = useState({ format: 'F', theme: 'Beweglichkeit', situation: 'Morgens', focus: 'Ganzkörper', level: 2, videoSec: 45, exerciseSec: 300, sides: 'symmetrisch', wish: '' });
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
@@ -133,6 +135,8 @@ function LabPipeline({ state, update }) {
     </div>
     {cur && <LpRun r={cur} state={state} />}
     {runs.length > 0 && <div className="card slim" style={{ marginTop: 8 }} data-lp-runs><b>Bisherige Läufe ({runs.length})</b>
+      <div className="row wrap" style={{ marginTop: 4 }}><Btn small onClick={() => labDownload(lpExport(runs), 'joga-lab-pipeline-laeufe-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Läufe exportieren</Btn>
+        <Btn small onClick={() => { try { navigator.clipboard.writeText(JSON.stringify(lpExport(runs))).then(() => alert('Kopiert'), () => alert('Kopieren nicht möglich')); } catch (e) { alert('Kopieren nicht möglich'); } }}>Kopieren</Btn></div>
       {runs.map(r => <div key={r.id} onClick={() => setOpenId(r.id)} style={{ cursor: 'pointer', fontSize: 13, marginTop: 4, fontWeight: r.id === openId ? 700 : 400 }}>
         {(r.created || '').slice(5, 16).replace('T', ' ')} · {labFmtName(r.params.format)} · {r.leit ? r.leit.title : '–'} · {r.status} · {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</div>)}</div>}
   </div>;
