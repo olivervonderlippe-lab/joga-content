@@ -121,7 +121,7 @@ EDGE_LIST.forEach(([a, b, ab, ba, origin]) => {
 });
 const QW = { 1: 1, 2: 1.4, 3: 2.5 }; // Gewicht bei der Wegwahl: organische Wege bevorzugen
 // Kante mit Prüfergebnis: { ...Kante, text, q, review: 'offen' | 'frei' | 'abgelehnt' }. Korrigierte Texte/Qualität gelten ab Freigabe.
-function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = (er || {})[key] || {}; const q = r.q || e.q; return { ...e, text: r.text || e.text, q, kind: r.kind || (r.q ? (q === 1 ? 'organisch' : 'funktionell') : e.kind), sec: r.sec || (r.q ? Q_SEC[q] : e.sec), review: r.status || 'offen' }; }
+function edgeEff(key, er) { const e = EDGE_DIR[key]; if (!e) return null; const r = reviewOf(key, er) || {}; const q = r.q || e.q; return { ...e, text: r.text || e.text, q, kind: r.kind || (r.q ? (q === 1 ? 'organisch' : 'funktionell') : e.kind), sec: r.sec || (r.q ? Q_SEC[q] : e.sec), review: r.status || 'offen' }; }
 const GCACHE = new WeakMap(); const G0 = {};
 function graph(er) {
   const k = er || G0; if (GCACHE.has(k)) return GCACHE.get(k);
@@ -172,7 +172,7 @@ const BY_COMBO = {}; COMBOS.forEach(c => { BY_COMBO[c.id] = c; });
 // Gelten nur, solange der Datensatz unverändert ist (Fingerabdruck) und in der App kein eigener Prüfstand gesetzt wurde.
 // Eigene Freigaben, Korrekturen, Ablehnungen oder Feldkorrekturen in der App haben immer Vorrang.
 // scope: nur diese Felder gelten als bestätigt; alles Übrige bleibt abgeleitet gekennzeichnet.
-const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : 'move';
+const KIND_OF_KEY = (k) => k.startsWith('combo:') ? 'combo' : k.startsWith('alias:') ? 'alias' : k.includes('#') ? 'variant' : k.includes('>') ? 'edge' : 'move';
 function dataApproval(key) {
   const a = (LIB ? LIB.approvals || [] : []).find(x => x.key === key); if (!a) return null;
   const rec = reviewRecord(KIND_OF_KEY(key), key); if (!rec || rec.fp !== a.fp) return { ...a, stale: true };
@@ -181,7 +181,7 @@ function dataApproval(key) {
 // Wirksamer Prüfstand: Eintrag aus der App, sonst gültige schriftliche Freigabe
 function reviewOf(key, review) {
   const r = (review || {})[key];
-  if (r && (r.status || Object.keys(r.fields || {}).length)) return r;
+  if (r && (r.status || Object.keys(r.fields || {}).length || r.q != null || r.text != null || r.sec != null)) return r;
   const a = dataApproval(key);
   if (a && !a.stale) return { ...(r || {}), status: 'frei', v: key.startsWith('combo:') ? (BY_COMBO[key.slice(6)] || {}).v || 1 : key.includes('#') ? 1 : (BY_ID[key] || {}).v || 1, via: a.via, scope: a.scope, data: true };
   return r;

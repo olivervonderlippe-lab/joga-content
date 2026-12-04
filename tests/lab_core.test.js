@@ -489,7 +489,7 @@ t('Schriftliche Freigaben 03.12. in den Daten: wirksam ohne App-Eintrag, nur bes
 // ---------- Bündel B – Stehende Flows ----------
 t('Bündel B: neue Datensätze mit Quelle, offen, keine Konsistenzfehler; Wiederholungen nur mit Rückweg; keine Duplikate bestehender Haltungen', () => {
   const B = L.MOVES.filter(m => m.pkg === 'B'); assert.ok(B.length >= 14);
-  B.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(L.eff(m.id, {}).review, m.id === 'b-squatwaves' ? 'offen' : 'frei', m.id); });
+  B.forEach(m => { assert.ok(m.source.length, m.id); assert.strictEqual(L.eff(m.id, {}).review, 'frei', m.id); });
   B.filter(m => !m.openQ && Object.values(m.doses).some(d => d && d.t === 'w' && d.max > 1)).forEach(m => assert.ok(m.cycle, m.id));
   assert.strictEqual(L.libCheck().filter(x => x.level === 'fehler').length, 0);
   ['Warrior I', 'Warrior II', 'High Lunge', 'Chair', 'Side Angle', 'Reverse Warrior', 'Triangle'].forEach(n => assert.strictEqual(L.MOVES.filter(m => m.name === n).length, 1, n));
@@ -515,11 +515,20 @@ t('Bündel B Abschluss: Traveling Float/Ground, vollständig gespiegelte Linie, 
   assert.strictEqual(L.validateCombo('k-b-traveling', {}, {}).label, 'UNVOLLSTÄNDIG', 'Quellenvariante offen');
   const li = L.validateCombo('k-b-linie', {}, {}); const sides = li.items.map(x => (x.side || '-'));
   assert.deepStrictEqual(sides, ['-', 'R', 'R', 'R', 'R', 'L', '-', 'L', 'L', 'L', 'L', 'R']); assert.ok(!li.issues.some(x => x.cat === 'seite' && /fehlt/.test(x.text)));
-  assert.ok(L.BY_COMBO['k-b-linie'].sideLogicText && L.BY_COMBO['k-b-linie'].candidate);
+  assert.ok(L.BY_COMBO['k-b-linie'].sideLogicText && !L.BY_COMBO['k-b-linie'].candidate);
   ['k-b-warrior', 'k-b-twistkette', 'k-b-spiral', 'k-b-dragon'].forEach(id => assert.strictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
-  ['k-b-traveling-float', 'k-b-traveling-ground', 'k-b-linie'].forEach(id => assert.notStrictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
-  assert.strictEqual(L.effItem({ id: 'b-cossacksquat', variant: 'l2' }, {}).variantReview, 'frei'); assert.strictEqual(L.effItem({ id: 'b-squatwaves', variant: 'pulse' }, {}).variantReview, 'offen');
+  ['k-b-traveling', 'k-b-traveling-float-auf'].forEach(id => assert.notStrictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  assert.strictEqual(L.effItem({ id: 'b-cossacksquat', variant: 'l2' }, {}).variantReview, 'frei'); assert.strictEqual(L.effItem({ id: 'b-squatwaves', variant: 'pulse' }, {}).variantReview, 'frei');
   assert.ok(!/90-Grad-Position;/.test(L.BY_ID['b-hlpulse'].desc) && /keine Pflicht/.test(L.BY_ID['b-hlpulse'].desc));
   assert.ok(L.LIB.approvals.every(a => { const d = L.dataApproval(a.key); return d && !d.stale; }), 'alle Freigaben gültig');
+});
+
+t('Finale Freigabe Bündel B 04.12.: Float Hände am Boden vs. aufgerichtet getrennt, Übergangsfreigaben, Linie frei', () => {
+  ['k-b-traveling-float', 'k-b-traveling-ground', 'k-b-linie'].forEach(id => assert.strictEqual(L.validateCombo(id, {}, {}).comboReview, 'frei', id));
+  assert.strictEqual(L.effItem({ id: 'b-llrock', variant: 'hoch' }, {}).state, 'LU-H'); assert.strictEqual(L.effItem({ id: 'b-llrock', variant: 'hoch-auf' }, {}).state, 'LU');
+  assert.strictEqual(L.effItem({ id: 'b-llrock', variant: 'hoch-auf' }, {}).variantReview, 'offen', 'neue Variante nicht freigegeben');
+  ['VB>LU', 'VB>LL', 'LL>VB'].forEach(k => assert.strictEqual(L.edgeEff(k, {}).review, 'frei', k)); assert.strictEqual(L.edgeEff('LU>VB', {}).review, 'offen');
+  assert.strictEqual(L.edgeEff('VB>LU', { 'VB>LU': { status: 'abgelehnt' } }).review, 'abgelehnt', 'eigener Prüfstand hat Vorrang');
+  assert.ok(/zurückgestellt/.test(L.BY_COMBO['k-b-linie'].openNotes.join(' ')));
 });
 console.log(n, 'Tests bestanden');
