@@ -270,7 +270,7 @@ t('Zielzeit Daily Moves: erst Dosen, dann gezielte Ergänzung (fehlende Bereiche
   const o = { format: 'M', targetSec: 300, level: 2 };
   const tf = E.timeFit(E.fitDoses(its, o, {}).items, o, {}, mn, { focus: 'Ganzkörper' });
   assert.ok(tf.log.some(l => l.type === 'ergaenzt') && tf.log.filter(l => l.type === 'ergaenzt').length <= 3);
-  assert.ok(tf.items.length > its.length); assert.ok(tf.items.filter(x => x.added).length >= 1);
+  assert.ok(tf.items.length > its.length); assert.ok(tf.items.filter(x => x.added).length >= 1); assert.ok(tf.evaluation.valid);
   tf.items.forEach(it => { const d = L.doseFor(L.effItem(it, {}), 'M'); if (d && it.dose != null && !it.once) assert.ok(it.dose <= d.max, it.id + ' Dosis ' + it.dose + ' > ' + d.max); });
   assert.ok(E.timing(tf.items, o).trainSec > E.timing(E.fitDoses(its, o, {}).items, o).trainSec);
   const f = E.timeFit([{ id: 'ya1' }, { id: 'v3-fold' }], { format: 'F', targetSec: 120 }, {}, mn, {}); assert.strictEqual(f.log.length, 0); assert.strictEqual(f.items.length, 2);

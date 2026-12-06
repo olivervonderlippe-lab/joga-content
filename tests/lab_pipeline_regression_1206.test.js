@@ -27,7 +27,7 @@ t('123 statt 60 Sek. (lp-wmzhswz): Zeitvorgabe verfehlt, Begründung der KI hebt
 });
 t('Daily Moves (lp-fv0ap6a): 224/300 Sek. – Dosen am Limit; gezielte Ergänzung erreicht den Korridor und deckt fehlende Bereiche ab', () => {
   const o = optOf(DM.params), its = plain(DM.result.items), mn = fixtureMenu(DM);
-  const before = E.evaluate(its, o, {}); assert.ok(E.timeMiss(before, 'M')); assert.ok(before.flags.some(f => f.metric === 'abdeckung' && /Schultern|aufrechte/.test(f.text)), before.flags.map(f => f.text).join(' | '));
+  const before = E.evaluate(its, o, {}); assert.ok(E.timeMiss(before, 'M')); assert.ok(before.flags.some(f => f.metric === 'abdeckung' && /Schultern/.test(f.text)), before.flags.map(f => f.text).join(' | '));
   const fit = E.fitDoses(its, o, {}); const tf = E.timeFit(fit.items, o, {}, mn, { focus: o.focus }); const after = E.evaluate(tf.items, o, {});
   assert.ok(tf.log.some(l => l.type === 'ergaenzt')); assert.ok(after.quality.trainSec > before.quality.trainSec);
   assert.ok(!E.timeMiss(after, 'M') || tf.log.some(l => l.type === 'zeit'), 'im Korridor oder ausdrücklich gekennzeichnet: ' + after.quality.trainSec);
@@ -61,5 +61,22 @@ t('Auswahl berücksichtigt die Zielzeit: Daily Stretch wählte die zeitlich näh
 });
 t('Alle finalen Sequenzen bleiben unter der geänderten Wegwahl technisch gültig', () => {
   J.runs.filter(r => r.result && r.result.items && r.result.items.length > 1).forEach(r => { const ev = E.evaluate(plain(r.result.items), optOf(r.params), {}); assert.ok(ev.valid, r.id + ': ' + ev.hard.map(h => h.text).join('; ')); });
+});
+t('Ergänzungen sind in die Sequenz integriert (Einfügestelle nach Positionsaufwand), die Gesamtsequenz wird neu geprüft, keine Zeitfüller', () => {
+  [DM, DS].forEach(r => { const o = optOf(r.params), its = plain(r.result.items), mn = fixtureMenu(r);
+    const tf = E.timeFit(E.fitDoses(its, o, {}).items, o, {}, mn, { focus: o.focus });
+    assert.ok(tf.evaluation && tf.evaluation.valid, r.id + ': Gesamtsequenz gültig');
+    tf.log.filter(l => l.type === 'ergaenzt').forEach(l => assert.ok(/deckt|Fokus|setzt den Ablauf fort/.test(l.text) && /(nach|am Anfang)/.test(l.text), l.text));
+    // R/L-Paare bleiben zusammen
+    tf.items.forEach((it, i) => { if (it.added && it.side === 'R') assert.strictEqual(tf.items[i + 1].side, 'L'); }); });
+  const tfDM = E.timeFit(E.fitDoses(plain(DM.result.items), optOf(DM.params), {}).items, optOf(DM.params), {}, fixtureMenu(DM), { focus: 'Ganzkörper' });
+  assert.ok(tfDM.items.findIndex(x => x.added) < tfDM.items.length - 1, 'nicht bloß ans Ende gehängt');
+});
+t('Aufrechte Oberkörpermobilisierung nur als kontextabhängiger Hinweis; reine Bodenroutine ohne Hinweis', () => {
+  const floor = [{ id: 'al3', dose: 8 }, { id: 'v3-hipswitch', dose: 8 }];
+  const cf = E.coverage(floor, 'Ganzkörper', {}); assert.ok(cf.floorOnly && !cf.hints.length && !cf.missing.includes('aufrechte Oberkörpermobilisierung'));
+  const ev = E.evaluate(floor, { format: 'M', focus: 'Ganzkörper' }, {}); assert.ok(!ev.flags.some(f => f.metric === 'hinweis')); assert.ok(ev.valid, 'nie ein Ausschluss');
+  const mixed = [{ id: 'ng1', dose: 60 }, { id: 'al3', dose: 8 }]; const cm = E.coverage(mixed, 'Ganzkörper', {}); assert.ok(cm.hints.length === 1 && cm.provisional);
+  assert.ok(E.evaluate(mixed, { format: 'M', focus: 'Ganzkörper' }, {}).flags.some(f => f.metric === 'hinweis' && /kontextabhängig/.test(f.text)));
 });
 console.log(n, 'Tests bestanden');

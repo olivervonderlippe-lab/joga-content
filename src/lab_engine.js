@@ -283,7 +283,9 @@ const LABE = (() => {
       if ((it.fn === 'Verbindung' || it.fn === 'Durchgang') && (t.steps || []).length) F('funktion', m.name + ' ist als ' + it.fn + ' angegeben, die App setzt davor aber bereits einen Positionswechsel ein (' + t.steps.map(x => x.text).join(', dann ') + ')');
       if (it.fn === 'Verbindung' && typeof it.dose === 'number' && (L.doseFor(m, fmt, opt) || {}).t === 'w' && it.dose > 1) F('funktion', m.name + ' ist als Verbindung angegeben, wird aber ' + it.dose + '× wiederholt');
     });
-    if (fmt !== 'F' && opt.focus) { const cov = coverage(items, opt.focus, review); if (cov.missing.length) F('abdeckung', 'Briefing ' + opt.focus + ': nicht abgedeckt ' + cov.missing.join(', ') + ' (Zuordnung abgeleitet aus Bewegungsnamen)'); }
+    if (fmt !== 'F' && opt.focus) { const cov = coverage(items, opt.focus, review);
+      if (cov.missing.length) F('abdeckung', 'Briefing ' + opt.focus + ': nicht abgedeckt ' + cov.missing.join(', ') + ' (provisorische Zuordnung aus Bewegungsnamen)');
+      if (cov.hints.length) F('hinweis', 'Hinweis (kontextabhängig): keine aufrechte Oberkörpermobilisierung, obwohl die Sequenz Teile im Stand enthält'); }
     if (fmt === 'F' && !motifs.size) F('motiv', 'Kein erkennbares Bewegungsmotiv in den Daten (Leitidee prüfen)');
     return { valid: hard.length === 0, hard, flags, quality, v, tiers: items.map(it => tierOf(it, review).tier) };
   }
@@ -323,13 +325,17 @@ const LABE = (() => {
   const textOf = (m) => [m.name, m.jogaName, m.family].filter(Boolean).join(' ');
   const regionsOf = (m) => Object.keys(REGIONS).filter(k => REGIONS[k].test(textOf(m)));
   const UPRIGHT_POS = new Set(['ST', 'STB', 'W1', 'W2', 'TRI', 'LU', 'EB', 'KN', 'SI', 'S9']);
+  const STANDING_POS = new Set(['ST', 'STB', 'W1', 'W2', 'TRI', 'LU', 'EB', 'KN']);
+  // Abdeckung (provisorisch, aus Namen abgeleitet; nie eine Ausschlussregel). Die aufrechte Oberkörpermobilisierung ist nur ein
+  // kontextabhängiger Hinweis: Eine Ganzkörperroutine ausschließlich am Boden kann bewusst gewollt sein.
   function coverage(items, focus, review) {
     const ms = items.map(it => L.effItem(it, review)).filter(Boolean), have = new Set(); ms.forEach(m => regionsOf(m).forEach(r => have.add(r)));
     const need = !focus || focus === 'Ganzkörper' ? ['Beine', 'Hüfte', 'Wirbelsäule', 'Schultern'] : REGIONS[focus] ? [focus] : [];
-    const missing = need.filter(r => !have.has(r));
+    const missing = need.filter(r => !have.has(r)), hints = [];
+    const hasUpright = ms.some(m => STANDING_POS.has(m.pos)); // Teile im Stand oder aufrechten Kniestand; Sitz zählt als Bodenroutine
     const uprightUpper = ms.some(m => UPRIGHT_POS.has(m.pos) && regionsOf(m).some(r => r === 'Wirbelsäule' || r === 'Schultern'));
-    if ((!focus || focus === 'Ganzkörper' || focus === 'Wirbelsäule' || focus === 'Schultern') && !uprightUpper) missing.push('aufrechte Oberkörpermobilisierung');
-    return { have: [...have], need, missing };
+    if ((!focus || ['Ganzkörper', 'Wirbelsäule', 'Schultern'].includes(focus)) && hasUpright && !uprightUpper) hints.push('aufrechte Oberkörpermobilisierung');
+    return { have: [...have], need, missing, hints, floorOnly: !hasUpright, provisional: true };
   }
   // Zeitbedarf eines Einzelbausteins bei mittlerer natürlicher Dosis (für das Zeitbudget im Menü)
   function blockSec(b, fmt, review) {
@@ -343,31 +349,47 @@ const LABE = (() => {
   // (fehlende Körperbereiche zuerst), höchstens 3; keine überhöhten Dosen. Mini Flow wird nicht automatisch verlängert oder gekürzt.
   // Zielzeit deutlich verfehlt? (gleiche Berechnung wie Bewertung; Begründungen ersetzen die Vorgabe nicht)
   function timeMiss(ev, fmt) { const q = ev.quality, R = RULES[fmt] || RULES.F; return q.target && Math.abs(q.dev) > R.corridor ? { trainSec: Math.round(q.trainSec), target: q.target, delta: Math.round(q.trainSec - q.target), text: 'Trainingsdauer ' + Math.round(q.trainSec) + ' Sek. statt Ziel ' + q.target + ' Sek. (' + (q.dev > 0 ? 'um ca. ' + Math.round(q.trainSec - q.target) + ' Sek. kürzen' : 'um ca. ' + Math.round(q.target - q.trainSec) + ' Sek. verlängern') + ', Korridor ±' + Math.round(R.corridor * 100) + ' %)' } : null; }
+  // Ergänzungen werden an der passendsten Stelle eingefügt (geringster Mehraufwand an Positionswechseln, Ebenenreihenfolge bleibt),
+  // die Gesamtsequenz wird danach neu bewertet. Nur sinnvolle Ergänzungen: fehlender Körperbereich, Fokus des Briefings oder
+  // Fortsetzung des vorhandenen Ablaufs (gleiche Familie und Ebene) – keine bloßen Zeitfüller.
   function timeFit(items, opt, review, mn, ctx = {}) {
     const fmt = opt.format || 'F', R = RULES[fmt] || RULES.F, log = [];
     let list = items.map(x => ({ ...x }));
     const dev = () => { const t = timing(list, opt).trainSec; return { t, d: opt.targetSec ? (t - opt.targetSec) / opt.targetSec : 0 }; };
     if (fmt === 'F' || !opt.targetSec || !mn) return { items: list, log };
     const used = new Set(list.map(x => x.id));
+    // erlaubte Einfügestellen: nicht innerhalb eines Rechts/Links-Paars und nicht innerhalb einer Teilsequenz
+    const gaps = (L0) => { const g = []; for (let i = 0; i <= L0.length; i++) { const a = L0[i - 1], b = L0[i];
+      if (a && b && a.id === b.id && a.variant === b.variant && a.side && b.side && a.side !== b.side) continue; if (a && b && a.seq && a.seq === b.seq) continue; g.push(i); } return g; };
+    const posSteps = (L0) => { const v = L.validate(L0, { format: fmt, realtime: false, level: 3, keepPlane: true, noLeadDetour: true, ...opt }, review); return { v, steps: v.trans.reduce((a, t) => a + (t.steps || []).length, 0) }; };
     for (let k = 0; k < 3 && dev().d < -R.corridor; k++) {
-      const cov = coverage(list, ctx.focus, review);
-      const last = list[list.length - 1];
+      const cov = coverage(list, ctx.focus, review), base = posSteps(list);
+      const fams = new Set(list.map(it => (L.effItem(it, review) || {}).family)), planes = new Set(list.map(it => plane((L.effItem(it, review) || {}).pos)));
       const cands = mn.entries.filter(e => e.kind === 'move' && !used.has(e.items[0].id) && tierOf(e.items[0], review).tier !== 'C').map(e => {
         const m = L.effItem(e.items[0], review), regs = regionsOf(m);
-        const fills = cov.missing.filter(x => regs.includes(x) || (x === 'aufrechte Oberkörpermobilisierung' && UPRIGHT_POS.has(m.pos) && regs.some(r => r === 'Wirbelsäule' || r === 'Schultern')));
-        const c = compat([last], e.items, opt, review);
-        return { e, m, fills, ok: c.ok, steps: (c.steps || []).length, sc: fills.length * 3 - (c.steps || []).length + (ctx.focus && ctx.focus !== 'Ganzkörper' && regs.includes(ctx.focus) ? 2 : 0) };
-      }).filter(x => x.ok).sort((a, b) => b.sc - a.sc);
-      if (!cands.length) { log.push({ type: 'zeit', text: 'Zielzeit nicht erreichbar: keine passende Ergänzung im Menü' }); break; }
-      const c = cands[0], d = L.doseFor(c.m, fmt) || {};
-      const add = { ...c.e.items[0], dose: L.naturalDose(d, Math.round((d.min + d.max) / 2)), fn: 'Bewegung', added: true };
-      if (c.m.side === 'js') list.push({ ...add, side: 'R' }, { ...add, side: 'L' }); else list.push(add);
-      used.add(add.id);
-      log.push({ type: 'ergaenzt', text: c.m.name + ' ergänzt (Zielzeit ' + opt.targetSec + ' Sek. unterschritten' + (c.fills.length ? '; deckt ' + c.fills.join(', ') + ' ab' : '') + ')' });
-      list = fitDoses(list, opt, review).items;
+        const upperMob = UPRIGHT_POS.has(m.pos) && (regs.includes('Schultern') || /rotation|dreh|twist|seitbeuge|kreis/i.test(m.name || ''));
+        const fills = cov.missing.filter(x => regs.includes(x)).concat(cov.hints.filter(() => upperMob));
+        const focusHit = ctx.focus && ctx.focus !== 'Ganzkörper' && regs.includes(ctx.focus);
+        const continues = fams.has(m.family) && planes.has(plane(m.pos));
+        const why = fills.length ? 'deckt ' + fills.join(', ') + ' ab' : focusHit ? 'passt zum Fokus ' + ctx.focus : continues ? 'setzt den Ablauf fort (' + (m.family || '') + ', ' + plane(m.pos) + ')' : null;
+        return { e, m, fills, why, sc: fills.length * 3 + (focusHit ? 2 : 0) + (continues ? 1 : 0) };
+      }).filter(x => x.why).sort((a, b) => b.sc - a.sc).slice(0, 8);
+      let best = null;
+      cands.forEach(c => { const d = L.doseFor(c.m, fmt) || {}; if (!d.t) return;
+        const add = { ...c.e.items[0], dose: L.naturalDose(d, Math.round((d.min + d.max) / 2)), fn: 'Bewegung', added: true };
+        const block = c.m.side === 'js' ? [{ ...add, side: 'R' }, { ...add, side: 'L' }] : [add];
+        gaps(list).forEach(g => { const L1 = list.slice(0, g).concat(block, list.slice(g));
+          const ev = evaluate(L1, opt, review, { oneSided: false }); if (!ev.valid) return;
+          const extra = posSteps(L1).steps - base.steps, cost = extra * 2 - c.sc;
+          if (!best || cost < best.cost) best = { c, L1, g, extra, cost }; }); });
+      if (!best) { log.push({ type: 'zeit', text: 'Zielzeit nicht erreichbar: keine sinnvolle, technisch gültige Ergänzung im Menü' }); break; }
+      list = fitDoses(best.L1, opt, review).items; used.add(best.c.e.items[0].id);
+      const prev = list[best.g - 1], next = list[best.g + (best.c.m.side === 'js' ? 2 : 1)];
+      const pn = (it) => it ? (L.effItem(it, review) || {}).name : null;
+      log.push({ type: 'ergaenzt', text: best.c.m.name + ' ergänzt ' + (prev ? 'nach ' + pn(prev) : 'am Anfang') + (next ? ' und vor ' + pn(next) : ' am Ende') + ' (Zielzeit ' + opt.targetSec + ' Sek. unterschritten; ' + best.c.why + '; ' + (best.extra > 0 ? '+' + best.extra + ' Positionsschritt(e)' : 'ohne zusätzlichen Positionswechsel') + ')' });
     }
-    const f = dev(); if (f.d < -R.corridor) log.push({ type: 'zeit', text: 'Zielzeit weiterhin unterschritten: ' + Math.round(f.t) + ' statt ' + opt.targetSec + ' Sek.' });
-    return { items: list, log };
+    const f = dev(); if (f.d < -R.corridor) log.push({ type: 'zeit', text: 'Zielzeit weiterhin unterschritten: ' + Math.round(f.t) + ' statt ' + opt.targetSec + ' Sek. – Abweichung gekennzeichnet' });
+    return { items: list, log, evaluation: evaluate(list, opt, review, { oneSided: false }) };
   }
 
   const QUAL = (b, m) => b.kind === 'seq' ? 'Ablauf' : b.dynamic ? (L.travels(m) ? 'fortbewegend' : 'dynamisch') : 'gehalten';
