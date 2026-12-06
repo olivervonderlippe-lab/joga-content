@@ -5921,6 +5921,8 @@ function PlanView({ state, gotoContent, ui, setUi }) {
 const CYCLE = {
   name: 'Zyklus 1', start: '2026-11-23',
   slots: { mittag: '12:00 · IG, TikTok, FB', unterwegs: '16:00 · Extra nach Bedarf', serie: '19:30 · alle Plattformen' },
+  // 16:00-Hinweise je Tag (Index ab 0); erscheinen nur, solange für den Tag kein Extra eingeplant ist
+  extraHints: { 15: 'Unterwegs', 17: 'Unterwegs', 18: 'Ehrlich-Freitag: Serie 1 fiel auf Instagram von 1.061 Views (Teil 2) auf 180 (Teil 7), 1 neuer FB-Follower', 19: 'Unterwegs' },
   days: [
     [{ match: 'AUFMERKSAMKEIT ZU ERZEUGEN', label: 'Oli geht: Ich hab beruflich jahrelang versucht, Aufmerksamkeit zu erzeugen …' }, { ref: 'cz1-s1-1' }],
     [{ match: 'KNIE NIE ÜBER DIE ZEHEN', label: 'Oli klärt: Knie nie über die Zehen?' }, { ref: 'cz1-s1-2' }],
@@ -5936,13 +5938,14 @@ const CYCLE = {
     [{ ref: 'cz1-opa-3' }, { ref: 'cz1-vs-3' }],
     [{ match: 'ERST MAL LANGE DEHNEN', label: 'Oli klärt: Vor dem Sport erst mal lange dehnen?' }, { ref: 'cz1-m70b-3' }],
     [{ ref: 'cz1-og-e' }, { ref: 'cz1-vs-4' }],
-    [{ ref: 'cz1-opa-4' }, { ref: 'cz1-m70b-4' }],
-    [{ match: '10.000 SCHRITTEN', label: 'Oli klärt: Unter 10.000 Schritten zählt’s nicht?' }, { ref: 'cz1-vs-5' }],
-    [{ ref: 'cz1-opa-5' }, { ref: 'cz1-m70b-5' }],
-    [{ ref: 'cz1-og-f' }, { ref: 'cz1-vs-6' }],
-    [{ ref: 'cz1-opa-6' }, { ref: 'cz1-m70b-6' }],
-    [{ match: 'IST PILATES KRAFTTRAINING', label: 'Oli klärt: Ist Pilates Krafttraining?' }, { ref: 'cz1-vs-7' }],
-    [{ ref: 'cz1-og-x' }, { ref: 'cz1-m70b-7' }],
+    // Woche 3 (07.–13.12.): „Mit 70 noch können“, Staffel 3, täglich um 19:30; die anderen Formate greifen das Tagesthema auf (Plan vom 06.12.)
+    [{ label: 'Opa-Oliver: Problem aus Staffel 3, Teil 1' }, { label: 'Mit 70 noch können, Staffel 3, Teil 1 von 7' }],
+    [{ label: 'Oli klärt: Mythos zum Thema von Teil 2' }, { label: 'Mit 70 noch können, Staffel 3, Teil 2 von 7' }],
+    [{ label: 'Opa-Oliver: Problem aus Teil 3' }, { label: 'Mit 70 noch können, Staffel 3, Teil 3 von 7' }],
+    [{ label: 'Oli geht: Warum mir das Thema von Teil 4 wichtig ist' }, { label: 'Mit 70 noch können, Staffel 3, Teil 4 von 7' }],
+    [{ label: 'Opa-Oliver: Problem aus Teil 5' }, { label: 'Mit 70 noch können, Staffel 3, Teil 5 von 7' }],
+    [{ label: 'Challenge: Test zum Thema von Teil 6 („Schaffst du das?“)' }, { label: 'Mit 70 noch können, Staffel 3, Teil 6 von 7' }],
+    [{ label: 'Statement oder Freeshot: Anknüpfen an „Ich hab noch einiges vor“' }, { label: 'Mit 70 noch können, Staffel 3, Teil 7 von 7' }],
   ],
   serie: {
     name: 'Mit 70 noch können',
@@ -5957,7 +5960,7 @@ const CYCLE = {
       ['Schulterblick beim Einparken', 'Kopfdrehung im Sitzen 5x je Seite · Brustwirbel-Rotation im Vierfüßler 6x je Seite · Arm-Twist vor der Brust 30 Sek.'],
       ['Sicher auf einem Bein stehen', 'Einbeinstand Augen zu 20 Sek. je Seite · Tandemstand 30 Sek. · 10 Schritte auf einer Linie'],
     ],
-    hinweis: 'Ab Woche 2 laufen um 19:30 zwei Serien im Wechsel: „56 gegen 26“ (7 Tests: Mo, Mi, Fr, So in Woche 2; Di, Do, Sa in Woche 3) und „Mit 70 noch können“, Staffel 2 (die anderen Tage). Übungen sind Vorschläge, austauschbar.',
+    hinweis: 'Woche 3 (ab 07.12.): Staffel 3 täglich um 19:30, Folgen höchstens 30 Sek., korrekt durchnummeriert („Staffel 3, Teil X von 7“). Opa-Oliver, Oli klärt, Oli geht und Challenge greifen das Tagesthema auf. Vorher: Ab Woche 2 liefen um 19:30 zwei Serien im Wechsel: „56 gegen 26“ (7 Tests: Mo, Mi, Fr, So in Woche 2; Di, Do, Sa in Woche 3) und „Mit 70 noch können“, Staffel 2 (die anderen Tage). Übungen sind Vorschläge, austauschbar.',
   },
   formate: [
     ['Oli geht', 'Im Gehen in die Kamera sprechen, 20–25 Sek., ein Gedanke, gern privat. Schluss mit einer Handlung.'],
@@ -5977,6 +5980,7 @@ const CYCLE = {
 const cycleResolve = (content, slot) => {
   if (!slot) return null;
   if (slot.ref) return content.find(c => c.id === slot.ref) || null;
+  if (!slot.match) return null; // nur Platzhalter-Text: Piece wird im Tagesplan über „Ändern“ gewählt oder neu angelegt
   const hits = content.filter(c => (c.title || '').toUpperCase().includes(slot.match));
   hits.sort((x, y) => (/Oli/.test(y.format) - /Oli/.test(x.format)) || ((y.scriptText || '').length + (y.shots || []).length * 50) - ((x.scriptText || '').length + (x.shots || []).length * 50));
   return hits[0] || null;
@@ -6229,6 +6233,7 @@ function ContentView({ state, update, gotoContent }) {
               <Row k={iso + '-m'} time={CYCLE.slots.mittag} piece={slotPiece(iso, 'm')} slot={ov[iso + '-m'] ? null : d[0]} onEdit={() => setEdit(iso + '-m')} />
               {edit === iso + '-m' && SlotEdit({ iso, kind: 'm' })}
               {(extras[iso] || []).map(id => { const p = byId(id); return p ? <Row key={id} k={iso + '-x-' + id} time={'16:00 · Extra'} piece={p} /> : null; })}
+              {!(extras[iso] || []).length && CYCLE.extraHints && CYCLE.extraHints[i] && <Row k={iso + '-h'} time={'16:00 · Extra'} text={CYCLE.extraHints[i]} />}
               <Row k={iso + '-s'} time={CYCLE.slots.serie} piece={slotPiece(iso, 's')} slot={ov[iso + '-s'] ? null : d[1]} onEdit={() => setEdit(iso + '-s')} />
               {edit === iso + '-s' && SlotEdit({ iso, kind: 's' })}
             </div>); })}
