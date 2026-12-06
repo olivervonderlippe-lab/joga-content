@@ -54,7 +54,7 @@ const lpRank = (ev) => (ev.valid ? 0 : 1000) + ev.hard.length * 10 + ev.flags.fi
 async function lpPipeline(p, state, save) {
   const rv = labRv(state), lr = state.labLibReview || {};
   const opt = lpOpt(p), fmtName = labFmtName(p.format), run = 'lp-' + uid();
-  const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, params: p, stages: [], status: 'läuft' };
+  const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
   const push = () => save(JSON.parse(JSON.stringify(rec)));
   const stage = async (name, fn) => {
     const st = { name, status: 'läuft', usage: [] }; rec.stages.push(st); push();
@@ -179,7 +179,7 @@ async function lpPipeline(p, state, save) {
 
 // Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
 const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
-function LabPipeline({ state, update, gotoContent, main, autoStart, openIdea }) {
+function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarted, openIdea }) {
   const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
   const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
   const [wishOk, setWishOk] = useState(false); // Nutzer hat einen unpassenden oder widersprüchlichen Wunsch ausdrücklich bestätigt
@@ -196,7 +196,8 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, openIdea }) 
     await lpPipeline(p, state, (r) => { save(r); if (first) { setOpenId(r.id); first = false; } });
     setBusy(false);
   };
-  useEffect(() => { if (autoStart) go(autoStart); }, []);
+  // Surprise Me: genau ein Lauf je Klick. Der Auftrag wird beim Start verbraucht, ein erneutes Einblenden startet nichts.
+  useEffect(() => { if (autoStart) { if (onAutoStarted) onAutoStarted(); go(autoStart); } }, []);
   const f = (k, v) => setForm({ ...form, [k]: v });
   const setFormat = (v) => { setForm({ ...form, format: v, dur: v ? LP_DEFAULT[v] : null }); setWishOk(false); };
   const chips = (opts, k, withFree) => <div className="row wrap" style={{ margin: '4px 0' }}>{withFree && <Tag on={form[k] == null} onClick={() => f(k, null)}>frei</Tag>}{opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <Tag key={v} on={form[k] === v} onClick={() => f(k, v)}>{l}</Tag>; })}</div>;
@@ -286,14 +287,21 @@ function LpRun({ r, state, update, gotoContent, openIdea }) {
   </div>;
 }
 
+// Maßgebliches Engine-Ergebnis für Idee, Drehansicht und Produktionsübernahme (Zeiten, Übergänge, Pausen, Status)
+const lpEngineSnap = (r) => { const res = r.result, q = res.quality || {};
+  return { items: LABI.compactItems(res.items), trans: (res.trans || []).map(t => ({ text: t.text || '', sideSwitch: !!t.sideSwitch })), timeline: res.timeline || [],
+    trainSec: q.trainSec != null ? q.trainSec : res.exerciseSec, exerciseSec: q.exerciseSec != null ? q.exerciseSec : res.exerciseSec, videoSec: res.videoSec, restPer: res.restPer || 0, pauses: q.pauses || 0,
+    target: lpTarget(r.params), valid: !!res.valid, status: r.status, hard: (res.hard || []).map(h => h.rule + ': ' + h.text) }; };
+// Bewegungsdaten vollständig übernehmen (Variante, Seite, Dosis, Runden, einmalige Ausführung, Pausen, Clip); nur KI-Rohwerte bleiben im Lauf
+const lpMoveOf = (x) => { const o = { ...x, label: '' }; delete o.kiDose; delete o.fn; return o; };
 // Lauf als Idee in der bestehenden Struktur state.labIdeas. Feste ID je Lauf → keine Doppelanlage.
 function lpIdeaFromRun(r) {
   const p = r.params, res = r.result;
   return { id: 'idea-' + r.id, runId: r.id, engineVersion: r.engineVersion || LABI.UNKNOWN, seq: LABI.seqKey(res.items), created: new Date().toISOString(),
     params: { format: p.format, theme: p.theme || '', situation: p.situation || '', focus: p.focus || 'Ganzkörper', level: p.level, videoSec: p.videoSec, exerciseSec: p.format === 'F' ? p.videoSec : p.exerciseSec, realtime: p.format === 'F', withStatement: false, excl: [], equip: [], onlyApproved: false, engine: true },
     result: { title: (r.finalReview && r.finalReview.name) || (r.leit || {}).title || 'Movement-Engine-Idee', idea: r.finalDescription || (r.leit || {}).idea || '',
-      moves: (res.items || []).map(x => ({ id: x.id, variant: x.variant, side: x.side, dose: x.dose, clip: x.clip != null ? x.clip : null, label: '' })), hook: '', hooks: [], caption: '', hashtags: [], engineRun: true },
-    saved: true, practical: 'nicht getestet', ki: true };
+      moves: (res.items || []).map(lpMoveOf), hook: '', hooks: [], caption: '', hashtags: [], engineRun: true },
+    engine: lpEngineSnap(r), saved: true, practical: 'nicht getestet', ki: true };
 }
 const lpIdeaOf = (s, runId) => (s.labIdeas || []).find(i => i.runId === runId) || null;
 // Idee anlegen, falls noch keine existiert (nie doppelt). Bestehende Ideen werden nicht gekürzt.
@@ -408,7 +416,7 @@ function LpSeq({ res, r, rv, compact }) {
   if (compact) return <div data-lp-seqc>
     <div style={{ fontSize: 14, marginTop: 4 }}>{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
       return <div key={i} style={{ marginTop: 4 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
-        <b>{i + 1}. {m ? m.name : x.id}{labSideName(x, m)}</b> – {m ? lpDose(m, r.params, x) : ''}</div>; })}</div>
+        <b>{i + 1}. {m ? m.name : x.id}{labSideName(x, m)}</b> – {m ? lpDose(m, r.params, x) : ''}{x.restAfter && res.restPer ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · danach {res.restPer} Sek. Pause</span> : null}</div>; })}</div>
     {!res.valid && res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{res.valid ? 'Technisch gültig' : 'Nicht gültig'} · Trainingsdauer {labMin(res.quality.trainSec)} (Ziel {labMin(lpTarget(r.params))}){r.params.format === 'F' ? '' : ' · Video geplant ' + labMin(res.videoSec)}{(res.repairs.length + (res.doseChanges || []).length) ? ' · ' + res.repairs.length + ' Reparaturen, ' + (res.doseChanges || []).length + ' Dosisanpassungen (Details unten)' : ''}</div>
   </div>;

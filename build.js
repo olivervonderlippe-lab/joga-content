@@ -2,7 +2,16 @@
 const fs = require('fs'), { execSync } = require('child_process');
 execSync('npx tailwindcss -i src/input.css -o build/app.css --minify', { stdio: 'inherit' });
 // Stundenwerkstatt: gemeinsamer Kern + Ansicht vor die App; zur Laufzeit werden sie erst beim Rendern benutzt.
-fs.writeFileSync('build/all.jsx', ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/lab_view.jsx', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
+// Engine-Version: Phase + Prüfsumme der engine-relevanten Quellen (Bibliothek, Kern, Engine, Pipeline-Ablauf, KI-Prompts).
+// UI-Teile von lab_pipeline.jsx (ab „Export der gespeicherten Läufe“) zählen nicht. Gleicher Code = gleiche Version, jede Änderung = neue Version.
+const ENGINE_PHASE = 'P1-d';
+const engSrc = ['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'netlify/lib/lab-ai.mjs'].map(f => fs.readFileSync(f, 'utf8'))
+  .concat([fs.readFileSync('src/lab_pipeline.jsx', 'utf8').split('// Export der gespeicherten Läufe')[0]]).join('\n').replace(/\r\n/g, '\n');
+const engHash = require('crypto').createHash('sha256').update(engSrc).digest('hex').slice(0, 8);
+const commit = process.env.COMMIT_REF || ''; // nur im Netlify-Build gesetzt; lokal leer, damit der Build reproduzierbar bleibt
+const engBuild = 'const LAB_ENGINE_BUILD = ' + JSON.stringify({ phase: ENGINE_PHASE, hash: engHash, commit: commit.slice(0, 7) }) + ';\n';
+console.log('Engine-Version', ENGINE_PHASE + '+' + engHash);
+fs.writeFileSync('build/all.jsx', engBuild + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/lab_view.jsx', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
 execSync('npx babel build/all.jsx -o build/app.js', { stdio: 'inherit' });
 const tpl = fs.readFileSync('src/template.html', 'utf8');
 const out = tpl

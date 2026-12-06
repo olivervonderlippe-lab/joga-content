@@ -3,12 +3,11 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const babel = require('@babel/core');
 const ctx = { console }; vm.createContext(ctx);
 vm.runInContext(['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n') + ';this.LABI=LABI;', ctx);
-// Aktions-Helfer aus der Pipeline-Ansicht (JSX) mit Stubs für die App-Funktionen
-let pc = 0;
-const stubs = 'var labToPiece=(idea,s,extra)=>Object.assign({id:"piece"+(++this.__pc),src:"lab:"+idea.id,status:"Idee",variantOf:""},extra||{});var uid=()=>"u"+(++this.__pc);var useState=()=>[null,()=>{}];var useEffect=()=>{};var React={createElement:()=>null,Fragment:null};';
+// Ideen-, Produktions- und Aktions-Helfer aus der echten JSX-Quelle (lab_gen + lab_pipeline); App-Funktionen als Stubs
 ctx.__pc = 0;
-const pipe = babel.transformSync(fs.readFileSync('src/lab_pipeline.jsx', 'utf8'), { presets: [['@babel/preset-react', { runtime: 'classic' }]], babelrc: false, configFile: false }).code;
-vm.runInContext(stubs + pipe + ';this.lpToProduction=lpToProduction;this.lpEnsureIdea=lpEnsureIdea;this.lpIdeaFromRun=lpIdeaFromRun;', ctx);
+const stubs = 'var newPiece=(o)=>Object.assign({id:"piece"+(++this.__pc),status:"Idee",variantOf:"",perf:[]},o||{});var uid=()=>"u"+(++this.__pc);var useState=()=>[null,()=>{}];var useEffect=()=>{};var React={createElement:()=>null,Fragment:null};';
+const tx = (f) => babel.transformSync(fs.readFileSync(f, 'utf8'), { presets: [['@babel/preset-react', { runtime: 'classic' }]], babelrc: false, configFile: false }).code;
+vm.runInContext(stubs + tx('src/lab_gen.jsx') + tx('src/lab_pipeline.jsx') + ';this.lpToProduction=lpToProduction;this.lpEnsureIdea=lpEnsureIdea;this.lpIdeaFromRun=lpIdeaFromRun;this.labEngineSnap=labEngineSnap;this.labToPiece=labToPiece;this.labMin=labMin;', ctx);
 const I = ctx.LABI;
 const J = (x) => JSON.parse(JSON.stringify(x));
 const runs = J(require('./fixtures/pipeline_runs_2026-12-06.json').runs);
@@ -141,6 +140,36 @@ t('Formatspezifische Kriterien: Statement-Formate ohne bewegungsbezogene Punkte'
 });
 t('Neue Läufe tragen die Engine-Version; Pipeline-Index begrenzt nichts Bestehendes', () => {
   const src = fs.readFileSync('src/lab_pipeline.jsx', 'utf8'); assert.ok(/engineVersion: LABI\.ENGINE_VERSION/.test(src));
-  assert.ok(/labRunIndex: LABI\.upsert/.test(src)); assert.strictEqual(I.ENGINE_VERSION, 'P1-d');
+  assert.ok(/labRunIndex: LABI\.upsert/.test(src)); assert.strictEqual(I.ENGINE_VERSION, 'P1-d+dev', 'ohne Build: Entwicklerkennung, nie geraten');
+});
+t('Laufindex ohne Obergrenze: nichts wird automatisch gekürzt', () => {
+  let idx = []; const r = J(runs[0]); for (let i = 0; i < 5000; i++) idx = I.upsert(idx, { ...r, id: 'r' + i });
+  assert.strictEqual(idx.length, 5000); const st = I.storage({ labRunIndex: idx, labFeedback: {} }); assert.ok(st.indexBytes > 3e6 && st.warn, 'Hinweis statt Löschung');
+});
+t('Engine-Version im Build: Phase + Prüfsumme, historische Läufe bleiben unbekannt', () => {
+  const html = fs.readFileSync('index.html', 'utf8'); const m = html.match(/LAB_ENGINE_BUILD ?= ?(\{[^;}]*\})/); assert.ok(m, 'Build-Kennung eingebettet');
+  const b = JSON.parse(m[1]); assert.strictEqual(b.phase, 'P1-d'); assert.match(b.hash, /^[0-9a-f]{8}$/);
+  assert.strictEqual(I.summarize({ ...J(runs[0]), engineVersion: undefined }).engineVersion, 'unbekannt');
+});
+t('Idee aus Lauf: alle Bewegungsdaten erhalten, Engine-Ergebnis maßgeblich, Änderung eindeutig als angepasst', () => {
+  const s = base();
+  runs.forEach(r => { const idea = ctx.lpIdeaFromRun(r);
+    r.result.items.forEach((x, i) => { const y = idea.result.moves[i]; ['id', 'variant', 'side', 'dose', 'clip', 'once', 'restAfter', 'rounds', 'breaths'].forEach(k => assert.deepStrictEqual(y[k], x[k], r.id + ' ' + k)); });
+    const es = ctx.labEngineSnap(idea, s); assert.ok(es.same); assert.strictEqual(es.trainSec, r.result.quality.trainSec); assert.strictEqual(es.videoSec, r.result.videoSec);
+    assert.strictEqual(es.trans.length, r.result.items.length - 1); assert.strictEqual(es.status, r.status); assert.strictEqual(es.valid, r.result.valid);
+    // Produktionsübernahme: Manuskript mit Engine-Zeiten und Übergängen, nicht mit dem bisherigen Prüfmodell
+    const piece = ctx.labToPiece(idea, s, { labRunId: r.id });
+    assert.ok(piece.scriptText.includes('Movement Engine') && piece.scriptText.includes(ctx.labMin(r.result.quality.trainSec)), r.id);
+    assert.ok(!/Prüfung: /.test(piece.scriptText)); if (r.result.trans.some(t => t.text)) assert.ok(piece.scriptText.includes('Übergang:'));
+    // Manuelle Änderung: als angepasste Fassung erkennbar, auch im Piece
+    const ch = J(idea); ch.result.moves[0].dose = (ch.result.moves[0].dose || 1) + 3; const es2 = ctx.labEngineSnap(ch, s); assert.strictEqual(es2.same, false);
+    assert.ok(ctx.labToPiece(ch, s).scriptText.includes('ANGEPASSTE FASSUNG'));
+    // Nur Overlay-Text geändert: weiterhin unverändert
+    const lb = J(idea); lb.result.moves[0].label = 'Arsch hoch'; assert.ok(ctx.labEngineSnap(lb, s).same); });
+});
+t('Surprise Me: Startauftrag wird beim ersten Start verbraucht', () => {
+  const v = fs.readFileSync('src/lab_view.jsx', 'utf8'), p = fs.readFileSync('src/lab_pipeline.jsx', 'utf8');
+  assert.ok(/onAutoStarted=\{\(\) => setPendingStart\(null\)\}/.test(v)); assert.ok(/if \(autoStart\) \{ if \(onAutoStarted\) onAutoStarted\(\); go\(autoStart\); \}/.test(p));
+  assert.ok(/<LabGenerate state=\{state\} update=\{update\} gotoContent=\{gotoContent\} start=\{null\}/.test(v), 'Rückfallgenerator startet nie automatisch');
 });
 console.log(n + ' Tests bestanden');

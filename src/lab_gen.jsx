@@ -251,32 +251,45 @@ function labValidateIdea(idea, state) {
 }
 
 // Übernahme in den Produktionsplan: ein Content-Piece mit Shotlist. Kein zweites Piece für dieselbe Idee.
+// Engine-Ideen: Ergebnis der Movement Engine ist maßgeblich, solange Bewegungen, Varianten, Seiten und Dosen unverändert sind.
+// Nach einer manuellen Änderung gilt die Idee als angepasste Fassung (Prüfung dann nach dem bisherigen Prüfmodell).
+function labEngineSnap(idea, state) {
+  if (!idea || !idea.runId) return null;
+  let snap = idea.engine;
+  if (!snap) { const run = (state.labEngineRuns || []).find(x => x.id === idea.runId); snap = run && run.result ? lpEngineSnap(run) : null; }
+  if (!snap) return null;
+  return { ...snap, same: LABI.seqKey(idea.result.moves) === (idea.seq || LABI.seqKey(snap.items)) };
+}
+const labDoseShow = (m, p, x, eo) => eo ? lpDose(m, p, x) : labDoseOf(m, p, x);
 function labToPiece(idea, state, extra = {}) {
   const r = idea.result, p = idea.params, rv = labRv(state);
+  const es = labEngineSnap(idea, state), eo = !!(es && es.same);
   const v = labValidateIdea(idea, state);
-  const shots = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return null; const ov = labOv(x, m, p.format); return { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + labSideName(x, m) + ' · ' + labDoseOf(m, p, x), speech: '', onscreen: ov, onscreenRequired: !!ov, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] }; }).filter(Boolean);
-  const manus = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return ''; const ov = labOv(x, m, p.format); return (i + 1) + '. ' + m.name + labSideName(x, m) + ' – ' + labDoseOf(m, p, x) + (ov ? ' · Bild: „' + ov + '“' : ''); }).join('\n');
+  const shots = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return null; const ov = labOv(x, m, p.format); return { id: uid(), camera: r.shooting || '', action: (i + 1) + '. ' + m.name + labSideName(x, m) + ' · ' + labDoseShow(m, p, x, eo), speech: '', onscreen: ov, onscreenRequired: !!ov, audio: r.voiceover ? 'Voice-over' : 'Musik', dur: (x.clip || 3) + ' s', note: LAB.POS[m.pos] }; }).filter(Boolean);
+  const manus = r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return ''; const ov = labOv(x, m, p.format); const t = eo && i > 0 ? es.trans[i - 1] : null; return (t && t.text ? '   Übergang: ' + (t.sideSwitch ? 'Seitenwechsel, ' : '') + t.text + '\n' : '') + (i + 1) + '. ' + m.name + labSideName(x, m) + ' – ' + labDoseShow(m, p, x, eo) + (ov ? ' · Bild: „' + ov + '“' : '') + (eo && x.restAfter && es.restPer ? '\n   danach Pause ' + es.restPer + ' Sek.' : ''); }).join('\n');
   const script = ['JOGA LAB · ' + labFmtLabel(p), r.idea || '',
-    v ? 'Video ca. ' + labMin(v.videoSec) + ' · Übung ca. ' + labMin(v.exerciseSec) + ' · Prüfung: ' + v.label + ' · praktisch nicht getestet' : 'Sprechdauer ca. ' + (r.speakSec || p.videoSec) + ' Sek.',
+    eo ? 'Movement Engine (' + (idea.engineVersion || LABI.UNKNOWN) + '): Training ca. ' + labMin(es.trainSec) + ' · Video ' + (p.realtime ? 'Echtzeit' : 'geplant ca. ' + labMin(es.videoSec)) + ' · ' + es.status + ' · praktisch nicht getestet'
+      : v ? (es ? 'ANGEPASSTE FASSUNG (gegenüber dem Engine-Ergebnis manuell geändert), Prüfung nach bisherigem Modell: ' : '') + 'Video ca. ' + labMin(v.videoSec) + ' · Übung ca. ' + labMin(v.exerciseSec) + ' · Prüfung: ' + v.label + ' · praktisch nicht getestet' : 'Sprechdauer ca. ' + (r.speakSec || p.videoSec) + ' Sek.',
     manus ? '\nBEWEGUNGSMANUSKRIPT\n' + manus : '', r.statement ? '\nSTATEMENT (Vorschlag zur Freigabe)\n' + r.statement + (r.statementPlan ? '\nEinsatz: ' + r.statementPlan.mode + ', ' + r.statementPlan.at + (r.statementPlan.function ? ' – ' + r.statementPlan.function : '') : '') : '', r.coverMotif ? '\nCOVERMOTIV\n' + r.coverMotif : '', r.voiceover ? '\nVOICEOVER\n' + r.voiceover : '',
     r.shooting ? '\nDREH\n' + r.shooting : '', r.cut ? 'SCHNITT: ' + r.cut : '', r.music ? 'MUSIK: ' + r.music : ''].filter(Boolean).join('\n');
   return newPiece({ world: p.format === 'MS' ? 'OLI' : 'JOGA', fn: p.format === 'MS' ? 'ME' : 'DO', format: 'LAB · ' + labFmtName(p.format), title: (r.title || 'LAB-Idee').toUpperCase(),
     hook: r.hook || '', cover: r.cover || '', caption: [r.caption, (r.hashtags || []).slice(0, 5).join(' ')].filter(Boolean).join('\n\n'), shots, scriptText: script,
     entry: 'Move first', audio: r.voiceover ? 'Voice-over' : p.format === 'MS' ? 'On-Cam' : 'Silent/Musik', platforms: ['Instagram', 'TikTok', 'Facebook'], status: 'Skript fertig', prodType: 'Neudreh',
-    tip: r.statement || '', evidence: v ? 'LAB-Prüfung: ' + v.label + '. Praktisch noch nicht getestet.' : 'Statement: Vorschlag, vor Veröffentlichung freigeben.', src: 'lab:' + idea.id, ...extra });
+    tip: r.statement || '', evidence: eo ? 'Movement Engine: ' + es.status + '. Praktisch noch nicht getestet.' : v ? 'LAB-Prüfung: ' + v.label + (es ? ' (angepasste Fassung)' : '') + '. Praktisch noch nicht getestet.' : 'Statement: Vorschlag, vor Veröffentlichung freigeben.', src: 'lab:' + idea.id, ...extra });
 }
 
 function LabShootView({ idea, state, onClose }) {
   const r = idea.result, p = idea.params, rv = labRv(state);
   const v = labValidateIdea(idea, state);
-  const clipOf = (x, i) => p.realtime && v && v.timeline[i] ? v.timeline[i].total : x.clip;
+  const es = labEngineSnap(idea, state), eo = !!(es && es.same);
+  const clipOf = (x, i) => eo ? (p.realtime ? (es.timeline[i] || {}).total : x.clip) : p.realtime && v && v.timeline[i] ? v.timeline[i].total : x.clip;
   return <div data-lab-shoot style={{ position: 'fixed', inset: 0, background: '#000', color: '#fff', zIndex: 50, overflowY: 'auto', padding: '18px 16px 40px' }}>
     <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 18 }}>{r.title}</b><button className="btn btn-sm" onClick={onClose}>Schließen</button></div>
     {r.hook && <div style={{ fontSize: 22, fontWeight: 800, margin: '12px 0', color: 'var(--accent)' }}>{r.hook}</div>}
     {r.statement && r.statementPlan && r.statementPlan.at === 'Anfang' && <div style={{ fontSize: 20, margin: '8px 0' }}>{r.statementPlan.mode === 'direkt' ? 'In die Kamera: ' : r.statementPlan.mode === 'voiceover' ? 'Voiceover: ' : 'Overlay: '}{r.statement}</div>}
     {r.moves.map((x, i) => { const m = LAB.effItem(x, rv); if (!m) return null; return <div key={i} style={{ borderTop: '1px solid #333', padding: '12px 0' }}>
       <div style={{ fontSize: 24, fontWeight: 800 }}>{i + 1}. {m.name}{labSideName(x, m)}</div>
-      <div style={{ fontSize: 22 }}>{labDoseOf(m, p, x)}{m.side === 'js' && !x.side ? ' · Seitenwechsel' : ''}</div>
+      <div style={{ fontSize: 22 }}>{labDoseShow(m, p, x, eo)}{m.side === 'js' && !x.side ? ' · Seitenwechsel' : ''}{eo && x.restAfter && es.restPer ? ' · danach ' + es.restPer + ' Sek. Pause' : ''}</div>
       {labOv(x, m, p.format) && <div style={{ fontSize: 18, color: '#ffb24d' }}>Bild: „{labOv(x, m, p.format)}“</div>}
       <div style={{ fontSize: 15, color: '#aaa' }}>{LAB.POS[m.pos]}{clipOf(x, i) ? ' · ' + clipOf(x, i) + ' Sek. im Video' : ''}</div>
     </div>; })}
@@ -289,6 +302,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
   const [shoot, setShoot] = useState(false);
   const [swap, setSwap] = useState(null);
   const r = idea.result, p = idea.params, rv = labRv(state);
+  const es = labEngineSnap(idea, state), eo = !!(es && es.same);
   const vLive = labValidateLive(idea, state);
   // Gespeicherter Zeitstand hat Vorrang vor der Neuberechnung (keine stillschweigende Änderung)
   const snap = r.timeSnap && vLive && r.timeSnap.timeline && r.timeSnap.timeline.length === r.moves.length ? r.timeSnap : null;
@@ -354,17 +368,20 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
         {completeErr && <div style={{ marginTop: 4 }}><b>{LAB_STAGE[completeErr.stage] || completeErr.stage}</b>: {completeErr.error}</div>}
       </div>}
       {r.completedFrom && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Texte nachträglich ergänzt ({r.completedFrom}).</div>}
-      {v && <div className="row wrap" style={{ marginTop: 6 }} data-lab-times>
+      {eo && <div data-lab-engine style={{ marginTop: 6 }}><div className="row wrap" style={{ margin: 0 }}><span className="tag on">Training {labMin(es.trainSec)} (Ziel {labMin(es.target)})</span><span className="tag on">Video {p.realtime ? 'Echtzeit' : 'geplant ' + labMin(es.videoSec)}</span><span className="tag" style={{ borderColor: es.valid ? '#3a9d5d' : '#d0502f', color: es.valid ? '#3a9d5d' : '#d0502f' }}>{es.status}</span></div>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Maßgeblich ist das Ergebnis der Movement Engine (unverändert übernommen). Keine Neuberechnung nach dem bisherigen Prüfmodell.{(es.hard || []).length ? ' Harte Regel: ' + es.hard.join('; ') : ''}</div></div>}
+      {es && !eo && <div className="warn" data-lab-adapted><b>Angepasste Fassung.</b> Bewegungen, Seiten oder Dosen wurden gegenüber dem Engine-Ergebnis geändert. Zeiten und Prüfhinweise unten stammen aus dem bisherigen Prüfmodell, nicht aus der Engine. Das Engine-Ergebnis ({labMin(es.trainSec)}, {es.status}) gilt nur für die ursprüngliche Fassung.</div>}
+      {v && !eo && <div className="row wrap" style={{ marginTop: 6 }} data-lab-times>
         <span className="tag on" data-lab-video>Video ca. {labMin(v.videoSec)}{p.videoSec ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on" data-lab-ex>Übung ca. {labMin(v.exerciseSec)}{!p.realtime && p.exerciseSec ? ' (Ziel ' + labMin(p.exerciseSec) + ')' : ''}</span>
         <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span>{!idea.runId && <span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>}
       </div>}
-      {vLive && !r.timeSnap && <div className="meta" data-lab-legacytime style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Für diese ältere Idee wurden keine Zeiten gespeichert. Angezeigt wird die Berechnung nach aktuellem Zeitmodell. <button className="btn btn-sm" onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Diese Zeiten festhalten</button></div>}
-      {snapDiff && <div className="meta" data-lab-snapdiff style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Gespeicherter Zeitstand ({(r.timeSnap.at || '').slice(0, 10)}). Nach aktuellem Zeitmodell wären es {vLive.exerciseSec} Sek. Übung / {vLive.videoSec} Sek. Video. <button className="btn btn-sm" data-lab-snapupdate onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Zeiten aktualisieren</button></div>}
-      {v && <div className="meta" data-lab-timecalc style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
+      {vLive && !r.timeSnap && !es && <div className="meta" data-lab-legacytime style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Für diese ältere Idee wurden keine Zeiten gespeichert. Angezeigt wird die Berechnung nach aktuellem Zeitmodell. <button className="btn btn-sm" onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Diese Zeiten festhalten</button></div>}
+      {snapDiff && !es && <div className="meta" data-lab-snapdiff style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Gespeicherter Zeitstand ({(r.timeSnap.at || '').slice(0, 10)}). Nach aktuellem Zeitmodell wären es {vLive.exerciseSec} Sek. Übung / {vLive.videoSec} Sek. Video. <button className="btn btn-sm" data-lab-snapupdate onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Zeiten aktualisieren</button></div>}
+      {v && !eo && <div className="meta" data-lab-timecalc style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
         Übung {v.exerciseSec} Sek. = Bewegung {v.moveSec} + Seitenwechsel {v.sideSec} + Übergänge {v.transSec}.{' '}
         {p.realtime ? 'Video = Übung' + (v.statementSec ? ' + Statement ' + v.statementSec : '') + ' = ' + v.videoSec + ' Sek.' : 'Video = Ausschnitte ' + v.clipSec + ' + Einstieg ' + v.introSec + (v.statementSec ? ' + Statement ' + v.statementSec : '') + ' = ' + v.videoSec + ' Sek. Die Dosierung im Bild gilt für die ganze Übung.'}
       </div>}
-      {v && <div className="meta" data-lab-issues style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
+      {v && !eo && <div className="meta" data-lab-issues style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>
         {['ausschluss', 'uebergang', 'seite', 'zeit', 'dosierung', 'format', 'inhalt'].map(cat => { const l = v.issues.filter(x => x.cat === cat); return l.length ? <div key={cat} data-lab-cat={cat}><b>{LAB.CAT[cat]}:</b> {l.slice(0, 4).map((x, i) => <span key={i} style={{ color: LAB_STATUS_COL[x.status] }}>{i ? ' · ' : ''}{x.text}</span>)}</div> : null; })}
         {(r.contentIssues || []).length > 0 && <div data-lab-cat="text"><b>Text:</b> {r.contentIssues.join(' · ')}</div>}
         {v.unapproved > 0 && <div data-lab-cat="daten">Bewegungsdaten noch nicht fachlich freigegeben: {v.unapproved} von {r.moves.length}</div>}
@@ -375,8 +392,9 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
     </div>
     {p.format !== 'MS' && <div className="sheet" data-lab-manus>
       <h2>Bewegungsmanuskript</h2>
-      {r.moves.map((x, i) => { const m = LAB.effItem(x, rv); const t = v && i > 0 ? v.trans[i - 1] : null;
+      {r.moves.map((x, i) => { const m = LAB.effItem(x, rv); const t = !eo && v && i > 0 ? v.trans[i - 1] : null; const et = eo && i > 0 ? es.trans[i - 1] : null;
         return <div key={i} data-lab-row={i} className="card slim" style={{ marginTop: 6 }}>
+          {et && et.text && <div className="meta" data-lab-trans-text style={{ textTransform: 'none', letterSpacing: 0 }}>↓ {et.sideSwitch ? 'Seitenwechsel · ' : ''}{et.text}</div>}
           {t && t.status !== 'erlaubt' && <div className="meta" style={{ color: LAB_STATUS_COL[t.status], textTransform: 'none', letterSpacing: 0 }}>↓ {t.status}: {t.text.join(' · ')}</div>}
           {t && t.status === 'erlaubt' && t.text.length > 0 && <div className="meta" data-lab-trans-text style={{ textTransform: 'none', letterSpacing: 0 }}>↓ {t.text.join(' · ')}</div>}
           {!m ? <div style={{ color: '#d0502f' }}>Unbekannte Bewegung „{x.id}“ (nicht in der Bibliothek)</div> : <>
@@ -387,7 +405,8 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
               {m.side !== 'bi' && <select data-lab-side value={x.side || ''} onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, side: e.target.value || undefined } : y))} style={{ width: 'auto' }}><option value="">beide Seiten</option><option value="R">nur rechts</option><option value="L">nur links</option></select>}
               {p.realtime ? null : <><input type="number" value={x.clip == null ? '' : x.clip} placeholder="Clip" onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, clip: e.target.value === '' ? null : Number(e.target.value) } : y))} style={{ width: 60 }} /><span className="meta">Sek. im Video</span></>}
             </div>
-            {v && v.timeline[i] && <div className="meta" data-lab-rowtime style={{ textTransform: 'none', letterSpacing: 0 }}>{(() => { const z = v.timeline[i]; const parts = ['Bewegung ' + z.move]; if (z.side) parts.push('Seitenwechsel ' + z.side); if (z.trans) parts.push('Übergang davor ' + z.trans); return parts.join(' + ') + ' = ' + z.total + ' Sek.' + (p.realtime ? ' im Video' : ' Übung'); })()}</div>}
+            {eo && es.timeline[i] && <div className="meta" data-lab-rowtime style={{ textTransform: 'none', letterSpacing: 0 }}>{(() => { const z = es.timeline[i]; const parts = ['Bewegung ' + z.move]; if (z.side) parts.push('Seitenwechsel ' + z.side); if (z.trans) parts.push('Übergang davor ' + z.trans); return parts.join(' + ') + ' = ' + z.total + ' Sek. (Engine)'; })()}{x.once ? ' · eine Ausführung' : ''}{x.restAfter && es.restPer ? ' · danach ' + es.restPer + ' Sek. Pause' : ''}</div>}
+            {!eo && v && v.timeline[i] && <div className="meta" data-lab-rowtime style={{ textTransform: 'none', letterSpacing: 0 }}>{(() => { const z = v.timeline[i]; const parts = ['Bewegung ' + z.move]; if (z.side) parts.push('Seitenwechsel ' + z.side); if (z.trans) parts.push('Übergang davor ' + z.trans); return parts.join(' + ') + ' = ' + z.total + ' Sek.' + (p.realtime ? ' im Video' : ' Übung'); })()}</div>}
             <input data-lab-overlay value={x.label != null ? x.label : LAB.stripNums(x.overlay)} placeholder="Overlay-Text ohne Zahlen (optional)" onChange={e => setMoves(r.moves.map((y, j) => j === i ? { ...y, label: e.target.value, overlay: undefined } : y))} style={{ marginTop: 4 }} />
             <div className="meta" data-lab-ovtext style={{ textTransform: 'none', letterSpacing: 0 }}>Im Bild: „{labOv(x, m, p.format)}“</div>
           </>}

@@ -9,9 +9,13 @@
    - Ideen (state.labIdeas) und Content-Pieces (state.content) bleiben unverändert in ihren Strukturen. Verknüpfung:
      idea.runId → Lauf; piece.src = 'lab:<ideaId>' (bestand schon) und piece.labRunId → Lauf. Status wird abgeleitet, nicht doppelt gepflegt. */
 const LABI = (() => {
-  const ENGINE_VERSION = 'P1-d';
+  // Versionskennung: Phase + Prüfsumme der engine-relevanten Quelldateien (Bibliothek, Kern, Engine, Pipeline, KI-Prompts),
+  // beim Build berechnet (build.js → LAB_ENGINE_BUILD). Jede Änderung an diesen Dateien ergibt automatisch eine neue Version.
+  const BUILD = typeof LAB_ENGINE_BUILD !== 'undefined' ? LAB_ENGINE_BUILD : { phase: 'P1-d', hash: 'dev', commit: '' };
+  const ENGINE_VERSION = BUILD.phase + '+' + BUILD.hash;
   const UNKNOWN = 'unbekannt';
-  const INDEX_MAX = 3000;
+  // Keine Obergrenze: der Laufindex wird nie automatisch gekürzt (ca. 1 KB je Lauf). Ab dieser Größe nur ein Hinweis auf den Export.
+  const INDEX_WARN_BYTES = 3 * 1024 * 1024;
   const CREATIVE = [['ueberzeugend', 'Überzeugend – möchte ich produzieren'], ['gut', 'Gut – mit kleinen Anpassungen'], ['bausteine', 'Einzelne Bausteine interessant'], ['unbrauchbar', 'Nicht brauchbar']];
   const CRITIQUE = [['gewoehnlich', 'Zu gewöhnlich'], ['uebergaenge', 'Unnatürliche Übergänge'], ['dosierung', 'Unpassende Dosierung'], ['komplex', 'Zu komplex'], ['einfach', 'Zu einfach'], ['briefing', 'Briefing nicht getroffen'], ['wiederholungen', 'Zu viele Wiederholungen'], ['stil', 'Nicht mein JOGA-Stil']];
   const PRACTICAL = [['offen', 'Noch nicht ausprobiert'], ['sehr_gut', 'Funktioniert sehr gut'], ['anpassungen', 'Funktioniert mit Anpassungen'], ['nicht', 'Funktioniert praktisch nicht']];
@@ -66,9 +70,11 @@ const LABI = (() => {
     const upd = idx.map(x => { const r = (runs || []).find(y => y.id === x.id && finished(y)); if (!r) return x; const s = summarize(r); return JSON.stringify(s) === JSON.stringify(x) ? x : s; });
     const changed = add.length > 0 || upd.some((x, i) => x !== idx[i]);
     if (!changed) return null;
-    return add.concat(upd).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, INDEX_MAX);
+    return add.concat(upd).sort((a, b) => String(b.created).localeCompare(String(a.created)));
   }
-  const upsert = (index, rec) => { if (!finished(rec)) return index || []; const s = summarize(rec); return [s, ...(index || []).filter(x => x.id !== s.id)].slice(0, INDEX_MAX); };
+  const upsert = (index, rec) => { if (!finished(rec)) return index || []; const s = summarize(rec); return [s, ...(index || []).filter(x => x.id !== s.id)]; };
+  const storage = (state) => { const b = (k) => { try { return JSON.stringify(state[k] || '').length; } catch (e) { return 0; } }; const idx = b('labRunIndex'), fb = b('labFeedback'), full = b('labEngineRuns');
+    return { runs: (state.labRunIndex || []).length, indexBytes: idx, feedbackBytes: fb, fullRunsBytes: full, warn: idx + fb > INDEX_WARN_BYTES }; };
   const allRuns = (state) => syncIndex(state.labRunIndex, state.labEngineRuns) || state.labRunIndex || [];
 
   // Feedback: nur anhängen
@@ -223,7 +229,7 @@ const LABI = (() => {
     return L.join('\n');
   }
 
-  return { ENGINE_VERSION, UNKNOWN, CREATIVE, CRITIQUE, PRACTICAL, STATUS, SEQ_KIND, MODES, FORMATS, label, critiqueFor, practicalFieldsFor,
+  return { BUILD, ENGINE_VERSION, UNKNOWN, storage, CREATIVE, CRITIQUE, PRACTICAL, STATUS, SEQ_KIND, MODES, FORMATS, label, critiqueFor, practicalFieldsFor,
     seqKey, compactItems, summarize, syncIndex, upsert, allRuns, events, addEvent, latest, creativeOf, practicalOf, discarded, linkOf, statusOf,
     range, rows, metrics, timeline, options, weekly, exportData, weeklyText, pctTxt, weekStart, SMALL };
 })();

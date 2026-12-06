@@ -356,13 +356,13 @@ function LabCheckList({ check }) {
   </div>;
 }
 // GENERIEREN: Movement Engine als Haupteinstieg, bisheriger Generator als gekennzeichnete Rückfalloption (unverändert, inkl. Mini Statement)
-function LabGenMain({ state, update, gotoContent, start, openIdea }) {
+function LabGenMain({ state, update, gotoContent, autoStart, onAutoStarted, openIdea }) {
   const [legacy, setLegacy] = useState(false);
   return <div data-lab-genmain>
     <div className="row wrap" style={{ marginTop: 8 }}><Tag on={!legacy} onClick={() => setLegacy(false)}>MOVEMENT ENGINE</Tag><Tag on={legacy} onClick={() => setLegacy(true)}>BISHERIGER GENERATOR (RÜCKFALL)</Tag></div>
     {legacy ? <><div className="hint" data-lab-legacy>Rückfalloption: der bisherige Generator mit allen Funktionen, unverändert. Mini Statements gibt es vorerst nur hier. Seine Ergebnisse erscheinen nicht in INSIGHTS.</div>
       <LabGenerate state={state} update={update} gotoContent={gotoContent} start={null} /></>
-      : <LabPipeline state={state} update={update} gotoContent={gotoContent} main autoStart={start === 'surprise' ? 'komplett' : null} openIdea={openIdea} />}
+      : <LabPipeline state={state} update={update} gotoContent={gotoContent} main autoStart={autoStart} onAutoStarted={onAutoStarted} openIdea={openIdea} />}
   </div>;
 }
 function LabView({ state, update, onClose, gotoContent, start }) {
@@ -373,6 +373,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
   const [pkg, setPkg] = useState('');
   const [picked, setPicked] = useState([]);
   const [ideaOpen, setIdeaOpen] = useState(null);
+  const [pendingStart, setPendingStart] = useState(start === 'surprise' ? 'komplett' : null); // wird beim ersten Start verbraucht
   // Laufindex nachtragen: abgeschlossene Läufe, die noch nicht im dauerhaften Index stehen (rein additiv)
   useEffect(() => { if (LABI.syncIndex(state.labRunIndex, state.labEngineRuns)) update(s => { const n = LABI.syncIndex(s.labRunIndex, s.labEngineRuns); return n ? { ...s, labRunIndex: n } : s; }); }, [(state.labEngineRuns || []).length]);
   const openIdea = (id) => { setIdeaOpen(id); setSub('ideen'); };
@@ -410,7 +411,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         <Tag on={sub === 'insights'} onClick={() => setSub('insights')}>INSIGHTS</Tag>
         <Tag on={sub === 'kosten'} onClick={() => setSub('kosten')}>KOSTEN</Tag>
       </div>
-      {sub === 'gen' && <LabGenMain state={state} update={update} gotoContent={gotoContent} start={start} openIdea={openIdea} />}
+      {sub === 'gen' && <LabGenMain state={state} update={update} gotoContent={gotoContent} autoStart={pendingStart} onAutoStarted={() => setPendingStart(null)} openIdea={openIdea} />}
       {sub === 'ideen' && <LabIdeas key={ideaOpen || 'list'} state={state} update={update} gotoContent={gotoContent} initial={ideaOpen} />}
       {sub === 'insights' && <LabInsights state={state} update={update} />}
       {sub === 'kosten' && <LabCosts state={state} />}

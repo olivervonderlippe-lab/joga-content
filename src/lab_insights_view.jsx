@@ -114,6 +114,7 @@ function LabInsights({ state, update }) {
         <Btn small onClick={() => labDownload(LABI.exportData(state, rg), 'joga-lab-insights-' + (per === 'all' ? 'gesamt' : per === 'custom' ? 'zeitraum' : per + 'tage') + '-' + stamp() + '.json')}>Export Zeitraum ({rg.label})</Btn>
         <Btn small onClick={() => labDownload(LABI.exportData(state, null), 'joga-lab-insights-gesamt-' + stamp() + '.json')}>Gesamtexport</Btn>
       </div>
+      {(() => { const st = LABI.storage(state); return <div className="meta" data-li-storage style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: st.warn ? LAB_PROV_COL.offen : undefined }}>Aktuelle Engine-Version {LABI.ENGINE_VERSION}{LABI.BUILD.commit ? ' (Commit ' + LABI.BUILD.commit + ')' : ''} · Laufindex {st.runs} Läufe, {Math.round(st.indexBytes / 1024)} KB · Bewertungen {Math.round(st.feedbackBytes / 1024)} KB · volle Details der letzten 40 Läufe {Math.round(st.fullRunsBytes / 1024)} KB. Nichts davon wird automatisch gelöscht.{st.warn ? ' Der Datenbestand ist groß geworden: bitte Gesamtexport sichern; eine Auslagerung entscheiden wir gemeinsam.' : ''}</div>; })()}
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Erfasst sind Läufe der Movement Engine, auch nicht gespeicherte und verworfene. Der bisherige Generator ist nicht enthalten. Keine Gesamtnote: die vier Ebenen stehen getrennt.</div>
     </div>
     {view === 'zahlen' && <><LiMetrics m={m} /><LiTimeline rs={rs} /></>}
