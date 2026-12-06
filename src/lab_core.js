@@ -242,7 +242,10 @@ const LEAD = ['LU', 'LL', 'W1', 'W2', 'TRI', 'TA', 'EB', 'SPH', 'SPU'];
 const SIDE_NAME = { R: 'rechts', L: 'links' };
 const pathCost = (p, er, keepPlane) => { if (!p) return Infinity; let c = 0; for (let k = 1; k < p.length; k++) { const e = graph(er)[p[k - 1]][p[k]]; c += e ? QW[e.q] : 9; }
   // Nur auf ausdrücklichen Wunsch (neue Pipeline, Daily Moves/Stretch): Zwischenpositionen in einer anderen Lagen-Gruppe als Start und Ziel verteuern
-  if (keepPlane && p.length > 2) { const g = (x) => GROUP[x] || x, a = g(p[0]), b = g(p[p.length - 1]); for (let k = 1; k < p.length - 1; k++) if (g(p[k]) !== a && g(p[k]) !== b) c += 2; }
+  const pf = typeof keepPlane === 'object' && keepPlane ? keepPlane : { plane: !!keepPlane };
+  if (pf.plane && p.length > 2) { const g = (x) => GROUP[x] || x, a = g(p[0]), b = g(p[p.length - 1]); for (let k = 1; k < p.length - 1; k++) if (g(p[k]) !== a && g(p[k]) !== b) c += 2; }
+  // Nur auf ausdrücklichen Wunsch (neue Pipeline): kein Einbein-Zwischenschritt (Ausfallschritt o. ä.) als Umweg, wenn weder Start noch Ziel einbeinig geführt sind
+  if (pf.lead && p.length > 2 && !LEAD.includes(p[0]) && !LEAD.includes(p[p.length - 1])) for (let k = 1; k < p.length - 1; k++) if (LEAD.includes(p[k])) c += 0.6;
   return c; };
 // Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der günstigste über die erlaubten Aus- und Einstiege.
 // switchSide: zwischen zwei Positionen mit führendem Bein wird die Seite gewechselt → Weg über eine neutrale Position.
@@ -252,7 +255,10 @@ function fullPath(a, b, er, switchSide, keepPlane) {
   let best = null, bestC = Infinity;
   const consider = (p) => { const c = pathCost(p, er, keepPlane); if (p && (c < bestC || (c === bestC && p.length < best.length))) { best = p; bestC = c; } };
   outs.forEach(x => ins.forEach(y => {
-    if (!switchSide) { consider(join(route(s, x, er), route(x, y, er), route(y, b.pos, er))); return; }
+    if (!switchSide) { consider(join(route(s, x, er), route(x, y, er), route(y, b.pos, er)));
+      // Variante ohne Einbein-Umweg als zusätzlicher Kandidat (nur wenn gewünscht; die Kostenfunktion entscheidet)
+      if (keepPlane && keepPlane.lead) consider(join(route(s, x, er, LEAD), route(x, y, er, LEAD), route(y, b.pos, er, LEAD)));
+      return; }
     Object.keys(POS).filter(n => !LEAD.includes(n)).forEach(n => consider(join(route(s, x, er), route(x, n, er, LEAD), route(n, y, er, LEAD), route(y, b.pos, er))));
   }));
   return best;
@@ -266,7 +272,7 @@ function transition(a, b, opt, sa, sb) {
   if (a.prov.out === 'offen' || b.prov.inp === 'offen' || a.prov.pos === 'offen' || b.prov.pos === 'offen') set('prüfbedürftig', 'Position noch nicht geprüft');
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
-  const kp = !!(opt && opt.keepPlane);
+  const kp = opt && (opt.keepPlane || opt.noLeadDetour) ? { plane: !!opt.keepPlane, lead: !!opt.noLeadDetour } : false;
   let r = fullPath(a, b, er, sw, kp);
   if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw, kp), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
   out.route = r;
