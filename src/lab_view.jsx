@@ -310,7 +310,7 @@ function LabCompact({ moves, rv, setReview }) {
   </div>;
 }
 // Choreografie-Engine (P1-d, PR 1): Verwendungsstufen, Bausteine, Bewertung einer Folge. Ändert keine Daten, steuert noch nicht den Generator.
-function LabEngineView({ state, update }) {
+function LabEngineView({ state, update, gotoContent }) {
   const rv = { ...(state.labReview || {}), __edges: state.labEdgeReview || {} }, lr = state.labLibReview || {};
   const [fmt, setFmt] = useState('F'); const [pick, setPick] = useState(''); const [target, setTarget] = useState(45); const [show, setShow] = useState('');
   const sum = useMemo(() => LABE.tierSummary(rv), [state.labReview, state.labEdgeReview]);
@@ -321,7 +321,7 @@ function LabEngineView({ state, update }) {
   const ev = items && items.length ? LABE.evaluate(items.map(x => ({ id: x.id, ...(x.variant ? { variant: x.variant } : {}), ...(x.side ? { side: x.side } : {}), ...(x.dose != null ? { dose: x.dose } : {}), ...(x.breaths ? { breaths: x.breaths } : {}), ...(x.phase ? { phase: x.phase } : {}), ...(x.via ? { via: x.via } : {}) })), { format: fmt, targetSec: +target || null }, rv, { referenceVariation: !pick.startsWith('idea:'), oneSided: !!(LAB.BY_COMBO[pick] || {}).oneSide }) : null;
   const pct = (x) => Math.round(x * 100) + ' %';
   return <div data-lab-engine style={{ marginTop: 8 }}>
-    <LabPipeline state={state} update={update} />
+    <LabPipeline state={state} update={update} gotoContent={gotoContent} />
     <div className="hint" style={{ marginTop: 10 }}>Engine-Kern (P1-d, PR 1). Noch ohne KI und ohne Einfluss auf den bestehenden Generator. Stufe A = fachlich bestätigt, B = quellenbasiert und technisch konsistent (nutzbar ohne Einzelfreigabe), C = offen oder gesperrt (wird nie generiert).</div>
     <div className="card slim" data-lab-tiers style={{ marginTop: 6 }}><b>Verwendungsstufen</b> (Bewegungen und Varianten): A {sum.A.length} · B {sum.B.length} · C {sum.C.length}
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gründe für C: {Object.entries(reasonsC).map(([k, n]) => k + ' (' + n + ')').join(' · ')}</div>
@@ -355,6 +355,16 @@ function LabCheckList({ check }) {
     </div>)}
   </div>;
 }
+// GENERIEREN: Movement Engine als Haupteinstieg, bisheriger Generator als gekennzeichnete Rückfalloption (unverändert, inkl. Mini Statement)
+function LabGenMain({ state, update, gotoContent, autoStart, onAutoStarted, openIdea }) {
+  const [legacy, setLegacy] = useState(false);
+  return <div data-lab-genmain>
+    <div className="row wrap" style={{ marginTop: 8 }}><Tag on={!legacy} onClick={() => setLegacy(false)}>MOVEMENT ENGINE</Tag><Tag on={legacy} onClick={() => setLegacy(true)}>BISHERIGER GENERATOR (RÜCKFALL)</Tag></div>
+    {legacy ? <><div className="hint" data-lab-legacy>Rückfalloption: der bisherige Generator mit allen Funktionen, unverändert. Mini Statements gibt es vorerst nur hier. Seine Ergebnisse erscheinen nicht in INSIGHTS.</div>
+      <LabGenerate state={state} update={update} gotoContent={gotoContent} start={null} /></>
+      : <LabPipeline state={state} update={update} gotoContent={gotoContent} main autoStart={autoStart} onAutoStarted={onAutoStarted} openIdea={openIdea} />}
+  </div>;
+}
 function LabView({ state, update, onClose, gotoContent, start }) {
   const [sub, setSub] = useState(start === 'pruefen' ? 'pruefen' : 'gen');
   const [prio, setPrio] = useState(1);
@@ -362,6 +372,11 @@ function LabView({ state, update, onClose, gotoContent, start }) {
   const [q, setQ] = useState('');
   const [pkg, setPkg] = useState('');
   const [picked, setPicked] = useState([]);
+  const [ideaOpen, setIdeaOpen] = useState(null);
+  const [pendingStart, setPendingStart] = useState(start === 'surprise' ? 'komplett' : null); // wird beim ersten Start verbraucht
+  // Laufindex nachtragen: abgeschlossene Läufe, die noch nicht im dauerhaften Index stehen (rein additiv)
+  useEffect(() => { if (LABI.syncIndex(state.labRunIndex, state.labEngineRuns)) update(s => { const n = LABI.syncIndex(s.labRunIndex, s.labEngineRuns); return n ? { ...s, labRunIndex: n } : s; }); }, [(state.labEngineRuns || []).length]);
+  const openIdea = (id) => { setIdeaOpen(id); setSub('ideen'); };
   const rv = state.labReview || {};
   const setLib = (keys, status, extra) => update(s => { const all = { ...(s.labLibReview || {}) }; keys.forEach(k => { all[k] = { status, at: todayISO(), ...(extra || {}) }; }); return { ...s, labLibReview: all }; });
   const br = { ...LAB.BREATH, ...((state.labSettings || {}).breath || {}) };
@@ -393,10 +408,12 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         <Tag on={sub === 'ideen'} onClick={() => setSub('ideen')}>MEINE IDEEN ({(state.labIdeas || []).length})</Tag>
         <Tag on={sub === 'pruefen'} onClick={() => setSub('pruefen')}>BEWEGUNGEN PRÜFEN</Tag>
         <Tag on={sub === 'trans'} onClick={() => setSub('trans')}>ÜBERGÄNGE ({Object.values(state.labEdgeReview || {}).filter(x => x.status === 'frei').length}/{Object.keys(LAB.EDGE_DIR).length})</Tag>
+        <Tag on={sub === 'insights'} onClick={() => setSub('insights')}>INSIGHTS</Tag>
         <Tag on={sub === 'kosten'} onClick={() => setSub('kosten')}>KOSTEN</Tag>
       </div>
-      {sub === 'gen' && <LabGenerate state={state} update={update} gotoContent={gotoContent} start={start} />}
-      {sub === 'ideen' && <LabIdeas state={state} update={update} gotoContent={gotoContent} />}
+      {sub === 'gen' && <LabGenMain state={state} update={update} gotoContent={gotoContent} autoStart={pendingStart} onAutoStarted={() => setPendingStart(null)} openIdea={openIdea} />}
+      {sub === 'ideen' && <LabIdeas key={ideaOpen || 'list'} state={state} update={update} gotoContent={gotoContent} initial={ideaOpen} />}
+      {sub === 'insights' && <LabInsights state={state} update={update} />}
       {sub === 'kosten' && <LabCosts state={state} />}
       {sub === 'trans' && <LabTransitionTest state={state} update={update} />}
       {sub === 'pruefen' && <>
@@ -421,7 +438,7 @@ function LabView({ state, update, onClose, gotoContent, start }) {
         {pkg === 'P1' && <LabAliasList state={state} setLib={setLib} />}
         {pkg === 'CHK' && <LabCheckList check={check} />}
         {pkg === 'TX' && <LabTransfer state={state} update={update} />}
-        {pkg === 'ENG' && <LabEngineView state={state} update={update} />}
+        {pkg === 'ENG' && <LabEngineView state={state} update={update} gotoContent={gotoContent} />}
         {(pkg === 'A' || pkg === 'B') && <>{(() => { const pack = LAB.COMBOS.filter(c => c.pack && c.pack[0] === pkg); if (!pack.length) return null; const done = pack.every(c => (LAB.reviewOf('combo:' + c.id, state.labLibReview) || {}).status === 'frei');
             return <div className="card slim" data-lab-pack style={{ marginTop: 8 }}><b>Freigabepaket: {pack.length} bestätigte Kombinationen</b><div style={{ fontSize: 13 }}>{pack.map(c => c.name).join(' · ')}</div>
               <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gibt nur die Abläufe frei, nicht die darin neuen Einzelbewegungen.</div>
