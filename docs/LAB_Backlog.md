@@ -11,3 +11,19 @@
 
 ## Übergang Vorbeuge → breiter Stand
 - Bleibt bewusst zweischrittig: Vorbeuge → Stand → breiter Stand. Keine Datenänderung (Entscheidung 06.12.2026).
+
+## Content Engine: Befunde aus der Abnahme von PR #34 (06.12.2026)
+Werden mit der Content Engine gelöst, nicht in PR #34.
+
+| Befund | Wert | Ursache laut Code |
+|---|---|---|
+| Geplante Videodauer der Engine | 26 Sek. | `planVideo`: 2 Sek. Einstieg + Summe der Clips |
+| Summe der Clips in der Idee | 24 Sek. | Die Idee zeigt nur die Clips, der Einstieg von 2 Sek. fehlt |
+| Summe der Shots im Produktionsplan | 27 Sek. | `labToPiece` setzt `(x.clip \|\| 3)` |
+| Clip mit 0 Sek. wird zum Shot mit 3 Sek. | – | Die Engine gibt der Gegenseite derselben Übung bewusst 0 Sek. (gemeinsamer Clip). Der Produktionsplan behandelt 0 als „fehlt“ |
+| Benötigte Moves im Produktionsplan nicht zugeordnet | – | `labToPiece` füllt `moveIds` nicht. LAB-Bewegungen und Moves der Content-App sind getrennte Bibliotheken ohne Zuordnung |
+
+Zu klären in der Content Engine:
+- eine verbindliche Videozeit für Idee und Piece, inklusive Einstieg
+- Clips mit 0 Sek. als gemeinsamen Shot übernehmen
+- Zuordnung LAB-Bewegung → Move der Content-App, sonst ausdrücklich als „nicht zugeordnet“ kennzeichnen
