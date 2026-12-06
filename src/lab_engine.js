@@ -134,7 +134,7 @@ const LABE = (() => {
   // Prüft den Übergang vom Ende eines Bausteins zum Anfang des nächsten mit der Validierung des Kerns.
   function compat(aItems, bItems, opt, review) {
     const a = aItems[aItems.length - 1], b = bItems[0];
-    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F' }, review);
+    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F', noLeadDetour: true }, review);
     const t = v.trans[0] || {};
     const qs = (t.steps || []).map(s => s.q || 2);
     const awkward = qs.some(q => q === 3);
@@ -221,7 +221,7 @@ const LABE = (() => {
   // hard: verletzt eine harte Regel → Folge ist nicht gültig. flags: Abweichung von einem Richtwert, begründbar über ctx.justify[metric].
   function evaluate(items, opt, review, ctx = {}) {
     const fmt = opt.format || 'F', R = RULES[fmt] || RULES.F;
-    const v = L.validate(items, { realtime: fmt === 'F', level: 3, keepPlane: fmt !== 'F', ...opt, format: fmt }, review);
+    const v = L.validate(items, { realtime: fmt === 'F', level: 3, keepPlane: fmt !== 'F', noLeadDetour: true, ...opt, format: fmt }, review);
     const hard = []; const H = (rule, i, text) => hard.push({ rule, i, text });
     const ms = items.map(it => L.effItem(it, review));
     if (items.length < 2) H('format', 0, items.length ? 'Nur ein Schritt – keine Sequenz' : 'Leere Sequenz (keine gültigen Bausteine)');
@@ -275,10 +275,15 @@ const LABE = (() => {
     if (target && Math.abs(dev) > R.corridor) F('zeit', 'Dauer ' + Math.round(trainSec) + ' Sek., Ziel ' + target + ' Sek. (' + (dev > 0 ? '+' : '') + Math.round(dev * 100) + ' %, Korridor ±' + R.corridor * 100 + ' %)');
     if (!ctx.referenceVariation && (orig.share > 0.5 || orig.run >= 5)) F('eigenstaendigkeit', 'Nahe an „' + orig.name + '“: ' + Math.round(orig.share * 100) + ' % gemeinsame Folge, längste gleiche Strecke ' + orig.run + ' Schritte – nicht als Neuentwicklung ausgeben');
     items.forEach((it, i) => {
-      if (!it.fn || i === 0) return; const t = v.trans[i - 1] || {}; const m = ms[i]; if (!m) return;
+      if (i === 0) return; const t = v.trans[i - 1] || {}; const m = ms[i]; if (!m) return;
+      // Mini Flow: lange Verbindungsketten sind kritisch, wenn sie nicht Teil eines choreografischen Bausteins sind
+      const sameSeq = it.seq && items[i - 1].seq === it.seq;
+      if (fmt === 'F' && !sameSeq && (t.steps || []).length >= 3) F('uebergang', 'Verbindungskette vor ' + m.name + ': ' + t.steps.length + ' Positionsschritte (' + t.steps.map(x => x.text).join(', dann ') + ') – nur sinnvoll, wenn sie selbst Teil der Idee ist');
+      if (!it.fn) return;
       if ((it.fn === 'Verbindung' || it.fn === 'Durchgang') && (t.steps || []).length) F('funktion', m.name + ' ist als ' + it.fn + ' angegeben, die App setzt davor aber bereits einen Positionswechsel ein (' + t.steps.map(x => x.text).join(', dann ') + ')');
       if (it.fn === 'Verbindung' && typeof it.dose === 'number' && (L.doseFor(m, fmt, opt) || {}).t === 'w' && it.dose > 1) F('funktion', m.name + ' ist als Verbindung angegeben, wird aber ' + it.dose + '× wiederholt');
     });
+    if (fmt !== 'F' && opt.focus) { const cov = coverage(items, opt.focus, review); if (cov.missing.length) F('abdeckung', 'Briefing ' + opt.focus + ': nicht abgedeckt ' + cov.missing.join(', ') + ' (Zuordnung abgeleitet aus Bewegungsnamen)'); }
     if (fmt === 'F' && !motifs.size) F('motiv', 'Kein erkennbares Bewegungsmotiv in den Daten (Leitidee prüfen)');
     return { valid: hard.length === 0, hard, flags, quality, v, tiers: items.map(it => tierOf(it, review).tier) };
   }
@@ -306,6 +311,65 @@ const LABE = (() => {
   // ---------- Bewegungskatalog als kreativer Ausgangspunkt der Leitidee ----------
   // 14–18 konkrete Bausteine (Mini Flow mit 4–6 Teilsequenzen), vielfältig nach Familie, Ebene, Richtung und Bewegungsqualität.
   // Inspiration, keine abschließende Auswahl: Herkunft und Stufe werden nicht bevorzugt, häufig genutzte Bewegungen leicht zurückgestellt.
+  // ---------- Körperbereiche (abgeleitet aus Name, Beschreibung und Familie; Richtwert, keine fachlich bestätigte Zuordnung) ----------
+  const REGIONS = {
+    'Beine': /bein|hocke|squat|lunge|ausfall|krieger|warrior|wade|hamstring|treppe|aufsteh|step|kniebeuge|stuhl|chair|fu(ß|ss)|füß|füss|knöchel|knie/i,
+    'Hüfte': /hüft|becken|taube|90\/90|lunge|schmetterling|frosch|happy|figur 4|figure|eidechse|hocke|ape|hip/i,
+    'Wirbelsäule': /wirbel|rotation|twist|dreh|katze|cat|welle|wave|open book|sphinx|kobra|cobra|vorbeuge|fold|brücke|roll ?(down|up)|rumpfbeuge|seitbeuge|spiral/i,
+    'Schultern': /schulter|arme?\b|arm-|brust|down dog|delfin|plank|stütz|thread|puppy|heart|salute|überkopf|walkout|liegestütz|reach|reichen/i,
+    'Core': /core|plank|stütz|hollow|dead bug|beast|bär|krabbe|crab|rumpf/i,
+  };
+  // Nur Name, JOGA-Name und Familie: Beschreibungstexte erwähnen oft Nebenbereiche und würden die Abdeckung überschätzen
+  const textOf = (m) => [m.name, m.jogaName, m.family].filter(Boolean).join(' ');
+  const regionsOf = (m) => Object.keys(REGIONS).filter(k => REGIONS[k].test(textOf(m)));
+  const UPRIGHT_POS = new Set(['ST', 'STB', 'W1', 'W2', 'TRI', 'LU', 'EB', 'KN', 'SI', 'S9']);
+  function coverage(items, focus, review) {
+    const ms = items.map(it => L.effItem(it, review)).filter(Boolean), have = new Set(); ms.forEach(m => regionsOf(m).forEach(r => have.add(r)));
+    const need = !focus || focus === 'Ganzkörper' ? ['Beine', 'Hüfte', 'Wirbelsäule', 'Schultern'] : REGIONS[focus] ? [focus] : [];
+    const missing = need.filter(r => !have.has(r));
+    const uprightUpper = ms.some(m => UPRIGHT_POS.has(m.pos) && regionsOf(m).some(r => r === 'Wirbelsäule' || r === 'Schultern'));
+    if ((!focus || focus === 'Ganzkörper' || focus === 'Wirbelsäule' || focus === 'Schultern') && !uprightUpper) missing.push('aufrechte Oberkörpermobilisierung');
+    return { have: [...have], need, missing };
+  }
+  // Zeitbedarf eines Einzelbausteins bei mittlerer natürlicher Dosis (für das Zeitbudget im Menü)
+  function blockSec(b, fmt, review) {
+    if (b.kind === 'seq') return Math.round(b.sec || 0);
+    const m = L.effItem(b.items[0], review), d = L.doseFor(m, fmt) || {}; if (!d.t) return null;
+    const dose = L.naturalDose(d, Math.round((d.min + d.max) / 2));
+    const v = L.validate([{ ...b.items[0], dose, ...(m.side === 'js' ? { side: 'R' } : {}) }], { format: fmt, realtime: fmt === 'F', level: 3, oneSide: true });
+    return Math.round(v.exerciseSec * (m.side === 'js' ? 2 : 1));
+  }
+  // Zielzeit für Daily Moves/Stretch: erst Dosen im zulässigen Bereich (fitDoses), dann gezielt passende Bewegungen ergänzen
+  // (fehlende Körperbereiche zuerst), höchstens 3; keine überhöhten Dosen. Mini Flow wird nicht automatisch verlängert oder gekürzt.
+  // Zielzeit deutlich verfehlt? (gleiche Berechnung wie Bewertung; Begründungen ersetzen die Vorgabe nicht)
+  function timeMiss(ev, fmt) { const q = ev.quality, R = RULES[fmt] || RULES.F; return q.target && Math.abs(q.dev) > R.corridor ? { trainSec: Math.round(q.trainSec), target: q.target, delta: Math.round(q.trainSec - q.target), text: 'Trainingsdauer ' + Math.round(q.trainSec) + ' Sek. statt Ziel ' + q.target + ' Sek. (' + (q.dev > 0 ? 'um ca. ' + Math.round(q.trainSec - q.target) + ' Sek. kürzen' : 'um ca. ' + Math.round(q.target - q.trainSec) + ' Sek. verlängern') + ', Korridor ±' + Math.round(R.corridor * 100) + ' %)' } : null; }
+  function timeFit(items, opt, review, mn, ctx = {}) {
+    const fmt = opt.format || 'F', R = RULES[fmt] || RULES.F, log = [];
+    let list = items.map(x => ({ ...x }));
+    const dev = () => { const t = timing(list, opt).trainSec; return { t, d: opt.targetSec ? (t - opt.targetSec) / opt.targetSec : 0 }; };
+    if (fmt === 'F' || !opt.targetSec || !mn) return { items: list, log };
+    const used = new Set(list.map(x => x.id));
+    for (let k = 0; k < 3 && dev().d < -R.corridor; k++) {
+      const cov = coverage(list, ctx.focus, review);
+      const last = list[list.length - 1];
+      const cands = mn.entries.filter(e => e.kind === 'move' && !used.has(e.items[0].id) && tierOf(e.items[0], review).tier !== 'C').map(e => {
+        const m = L.effItem(e.items[0], review), regs = regionsOf(m);
+        const fills = cov.missing.filter(x => regs.includes(x) || (x === 'aufrechte Oberkörpermobilisierung' && UPRIGHT_POS.has(m.pos) && regs.some(r => r === 'Wirbelsäule' || r === 'Schultern')));
+        const c = compat([last], e.items, opt, review);
+        return { e, m, fills, ok: c.ok, steps: (c.steps || []).length, sc: fills.length * 3 - (c.steps || []).length + (ctx.focus && ctx.focus !== 'Ganzkörper' && regs.includes(ctx.focus) ? 2 : 0) };
+      }).filter(x => x.ok).sort((a, b) => b.sc - a.sc);
+      if (!cands.length) { log.push({ type: 'zeit', text: 'Zielzeit nicht erreichbar: keine passende Ergänzung im Menü' }); break; }
+      const c = cands[0], d = L.doseFor(c.m, fmt) || {};
+      const add = { ...c.e.items[0], dose: L.naturalDose(d, Math.round((d.min + d.max) / 2)), fn: 'Bewegung', added: true };
+      if (c.m.side === 'js') list.push({ ...add, side: 'R' }, { ...add, side: 'L' }); else list.push(add);
+      used.add(add.id);
+      log.push({ type: 'ergaenzt', text: c.m.name + ' ergänzt (Zielzeit ' + opt.targetSec + ' Sek. unterschritten' + (c.fills.length ? '; deckt ' + c.fills.join(', ') + ' ab' : '') + ')' });
+      list = fitDoses(list, opt, review).items;
+    }
+    const f = dev(); if (f.d < -R.corridor) log.push({ type: 'zeit', text: 'Zielzeit weiterhin unterschritten: ' + Math.round(f.t) + ' statt ' + opt.targetSec + ' Sek.' });
+    return { items: list, log };
+  }
+
   const QUAL = (b, m) => b.kind === 'seq' ? 'Ablauf' : b.dynamic ? (L.travels(m) ? 'fortbewegend' : 'dynamisch') : 'gehalten';
   function catalog(opt, review, libReview, seed, usage) {
     const fmt = opt.format || 'F', r = rng('kat-' + (seed || 'x')), B = blocks(opt, review, libReview), u = usage || {};
@@ -427,10 +491,10 @@ const LABE = (() => {
     const fmt = opt.format || 'F';
     return mn.entries.map(e => {
       if (e.kind === 'seq') return (e.anchor ? '★ ' : '') + seqText(e, fmt, review);
-      const m = L.effItem(e.items[0], review), d = L.doseFor(m, fmt, opt) || {};
+      const m = L.effItem(e.items[0], review), d = L.doseFor(m, fmt, opt) || {}, bs = blockSec(e, fmt, review);
       return (e.anchor ? '★ ' : '') + [e.code, m.name + (e.items[0].variant ? ' (' + e.items[0].variant + ')' : ''), 'Stufe ' + e.tier, POSN(e.entry.pos) + ' → ' + POSN(e.exit.pos), e.dynamic ? 'dynamisch' : 'gehalten',
         m.side === 'bi' ? 'beidseitig (kein side)' : m.side === 'alt' ? 'abwechselnd (kein side, Dosis je Seite)' : 'je Seite (side R/L, Dosis für diese Seite' + (m.sideRef ? '; ' + m.sideRef : '') + ')',
-        d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', 'Familie ' + (m.family || m.fam), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
+        d.t ? d.min + '–' + d.max + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–', bs ? 'ca. ' + bs + ' Sek. bei mittlerer Dosis' + (m.side === 'js' ? ' (beide Seiten)' : '') : '', 'Familie ' + (m.family || m.fam), 'Bereich ' + (regionsOf(m).join('/') || '–'), (m.principles || []).join('/') || '', e.wild ? 'außerhalb der Wunschfamilien' : ''].filter(Boolean).join(' | ');
     }).join('\n');
   }
   // Wiederholung eines ganzen Blocks: nur wenn Ausstieg und Einstieg technisch direkt anschließen (höchstens ein organischer Positionsschritt,
@@ -519,7 +583,7 @@ const LABE = (() => {
         const its = e.mirrorable && (st.side === 'R' || st.side === 'L') && own && own !== st.side ? mirror(e.items) : e.items.map(x => ({ ...x }));
         let rounds = Math.max(1, Math.min(3, Math.round(st.rounds || 1)));
         if (rounds > 1) { const rp = repeatable(e, { format: mn.format }, review); if (!rp.ok) { log.push({ type: 'wiederholung', step: k + 1, text: e.code + ' ' + rounds + '× angefordert, nur 1× übernommen: ' + rp.why }); rounds = 1; } }
-        for (let rr = 0; rr < rounds; rr++) its.forEach((x, j) => { items.push({ ...x, ...(j === 0 && rr === 0 && st.fn ? { fn: st.fn } : {}), ...(st.restAfter && rr === rounds - 1 && j === its.length - 1 ? { restAfter: true } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1, round: rr + 1 }); });
+        for (let rr = 0; rr < rounds; rr++) its.forEach((x, j) => { items.push({ ...x, seq: e.code + (rounds > 1 ? '/' + (rr + 1) : ''), ...(j === 0 && rr === 0 && st.fn ? { fn: st.fn } : {}), ...(st.restAfter && rr === rounds - 1 && j === its.length - 1 ? { restAfter: true } : {}) }); origin.push({ code: e.code, step: k + 1, part: j + 1, round: rr + 1 }); });
         return;
       }
       const it = { ...e.items[0] };
@@ -747,6 +811,6 @@ const LABE = (() => {
     });
     return out;
   }
-  return { restDecision, catalog, catalogText, QUAL, timing, planVideo, clampRest, exerciseGroups, normalizeSteps, violations, reviewScore, readiness, screenWeaknesses, revisionNeed, repeatable, CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
+  return { timeMiss, REGIONS, regionsOf, coverage, blockSec, timeFit, restDecision, catalog, catalogText, QUAL, timing, planVideo, clampRest, exerciseGroups, normalizeSteps, violations, reviewScore, readiness, screenWeaknesses, revisionNeed, repeatable, CRITERIA, languageCheck, doseWords, reviewText, pickBetter, usageFrom, seqText, briefConflicts, RANGE, clampDur, space, spaceText, menu, menuText, expand, repair, fitDoses, sideBalance, PLANES, sideImpact, tierOf, comboTier, blocks, compat, next, mirror, switchOptions, HUBS, RULES, evaluate, originality, tierSummary, isDynamic, plane, hasAppSource };
 })();
 if (typeof module !== 'undefined') module.exports = LABE;

@@ -102,20 +102,25 @@ async function lpPipeline(p, state, save) {
       ex.items = ex.items.map(x => ({ ...x, kiDose: x.dose }));
       const ctx = { oneSided: p.sides === 'einseitig', justify: choreo.justify || {}, referenceVariation: false };
       const restAsked = choreo.restSec != null ? choreo.restSec : opt.restSec;
-      const o2 = { ...opt, restSec: LABE.clampRest(restAsked), videoTarget: p.format === 'F' ? null : p.videoSec };
+      const o2 = { ...opt, restSec: LABE.clampRest(restAsked), videoTarget: p.format === 'F' ? null : p.videoSec, focus: p.focus || 'Ganzkörper' };
       const rd = LABE.restDecision(restAsked, ex.items, p.format); o2.restSec = rd.restSec; const restFix = rd.fixes;
       const fit = LABE.fitDoses(ex.items, o2, rv);
       const rep = LABE.repair(fit.items, o2, rv, mn, ctx);
       const fit2 = rep.log.length ? LABE.fitDoses(rep.items, o2, rv) : { items: rep.items, notes: [], changes: [] };
-      const vp = LABE.planVideo(fit2.items, o2);
+      // Daily Moves/Stretch: Zielzeit erst über Dosen, dann über gezielte Ergänzungen (dokumentiert); Mini Flow nicht automatisch
+      const tf = LABE.timeFit(fit2.items, o2, rv, mn, { focus: o2.focus });
+      rep.log.push(...tf.log);
+      const vp = LABE.planVideo(tf.items, o2);
       const ev = LABE.evaluate(vp.items, o2, rv, ctx);
       return { items: vp.items, expandLog: ex.log, stepFixes: norm.fixes.concat(restFix), videoNote: vp.note, origin: ex.origin, doseNotes: fit.notes.concat(fit2.notes), doseChanges: fit.changes.concat(fit2.changes.map(c => ({ ...c, afterRepair: true }))), repairs: rep.log, ev, opt: o2, violations: LABE.violations(ev) };
     };
     const choreo1 = await stage('Sequenz', async (call) => (await call('labChoreo', base)).json);
     const timed = (name, choreo, label) => { const t0 = Date.now(); const res = check(choreo); rec.stages.push({ name, status: 'fertig', ms: Date.now() - t0, cost: 0, usage: [], note: (res.ev.valid ? 'gültig' : res.ev.hard.length + ' harte Verstöße') + ', ' + res.repairs.length + ' Reparaturen' }); push(); return { choreo, res, label }; };
     const tries = [timed('Prüfung und Reparatur', choreo1, '1. Entwurf')];
-    if (!tries[0].res.ev.valid) {
-      const fb = tries[0].res.ev.hard.map(h => 'Schritt ' + (h.i + 1) + ': ' + h.text).concat(tries[0].res.expandLog.map(l => l.text)).slice(0, 10).join('; ');
+    // Zweiter Entwurf nur bei harter Regelverletzung oder deutlich verfehlter Zielzeit (genau ein Versuch, keine Schleife)
+    const timeMiss = (res) => { const t = LABE.timeMiss(res.ev, p.format); return t ? t.text : null; };
+    if (!tries[0].res.ev.valid || timeMiss(tries[0].res)) {
+      const fb = tries[0].res.ev.hard.map(h => 'Schritt ' + (h.i + 1) + ': ' + h.text).concat(tries[0].res.expandLog.map(l => l.text)).concat(timeMiss(tries[0].res) ? [timeMiss(tries[0].res)] : []).slice(0, 10).join('; ');
       const choreo2 = await stage('Sequenz · 2. Versuch', async (call) => (await call('labChoreo', { ...base, feedback: fb }, 'Sequenz · 2. Versuch')).json);
       tries.push(timed('Prüfung 2. Entwurf', choreo2, '2. Entwurf (nach Rückmeldung: ' + fb.slice(0, 200) + ')'));
     }
@@ -134,16 +139,17 @@ async function lpPipeline(p, state, save) {
     const doReview = (name, t) => stage(name, async (call) => { const tx = LABE.reviewText(t.res.items, t.res.ev, t.res.opt, rv); const lang = langOf(t.choreo);
       const d = await call('labReview', { format: p.format, formatName: fmtName, leit: leitShort, brief, ...tx, language: lang.join('; ') }, name);
       const j = LABE.screenWeaknesses(d.json, p.format);
-      return { ...j, overall: Math.max(1, Math.min(5, +j.overall || 0)), score: LABE.reviewScore(j), high: (j.weaknesses || []).filter(w => w.severity === 'hoch' && !w.dropped).length, appLanguage: lang, descLanguage: LABE.languageCheck([['Beschreibung', j.description]]) }; });
+      return { ...j, overall: LABE.reviewScore(j), score: LABE.reviewScore(j), high: (j.weaknesses || []).filter(w => w.severity === 'hoch' && !w.dropped).length, appLanguage: lang, descLanguage: LABE.languageCheck([['Beschreibung', j.description]]) }; });
     try {
       rec.review = await doReview('Review', best);
       rec.revisionNeed = LABE.revisionNeed(rec.review);
+      if (!rec.revisionNeed.revise && timeMiss(best.res)) rec.revisionNeed = { revise: true, why: 'Zielzeit verfehlt: ' + timeMiss(best.res) };
       let choice = { pick: 'original', why: 'Keine Revision: ' + rec.revisionNeed.why };
       if (rec.revisionNeed.revise) {
         const orig = (best.choreo.steps || []).map(x => x.code + (x.side ? ' ' + x.side : '') + (x.dose != null ? ' ' + x.dose : '') + (x.rounds > 1 ? ' ×' + x.rounds : '')).join(', ');
         const revCh = await stage('Revision', async (call) => (await call('labChoreo', { ...base, revision: { original: orig,
           strengths: (rec.review.strengths || []).join('; ') || '–', weaknesses: (rec.review.weaknesses || []).filter(w => !w.dropped).map(w => (w.steps && w.steps.length ? 'Schritt ' + w.steps.join('/') + ': ' : '') + w.issue + ' → ' + w.fix + ' (' + w.severity + ')').join('; '),
-          ideaViable: rec.review.ideaViable !== false, ideaNote: rec.review.ideaNote || '', newMotif: !!rec.revisionNeed.newMotif } }, 'Revision')).json);
+          ideaViable: rec.review.ideaViable !== false, ideaNote: rec.review.ideaNote || '', newMotif: !!rec.revisionNeed.newMotif, time: timeMiss(best.res) } }, 'Revision')).json);
         const revT = timed('Prüfung Revision', revCh, 'Revision');
         rec.revision = { ...pack(revT, 'Revision'), changes: revCh.changes || [], leitChange: revCh.leitChange || null };
         if (revT.res.ev.valid) rec.review2 = await doReview('Review Revision', revT);
@@ -159,9 +165,9 @@ async function lpPipeline(p, state, save) {
       rec.finalReview = choice.pick === 'revision' ? rec.review2 : rec.review;
       rec.finalDescription = (rec.finalReview || {}).description || null;
       rec.readiness = LABE.readiness(rec.result.valid, rec.result.violations || [], rec.finalReview);
-      rec.status = rec.result.valid ? 'gültig' : 'nicht gültig';
+      rec.status = rec.result.valid ? ((rec.result.violations || []).some(v => /Zeitkorridor/.test(v)) ? 'gültig, Zeitvorgabe verfehlt' : 'gültig') : 'nicht gültig';
     } catch (e) { rec.reviewError = e.message; rec.selection = { pick: 'original', why: 'Review/Revision abgebrochen, technisch geprüfter Entwurf bleibt' }; rec.readiness = LABE.readiness(rec.result.valid, rec.result.violations || [], null); }
-    if (rec.status === 'läuft') rec.status = rec.result.valid ? 'gültig' : 'nicht gültig';
+    if (rec.status === 'läuft') rec.status = rec.result.valid ? ((rec.result.violations || []).some(v => /Zeitkorridor/.test(v)) ? 'gültig, Zeitvorgabe verfehlt' : 'gültig') : 'nicht gültig';
   } catch (e) {
     rec.status = 'abgebrochen'; if (!e.handled) rec.error = e.message;
   }

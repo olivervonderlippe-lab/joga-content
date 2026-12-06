@@ -256,6 +256,36 @@ t('Videoplanung Daily Moves/Stretch: Clip-Längen aus Wunschdauer, Trainingsdaue
   assert.ok(/Trainingsdauer bleibt unverändert/.test(vp.note) && /Echtzeitabschnitte/.test(vp.note), 'Zielzeit nicht erzwungen, Hinweis für die Schnittplanung');
   const vp2 = E.planVideo(its, { ...o, videoTarget: 20 }); assert.ok(Math.abs(E.evaluate(vp2.items, o, {}).v.videoSec - 20) <= 5);
 });
+t('Abdeckung (Daily Moves/Stretch): fehlende Bereiche und aufrechte Oberkörpermobilisierung werden gemeldet', () => {
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'b-shortrot', side: 'R', dose: 5 }, { id: 'b-shortrot', side: 'L', dose: 5 }];
+  const c = E.coverage(its, 'Ganzkörper', {}); assert.ok(c.need.length === 4);
+  const ev = E.evaluate(its, { format: 'M', focus: 'Ganzkörper', targetSec: 120 }, {});
+  assert.strictEqual(ev.flags.some(f => f.metric === 'abdeckung'), c.missing.length > 0);
+  assert.ok(!E.evaluate(its, { format: 'F', focus: 'Ganzkörper' }, {}).flags.some(f => f.metric === 'abdeckung'), 'Mini Flow ohne Abdeckungsregel');
+  assert.ok(E.regionsOf(L.BY_ID['v3-upsalute']).includes('Schultern'));
+});
+t('Zielzeit Daily Moves: erst Dosen, dann gezielte Ergänzung (fehlende Bereiche zuerst), keine überhöhten Dosen; Mini Flow unverändert', () => {
+  const mn = E.menu({ families: ['Mobility Flow'], planes: ['Stand'] }, { format: 'M', level: 2 }, {}, {}, 's1');
+  const its = [{ id: 'b-qisquat', variant: 'klein', dose: 8 }, { id: 'a-rolldown', dose: 2 }];
+  const o = { format: 'M', targetSec: 300, level: 2 };
+  const tf = E.timeFit(E.fitDoses(its, o, {}).items, o, {}, mn, { focus: 'Ganzkörper' });
+  assert.ok(tf.log.some(l => l.type === 'ergaenzt') && tf.log.filter(l => l.type === 'ergaenzt').length <= 3);
+  assert.ok(tf.items.length > its.length); assert.ok(tf.items.filter(x => x.added).length >= 1);
+  tf.items.forEach(it => { const d = L.doseFor(L.effItem(it, {}), 'M'); if (d && it.dose != null && !it.once) assert.ok(it.dose <= d.max, it.id + ' Dosis ' + it.dose + ' > ' + d.max); });
+  assert.ok(E.timing(tf.items, o).trainSec > E.timing(E.fitDoses(its, o, {}).items, o).trainSec);
+  const f = E.timeFit([{ id: 'ya1' }, { id: 'v3-fold' }], { format: 'F', targetSec: 120 }, {}, mn, {}); assert.strictEqual(f.log.length, 0); assert.strictEqual(f.items.length, 2);
+});
+t('Mini Flow: lange Verbindungsketten außerhalb von Teilsequenzen werden gemeldet, Ebenenwechsel nicht pauschal', () => {
+  const its = [{ id: 'v3-hollow' }, { id: 'af2' }].filter(x => L.BY_ID[x.id]);
+  if (its.length === 2) { const ev = E.evaluate(its, { format: 'F' }, {}); const t = ev.v.trans[0]; if ((t.steps || []).length >= 3) assert.ok(ev.flags.some(f => f.metric === 'uebergang')); }
+  const seqIts = [{ id: 'ya1', seq: 'T1' }, { id: 'v3-fold', seq: 'T1' }]; assert.ok(!E.evaluate(seqIts, { format: 'F' }, {}).flags.some(f => f.metric === 'uebergang'));
+  assert.ok(!E.evaluate([{ id: 'a-walkout', variant: 'plank' }, { id: 'a-walkback', variant: 'plank' }], { format: 'F' }, {}).flags.some(f => f.metric === 'uebergang'), 'Boden-Stand-Wechsel durch Bausteine selbst ist kein Kettenproblem');
+});
+t('Menü nennt je Einzelbaustein Zeitbedarf und Körperbereich', () => {
+  const mn = E.menu({ families: ['Mobility Flow'], planes: ['Stand'] }, { format: 'M', level: 2 }, {}, {}, 's1');
+  const lines = E.menuText(mn, { format: 'M' }, {}).split('\n').filter(l => /^(★ )?M\d/.test(l));
+  assert.ok(lines.every(l => /ca\. \d+ Sek\./.test(l) && /Bereich /.test(l)), lines.find(l => !/ca\. \d+ Sek\./.test(l)));
+});
 t('Bestehender Generator unverändert: Engine wird in lab_gen nicht verwendet', () => {
   assert.ok(!/LABE\.|lpPipeline/.test(fs.readFileSync('src/lab_gen.jsx', 'utf8')));
 });

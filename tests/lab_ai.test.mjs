@@ -45,4 +45,12 @@ await t('PR 3: Review bewertet die tatsächliche Sequenz formatspezifisch; Revis
   assert.ok(/GEZIELTE ÜBERARBEITUNG/.test(rv) && /leitChange/.test(rv) && /unkontrolliert/.test(rv));
   assert.deepEqual(checkSchema({ criteria: [{ name: 'a', score: 4, note: 'n' }], overall: 4, strengths: [], weaknesses: [{ issue: 'i', fix: 'f', severity: 'hoch', steps: [1], correctable: true }], assessment: 'korrigierbar', ideaViable: true, verdict: 'überarbeiten', description: 'd' }, SCHEMAS.labReview, 'e'), []);
 });
+await t('Review kompakt: begrenzte Listen und Feldlängen, Ausgabelimit passend; Revision gezielt mit Zeitauftrag', async () => {
+  const sc = SCHEMAS.labReview; assert.ok(sc.properties.weaknesses.maxItems <= 4 && sc.properties.strengths.maxItems <= 3 && sc.properties.criteria.maxItems <= 8);
+  assert.ok(!sc.properties.verdict && !sc.properties.language && !sc.properties.overall, 'keine doppelten Felder');
+  const pr = labPrompt('labReview', { format: 'F', formatName: 'Mini Flow', leit: {}, brief: 'B', sequence: 's', metrics: 'm', criteria: 'c' });
+  assert.ok(/Jede Kritik genau einmal/.test(pr) && /Verbindungsketten/.test(pr) && /Zielzeit ist eine Vorgabe/.test(pr));
+  const rv = labPrompt('labChoreo', { formatName: 'Daily Moves', format: 'M', leit: {}, menu: 'M1', guide: 'G', formatLogic: 'M', targetLabel: '5 Min.', revision: { original: 'M1, M2', strengths: 'S', weaknesses: 'W', ideaViable: true, time: 'um ca. 70 Sek. verlängern' } });
+  assert.ok(/unverändert/.test(rv) && /um ca\. 70 Sek\. verlängern/.test(rv) && /Zeitbudget/.test(rv));
+});
 console.log(pass + ' Tests bestanden');
