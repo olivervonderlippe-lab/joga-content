@@ -16,7 +16,7 @@ main { padding: 12px 14px 24px; max-width: 720px; margin: 0 auto; }
 .logo.small { font-size: 22px; }
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
 .sync { font-size: 12px; color: var(--muted); }
-.sync.gespeichert { color: var(--ok); } .sync.ungespeichert { color: var(--warn); } .sync.offline, .sync.PIN { color: var(--bad); }
+.sync.gespeichert { color: var(--ok); } .sync.ausstehend, .sync.speichert { color: var(--warn); } .sync.fehler, .sync.konflikt, .sync.zugroß, .sync.PIN { color: var(--bad); }
 
 .head { display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 12px; gap: 12px; }
 h1 { font-family: 'Melvinsone', var(--font); font-size: 30px; margin: 0; letter-spacing: .02em; }

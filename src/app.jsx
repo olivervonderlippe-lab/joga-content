@@ -89,11 +89,21 @@ const PIN_KEY = 'joga_pin';
 const api = {
   headers() { return { 'content-type': 'application/json', 'x-joga-pin': localStorage.getItem(PIN_KEY) || '' }; },
   env: null, // 'live' oder 'test', vom Server gemeldet (Deploy-Previews arbeiten mit getrennten Testdaten)
-  async load() { const r = await fetch('/api/data', { headers: this.headers() }); this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw new Error('Laden fehlgeschlagen'); return r.json(); },
+  // Laden liefert Daten plus Serverkennung (ETag, Revision). Netzwerkfehler und Serverfehler werden unterschieden.
+  async load() { let r; try { r = await fetch('/api/data', { headers: this.headers(), cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
+    this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Laden fehlgeschlagen (' + r.status + ')');
+    const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text) }; },
+  async meta() { const r = await fetch('/api/data?action=meta', { headers: this.headers(), cache: 'no-store' }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Messung fehlgeschlagen (' + r.status + ')'); return r.json(); },
   async seedFromLive() { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: this.headers() }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Kopieren fehlgeschlagen'); return d; },
-  async save(state) { const r = await fetch('/api/data', { method: 'PUT', headers: this.headers(), body: JSON.stringify(state) }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw new Error('Speichern fehlgeschlagen'); return r.json(); },
+  // Speichern nur auf bekanntem Stand (ETag). 409 = Konflikt: der Server wurde inzwischen von anderer Stelle geändert.
+  async save(body, base, rev) { let r; try { r = await fetch('/api/data', { method: 'PUT', headers: { ...this.headers(), 'x-joga-base-etag': base || 'none', 'x-joga-rev': String(rev), 'x-joga-client': syncClient() }, body }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
+    if (r.status === 401) throw new Error('PIN'); const d = await r.json().catch(() => ({}));
+    if (r.status === 409) throw apiErr('conflict', d.error || 'Konflikt', d.server); if (r.status === 413) throw apiErr('toolarge', 'Dokument zu groß für die Übertragung'); if (r.status === 428) throw apiErr('base', d.error || 'Basisstand fehlt');
+    if (!r.ok) throw apiErr('server', 'Serverfehler (' + r.status + ')'); return d; },
   async ki(type, params) { const r = await fetch('/api/joga', { method: 'POST', headers: this.headers(), body: JSON.stringify({ type, params }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'KI-Fehler'); return d.lines; },
 };
+const apiErr = (code, msg, server) => { const e = new Error(msg); e.code = code; e.server = server; return e; };
+const syncClient = () => { try { let id = localStorage.getItem('joga_client'); if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('joga_client', id); } return SYNC.clientLabel(navigator.userAgent) + ' ' + id; } catch (e) { return SYNC.clientLabel(navigator.userAgent); } };
 const emptyState = () => ({ v: 1, goals: GOALS_DEFAULT, reels: BASELINE, reviews: {}, moves: SEED_MOVES, shoots: [], hookNotes: [], oliContent: OLI_SEED, content: [], tests: [], contentMigrated: false });
 
 /* ---------- Oli-Content-Bibliothek ---------- */
@@ -6712,6 +6722,49 @@ function Hooks({ state, update, ctx, setCtx }) {
 }
 
 /* ---------- App ---------- */
+// ---------- Speicherstatus, Warnungen und Speicheranzeige (Schritt A) ----------
+const SYNC_LABEL = { 'lädt': 'lädt …', gespeichert: 'gespeichert', speichert: 'Speicherung läuft', ausstehend: 'nicht gespeichert', fehler: 'Speicherfehler', konflikt: 'Konflikt', 'zugroß': 'nicht gespeichert: zu groß', PIN: 'PIN', kopiert: 'kopiert …' };
+const syncTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
+function SyncBanner({ s, open, setOpen }) {
+  const { sync, info } = s; const err = info.error, cf = info.conflict, loc = info.local, sz = info.sizes;
+  const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false);
+  const measure = async () => { setRep(SYNC.sizeReport(s.stateRef.current)); setBusy(true); try { setSrv(await s.measure()); } catch (e) { setSrv({ error: e.message }); } setBusy(false); };
+  useEffect(() => { if (open) measure(); }, [open]);
+  const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line, #333)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok, #3a9d5d)' : lv === 'warnung' ? 'var(--warn, #d9a400)' : 'var(--bad, #d0502f)' }} /></span>; };
+  const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
+  const warnSize = sz && sz.level && sz.level !== 'ok';
+  const show = open || ['fehler', 'konflikt', 'zugroß', 'PIN'].includes(sync) || (loc && !loc.ok) || warnSize || info.loadNote;
+  if (!show) return null;
+  const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
+  return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
+    {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
+      <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={s.overwriteServer}>Meinen Stand trotzdem speichern</Bt></div></div>}
+    {sync === 'fehler' && err && <div data-sync-error><b>Nicht gespeichert.</b> {err.msg}{err.retryAt ? ' Nächster automatischer Versuch um ' + new Date(err.retryAt).toLocaleTimeString('de-DE') + '.' : ''} Deine Änderungen bleiben in diesem Browser erhalten.
+      <div><Bt primary onClick={s.retrySave}>Jetzt erneut versuchen</Bt><Bt onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt></div></div>}
+    {sync === 'zugroß' && err && <div data-sync-toolarge><b>Nicht gespeichert.</b> {err.msg}<div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt><Bt onClick={s.retrySave}>Erneut versuchen</Bt></div></div>}
+    {sync === 'PIN' && <div><b>Nicht gespeichert:</b> {err ? err.msg : 'PIN fehlt oder ist falsch.'} <Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>}
+    {loc && !loc.ok && <div data-sync-local><b>Lokale Sicherung im Browser nicht möglich</b> ({loc.quota ? 'Speicher voll' : loc.error}). Gespeichert ist nur, was der Server bestätigt („gespeichert“). Bis dahin bitte den Tab offen lassen.{sync !== 'gespeichert' && <Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt>}</div>}
+    {warnSize && <div data-sync-size><b>Datenbestand {sz.level === 'kritisch' ? 'kritisch groß' : 'groß'}:</b> {SYNC.mb(sz.bytes)} von höchstens {SYNC.mb(SYNC.LIMITS.transfer.max)} je Speicherung. Gelöscht wird nichts. {sz.level === 'kritisch' ? 'Bitte bald Arbeitsstand sichern; die Auslagerung der LAB-Daten (Schritt B) schafft dauerhaft Platz.' : ''}</div>}
+    {info.loadNote && sync !== 'konflikt' && <div style={{ opacity: 0.9 }}>{info.loadNote}</div>}
+    {!open && <button className="btn btn-sm" onClick={() => setOpen(true)} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Speicher anzeigen</button>}
+    {open && <div data-store-panel style={{ marginTop: 8, background: 'rgba(0,0,0,0.25)', padding: 8, borderRadius: 6 }}>
+      <div className="row between" style={{ margin: 0 }}><b>Speicher · {api.env === 'live' ? 'LIVE' : api.env === 'test' ? 'TEST' : (api.env || 'unbekannt')}</b><button className="btn btn-sm" onClick={() => setOpen(false)} style={{ color: '#fff', borderColor: '#fff' }}>schließen</button></div>
+      <div>Status: <b>{SYNC_LABEL[sync] || sync}</b> · Revision {s.meta.rev || 0} · zuletzt auf dem Server gespeichert {syncTime(info.savedAt)}</div>
+      <div style={{ marginTop: 6 }}><b>Server (gemessen):</b> {busy ? 'misst …' : srv ? (srv.error ? 'nicht messbar – ' + srv.error : srv.exists ? SYNC.mb(srv.bytes) + ' gespeichert, Revision ' + srv.rev + ', ' + syncTime(srv.savedAt) + (srv.client ? ' (' + srv.client + ')' : '') : 'noch kein Dokument') : '–'}{srv && srv.exists ? bar(srv.bytes, SYNC.LIMITS.transfer) : null}</div>
+      {rep && <>
+        <div><b>Übertragung (aktueller Stand hier):</b> {SYNC.mb(rep.bytes)} von {SYNC.mb(SYNC.LIMITS.transfer.max)} je Anfrage{bar(rep.bytes, SYNC.LIMITS.transfer)} · Warnung ab {SYNC.mb(SYNC.LIMITS.transfer.warn)}, kritisch ab {SYNC.mb(SYNC.LIMITS.transfer.critical)}</div>
+        <div><b>Lokale Kopie im Browser:</b> {loc ? (loc.ok ? (loc.chars / 1024 / 1024).toFixed(2).replace('.', ',') + ' Mio. Zeichen' : 'nicht gespeichert (' + (loc.quota ? 'Speicher voll' : loc.error) + ')') : '–'} von ca. 5,2 Mio. Zeichen (Browser-Grenze ca. 5 MiB){loc && loc.ok ? bar(loc.chars, SYNC.LIMITS.local) : null}</div>
+        <div style={{ marginTop: 6 }}><b>Datenbereiche</b></div>
+        <div data-store-areas style={{ fontSize: 12 }}>{rep.parts.filter(x => x.bytes >= 1024).slice(0, 14).map(x => <div key={x.key} className="row between" style={{ margin: 0 }}><span>{AREA_NAMES[x.key] || x.key}</span><span>{x.bytes >= 1024 * 1024 ? SYNC.mb(x.bytes) : Math.round(x.bytes / 1024) + ' KB'} · {Math.round(x.bytes / rep.bytes * 100)} %</span></div>)}
+          {(r => r.length > 0 && <div className="row between" style={{ margin: 0 }}><span>{r.length} weitere Bereiche (Einstellungen, Marker)</span><span>{Math.max(1, Math.round(r.reduce((t, x) => t + x.bytes, 0) / 1024))} KB</span></div>)(rep.parts.filter((x, i) => x.bytes < 1024 || rep.parts.filter(y => y.bytes >= 1024).indexOf(x) >= 14))}</div>
+      </>}
+      <div style={{ marginTop: 4, opacity: 0.85 }}>Nichts wird automatisch gelöscht oder gekürzt. „gespeichert“ heißt: vom Server bestätigt.</div>
+      <div><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
+    </div>}
+  </div>;
+}
+
 function PinGate({ onDone }) {
   const [pin, setPin] = useState('');
   return (
@@ -6740,32 +6793,100 @@ function App() {
   // Direkt ins Drehbriefing (PRODUKTION → DREHEN, genau diese Karte)
   const gotoBriefing = (id) => { setLib(null); setOpenContent(null); setTabRaw('produktion'); setUiRaw(u => ({ ...u, prodSec: 'drehen', focusId: id })); window.scrollTo(0, 0); };
   const [state, setState] = useState(null);
+  // ---------- Speichern (Schritt A) ----------
+  // sync: lädt · gespeichert · speichert · ausstehend · fehler · konflikt · zugroß · PIN
   const [sync, setSync] = useState('lädt');
   const [needPin, setNeedPin] = useState(false);
   const [hookCtx, setHookCtx] = useState(null);
-  const dirty = useRef(false);
-  const timer = useRef(null);
+  const [syncInfo, setSyncInfo] = useState({}); // { error, conflict, local, sizes, savedAt, loadNote }
+  const [storeOpen, setStoreOpen] = useState(false);
+  const meta = useRef({ etag: null, rev: 0 });  // Serverstand, auf dem der Zustand im Speicher aufbaut
+  const pending = useRef(false);                 // Änderungen, die der Server noch nicht bestätigt hat
+  const inflight = useRef(false), timer = useRef(null), retryN = useRef(0), stateRef = useRef(null), blocked = useRef(null);
+  const info = (patch) => setSyncInfo(x => ({ ...x, ...patch }));
+  const writeLocal = (st, pend) => { const r = SYNC.writeLocal(localStorage, api.env, st, meta.current, pend); info({ local: r }); return r; };
 
   const load = async () => {
-    setSync('lädt');
-    try { const remote = await api.load(); setState(migrateState(remote && remote.reels ? { ...emptyState(), ...remote } : emptyState())); setSync('gespeichert'); setNeedPin(false); }
-    catch (e) { if (e.message === 'PIN') { setNeedPin(true); setSync('PIN'); } else { const local = localStorage.getItem('joga_state'); setState(migrateState(local ? { ...emptyState(), ...JSON.parse(local) } : emptyState())); setSync('offline'); } }
+    setSync('lädt'); clearTimeout(timer.current); blocked.current = null;
+    const local = SYNC.readLocal(localStorage);
+    try {
+      const r = await api.load();
+      const dec = SYNC.decideOnLoad(local, { etag: r.etag, env: api.env, raw: r.raw });
+      meta.current = { etag: r.etag, rev: r.rev }; setNeedPin(false);
+      if (dec.use === 'conflict') meta.current = { etag: local.base, rev: local.rev || 0 }; // Basis der lokalen Änderungen bleibt, damit nichts still überschrieben wird
+      if (dec.use === 'local') { pending.current = true; setState(migrateState({ ...emptyState(), ...local.state })); setSync('ausstehend'); info({ loadNote: dec.why, error: null, conflict: null }); }
+      else if (dec.use === 'conflict') { pending.current = true; blocked.current = 'konflikt'; setState(migrateState({ ...emptyState(), ...local.state })); setSync('konflikt');
+        info({ conflict: { server: { etag: r.etag, rev: r.rev, savedAt: r.savedAt }, localBase: local.base, localRev: local.rev, localAt: local.at, atLoad: true }, loadNote: dec.why }); }
+      else { pending.current = false; const st = migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()); setState(st); setSync('gespeichert'); info({ savedAt: r.savedAt, error: null, conflict: null, loadNote: dec.note || null, serverBytes: r.bytes }); writeLocal(st, false); }
+    } catch (e) {
+      if (e.message === 'PIN') { setNeedPin(true); setSync('PIN'); return; }
+      // Server nicht erreichbar: lokale Kopie verwenden. Ungespeicherte Änderungen bleiben markiert und werden später auf ihrem Basisstand gespeichert.
+      if (local && local.state && !local.error) { meta.current = { etag: local.base, rev: local.rev || 0 }; pending.current = !!local.pending; setState(migrateState({ ...emptyState(), ...local.state })); }
+      else { meta.current = { etag: null, rev: 0 }; pending.current = false; setState(migrateState(emptyState())); }
+      blocked.current = 'nichtgeladen'; setSync('fehler'); info({ error: { code: e.code || 'server', msg: 'Serverstand nicht geladen: ' + e.message + '. Angezeigt wird die lokale Kopie' + (local && local.at ? ' vom ' + local.at.slice(0, 16).replace('T', ' ') : '') + '.' } });
+    }
   };
   useEffect(() => { load(); }, []);
 
-  const update = (fn) => setState(s => { const n = typeof fn === 'function' ? fn(s) : fn; dirty.current = true; localStorage.setItem('joga_state', JSON.stringify(n)); return n; });
-  useEffect(() => {
-    if (!state || !dirty.current) return;
-    setSync('ungespeichert');
+  // Änderungen: nur den Zustand ändern. Lokale Kopie und Serverspeicherung folgen im Effekt (keine Nebenwirkung im Updater).
+  const update = (fn) => setState(s => { const n = typeof fn === 'function' ? fn(s) : fn; if (n !== s) pending.current = true; return n; });
+
+  const saveNow = async () => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(async () => { try { await api.save(state); dirty.current = false; setSync('gespeichert'); } catch (e) { setSync(e.message === 'PIN' ? 'PIN' : 'offline'); } }, 1200);
+    if (inflight.current || !pending.current || blocked.current) return;
+    const st = stateRef.current; if (!st) return;
+    const body = JSON.stringify(st); const sizes = { bytes: SYNC.utf8(body), level: SYNC.level(SYNC.utf8(body), SYNC.LIMITS.transfer) }; info({ sizes });
+    if (sizes.bytes >= SYNC.LIMITS.transfer.hard) { setSync('zugroß'); info({ error: { code: 'toolarge', msg: 'Das Dokument ist mit ' + SYNC.mb(sizes.bytes) + ' zu groß für die Übertragung (Grenze ' + SYNC.mb(SYNC.LIMITS.transfer.max) + '). Nichts wurde gelöscht. Bitte Arbeitsstand sichern.' } }); return; }
+    inflight.current = true; setSync('speichert');
+    try {
+      const res = await api.save(body, meta.current.etag || 'none', (meta.current.rev || 0) + 1);
+      meta.current = { etag: res.etag, rev: res.rev }; retryN.current = 0;
+      const changedMeanwhile = stateRef.current !== st;
+      pending.current = changedMeanwhile;
+      writeLocal(stateRef.current, changedMeanwhile);
+      info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes });
+      setSync(changedMeanwhile ? 'ausstehend' : 'gespeichert');
+      if (changedMeanwhile) timer.current = setTimeout(saveNow, 600);
+    } catch (e) {
+      if (e.message === 'PIN') { setSync('PIN'); info({ error: { code: 'pin', msg: 'PIN abgelehnt. Änderungen sind nicht gespeichert.' } }); }
+      else if (e.code === 'conflict') { blocked.current = 'konflikt'; setSync('konflikt'); info({ conflict: { server: e.server, localBase: meta.current.etag, localRev: meta.current.rev } }); }
+      else if (e.code === 'toolarge') { setSync('zugroß'); info({ error: { code: 'toolarge', msg: e.message } }); }
+      else if (e.code === 'base') { blocked.current = 'konflikt'; setSync('konflikt'); info({ conflict: { server: null, msg: e.message } }); }
+      else { const n = retryN.current++; const d = SYNC.retryDelay(n); setSync('fehler'); info({ error: { code: e.code || 'server', msg: e.message, retryAt: Date.now() + d } }); timer.current = setTimeout(saveNow, d); }
+    } finally { inflight.current = false; }
+  };
+  useEffect(() => {
+    stateRef.current = state;
+    if (!state || !pending.current) return;
+    writeLocal(state, true); // Sicherung im Browser, ersetzt nicht die Serverspeicherung
+    if (blocked.current) return;
+    if (sync !== 'fehler') setSync('ausstehend');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(saveNow, 1200);
   }, [state]);
+  // Wieder online: sofort erneut versuchen. Beim Schließen mit ungespeicherten Änderungen warnen.
+  useEffect(() => {
+    const on = () => { if (blocked.current === 'nichtgeladen' && !pending.current) load(); else if (pending.current && !blocked.current) saveNow(); };
+    const leave = (e) => { if (pending.current || inflight.current) { e.preventDefault(); e.returnValue = ''; return ''; } };
+    window.addEventListener('online', on); window.addEventListener('beforeunload', leave);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('beforeunload', leave); };
+  }, []);
+  const retrySave = () => { if (blocked.current === 'nichtgeladen') { if (!pending.current) return load(); blocked.current = null; } retryN.current = 0; saveNow(); };
+  const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
+  // Konflikt lösen – nur ausdrücklich: Serverstand übernehmen (eigene ungespeicherte Änderungen verwerfen) oder eigenen Stand bewusst darüberschreiben
+  const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; SYNC.clearPending(localStorage); info({ conflict: null }); load(); };
+  const overwriteServer = async () => {
+    if (!window.confirm('Deinen Stand trotzdem speichern? Die inzwischen auf dem Server gespeicherten Änderungen (z. B. von einem anderen Gerät) werden dadurch ersetzt.')) return;
+    try { const m = await api.meta(); meta.current = { etag: m.exists ? m.etag : 'none', rev: m.rev || 0 }; blocked.current = null; info({ conflict: null }); pending.current = true; saveNow(); }
+    catch (e) { info({ error: { code: e.code || 'server', msg: 'Serverstand nicht abrufbar: ' + e.message } }); }
+  };
+  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteServer, measure: () => api.meta(), stateRef };
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
-    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Erhalten bleiben deine fachlichen Prüfstände der Testumgebung (Freigaben, Korrekturen, Übergänge, Atemwerte); alle übrigen Testdaten werden ersetzt.')) return;
-    clearTimeout(timer.current); dirty.current = false; setSync('kopiert');
-    try { const d = await api.seedFromLive(); await load(); if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n')); } catch (e) { setSync('Kopie fehlgeschlagen: ' + e.message); }
+    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Erhalten bleiben deine fachlichen Prüfstände der Testumgebung (Freigaben, Korrekturen, Übergänge, Atemwerte); alle übrigen Testdaten werden ersetzt.' + (pending.current ? '\n\nAchtung: Es gibt noch nicht gespeicherte Änderungen in der Testumgebung; sie gehen dabei verloren.' : ''))) return;
+    clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); setSync('kopiert');
+    try { const d = await api.seedFromLive(); await load(); if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n')); } catch (e) { setSync('fehler'); info({ error: { code: 'server', msg: 'Kopie fehlgeschlagen: ' + e.message } }); }
   };
 
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;
@@ -6779,10 +6900,11 @@ function App() {
       <div className="topbar">
         <span className="logo small">JOGA</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className={`sync ${sync}`}>{sync}{sync === 'offline' ? ' – lokal gespeichert' : ''}</span>
+          <button className={`sync ${sync}`} data-sync onClick={() => setStoreOpen(!storeOpen)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>{SYNC_LABEL[sync] || sync}{syncInfo.local && !syncInfo.local.ok ? ' · lokal ✗' : ''}</button>
           <button className="btn btn-sm" data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }} style={{ borderColor: lib ? 'var(--accent)' : undefined, color: lib ? 'var(--accent)' : undefined }}>Bibliothek</button>
         </span>
       </div>
+      <SyncBanner s={syncApi} open={storeOpen} setOpen={setStoreOpen} />
       {api.env === 'test' && <div data-test-env style={{ background: '#2a6f9e', color: '#fff', fontSize: 12, padding: '6px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span><b>TESTUMGEBUNG</b> · eigene Testdaten, Live bleibt unberührt</span>
         <button className="btn btn-sm" data-seed-live onClick={seedFromLive} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren</button>

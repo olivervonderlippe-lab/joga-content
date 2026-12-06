@@ -6,9 +6,17 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 
+// Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
+// onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
+// Ein veralteter Stand wird nie geschrieben (409), der Serverstand bleibt unverändert. Gelesen wird mit starker Konsistenz.
 const KEY = 'state.json';
 const BASE = 'joga-content';
-const json = (obj, status, env) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store' } });
+// Grenze synchroner Netlify Functions: 6 MB je Anfrage und je Antwort. Darüber liefert Netlify 500/502 ohne Aufruf der Function.
+export const MAX_BYTES = 6 * 1024 * 1024;
+const STRONG = { consistency: 'strong' };
+const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
+const json = (obj, status, env, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', ...extra } });
+const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0, savedAt: (e.metadata || {}).savedAt || null, client: (e.metadata || {}).client || null });
 
 export function makeHandler(getStore) {
   return async (req, context) => {
@@ -19,9 +27,18 @@ export function makeHandler(getStore) {
     const store = getStore(storeName(BASE, env));
     const action = new URL(req.url).searchParams.get('action') || '';
 
+    if (req.method === 'GET' && action === 'meta') {
+      // Messung ohne Datenübertragung zum Browser: tatsächliche Größe und Revision des gespeicherten Dokuments
+      const e = await store.getWithMetadata(KEY, STRONG);
+      if (!e) return json({ exists: false, env, maxBytes: MAX_BYTES }, 200, env);
+      return json({ exists: true, env, bytes: byteLen(e.data), maxBytes: MAX_BYTES, ...metaOf(e) }, 200, env);
+    }
+
     if (req.method === 'GET') {
-      const raw = await store.get(KEY);
-      return new Response(raw || 'null', { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store' } });
+      const e = await store.getWithMetadata(KEY, STRONG);
+      const m = e ? metaOf(e) : { etag: 'none', rev: 0, savedAt: null, client: null };
+      return new Response(e ? e.data : 'null', { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store',
+        'x-joga-etag': m.etag || 'none', 'x-joga-rev': String(m.rev), 'x-joga-saved-at': m.savedAt || '', 'x-joga-bytes': String(e ? byteLen(e.data) : 0) } });
     }
 
     if (req.method === 'POST' && action === 'seed-from-live') {
@@ -32,16 +49,31 @@ export function makeHandler(getStore) {
       // die Abweichungen werden gemeldet, nicht still überschrieben.
       const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), parseOr(await store.get(KEY)));
       const out = JSON.stringify(data);
-      await store.set(KEY, out);
+      // Ausdrückliche Ersetzung des Teststands: neue Revision; offene Testgeräte erhalten danach einen Konflikt statt still zu überschreiben
+      const prev = await store.getWithMetadata(KEY, STRONG);
+      await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' } });
       await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts });
       return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts }, 200, env);
     }
 
     if (req.method === 'PUT') {
+      const base = req.headers.get('x-joga-base-etag') || '';
+      // Ohne Basisstand kein Schreiben: ältere App-Versionen könnten sonst neuere Stände still überschreiben
+      if (!base) return json({ error: 'Die App ist veraltet. Bitte Arbeitsstand sichern und neu laden.', code: 'base-missing' }, 428, env);
       const body = await req.text();
-      try { JSON.parse(body); } catch { return json({ error: 'Kein gültiges JSON' }, 400, env); }
-      await store.set(KEY, body);
-      return json({ ok: true, savedAt: new Date().toISOString() }, 200, env);
+      const bytes = byteLen(body);
+      if (bytes > MAX_BYTES) return json({ error: 'Dokument zu groß', code: 'too-large', bytes, maxBytes: MAX_BYTES }, 413, env);
+      try { JSON.parse(body); } catch { return json({ error: 'Kein gültiges JSON', code: 'invalid' }, 400, env); }
+      const savedAt = new Date().toISOString();
+      const rev = Math.max(0, parseInt(req.headers.get('x-joga-rev') || '0', 10) || 0);
+      const client = (req.headers.get('x-joga-client') || '').slice(0, 80);
+      const cond = base === 'none' ? { onlyIfNew: true } : { onlyIfMatch: base };
+      const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client }, ...cond });
+      if (!r || !r.modified) {
+        const cur = await store.getWithMetadata(KEY, STRONG);
+        return json({ error: 'Konflikt: Der Serverstand wurde inzwischen geändert.', code: 'conflict', server: cur ? { ...metaOf(cur), bytes: byteLen(cur.data) } : null }, 409, env);
+      }
+      return json({ ok: true, etag: r.etag || '', rev, savedAt, bytes }, 200, env);
     }
 
     return new Response('Method not allowed', { status: 405, headers: { 'x-joga-data': env } });

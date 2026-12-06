@@ -1,7 +1,7 @@
 // P0: Live- und Testdaten getrennt. Läuft ohne Netlify mit einem Speicher im Arbeitsspeicher.
 import assert from 'node:assert/strict';
 import { dataEnv, storeName } from '../netlify/lib/env.mjs';
-import { makeHandler, mergeKeepReview } from '../netlify/functions/data.mjs';
+import { makeHandler, mergeKeepReview, MAX_BYTES } from '../netlify/functions/data.mjs';
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; console.log('ok  ' + name); } catch (e) { console.error('FEHLER  ' + name + '\n' + e.stack); process.exitCode = 1; } };
@@ -9,20 +9,30 @@ const t = async (name, fn) => { try { await fn(); pass++; console.log('ok  ' + n
 const LIVE = 'https://joga-content.netlify.app/api/data';
 const PREVIEW = 'https://deploy-preview-24--joga-content.netlify.app/api/data';
 const ctx = (context, published) => ({ deploy: { context, published } });
-const req = (url, method = 'GET', body) => new Request(url, { method, body, headers: { 'x-joga-pin': '1234' } });
+const req = (url, method = 'GET', body, extra = {}) => new Request(url, { method, body, headers: { 'x-joga-pin': '1234', ...(method === 'PUT' && !('x-joga-base-etag' in extra) ? { 'x-joga-base-etag': '"any"' } : {}), ...extra } });
 
+// Speicher im Arbeitsspeicher mit dem Verhalten von Netlify Blobs: ETag je Schreibvorgang, Metadaten,
+// bedingtes Schreiben (onlyIfMatch / onlyIfNew) als atomarer Vergleich und Tausch. 'any' als Basis = Altbestand der Tests.
 function memStores(seed = {}) {
-  const data = {}; const writes = [];
-  Object.entries(seed).forEach(([n, v]) => { data[n] = { ...v }; });
+  const data = {}, meta = {}, writes = []; let n = 0;
+  const tag = () => '"e' + (++n) + '"';
+  Object.entries(seed).forEach(([nm, v]) => { data[nm] = { ...v }; meta[nm] = {}; Object.keys(v).forEach(k => { meta[nm][k] = { etag: tag(), metadata: {} }; }); });
   const getStore = (name) => {
-    data[name] = data[name] || {};
+    data[name] = data[name] || {}; meta[name] = meta[name] || {};
+    const put = (k, v, o = {}) => {
+      const has = k in data[name];
+      if (o.onlyIfNew && has) return { modified: false };
+      if (o.onlyIfMatch && o.onlyIfMatch !== '"any"' && (!has || meta[name][k].etag !== o.onlyIfMatch)) return { modified: false };
+      writes.push(name); data[name][k] = v; meta[name][k] = { etag: tag(), metadata: o.metadata || {} }; return { modified: true, etag: meta[name][k].etag };
+    };
     return {
       get: async (k) => (k in data[name] ? data[name][k] : null),
-      set: async (k, v) => { writes.push(name); data[name][k] = v; },
-      setJSON: async (k, v) => { writes.push(name); data[name][k] = JSON.stringify(v); },
+      getWithMetadata: async (k) => (k in data[name] ? { data: data[name][k], ...meta[name][k] } : null),
+      set: async (k, v, o) => put(k, v, o),
+      setJSON: async (k, v, o) => put(k, JSON.stringify(v), o),
     };
   };
-  return { getStore, data, writes };
+  return { getStore, data, meta, writes };
 }
 process.env.APP_PIN = '1234';
 
@@ -90,5 +100,60 @@ await t('Kopie Live → Test behält Testfreigaben und Korrekturen, meldet Abwei
   assert.equal(s.data['joga-content']['state.json'], JSON.stringify(live), 'Live unverändert'); assert.ok(!s.writes.includes('joga-content'));
 });
 await t('Zusammenführung ohne Testdaten: reine Live-Kopie', () => { const { data, kept } = mergeKeepReview({ a: 1 }, null); assert.deepEqual(data, { a: 1 }); assert.equal(kept, 0); });
+
+
+// ---------- Speicherabsicherung (Schritt A) ----------
+const H = makeHandler; const P = ctx('deploy-preview', false);
+const getDoc = async (s) => { const r = await H(s.getStore)(req(PREVIEW), P); return { etag: r.headers.get('x-joga-etag'), rev: +r.headers.get('x-joga-rev'), bytes: +r.headers.get('x-joga-bytes'), body: await r.text() }; };
+const put = (s, body, base, rev = 1, client = 'A') => H(s.getStore)(req(PREVIEW, 'PUT', body, { 'x-joga-base-etag': base, 'x-joga-rev': String(rev), 'x-joga-client': client }), P);
+
+await t('Bestehendes Dokument ohne Revision: Laden liefert ETag und Revision 0, Speichern funktioniert', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"alt":1}' } });
+  const d = await getDoc(s); assert.ok(d.etag && d.etag !== 'none'); assert.equal(d.rev, 0); assert.equal(d.body, '{"alt":1}'); assert.equal(d.bytes, 9);
+  const r = await put(s, '{"alt":2}', d.etag, 1); assert.equal(r.status, 200); const b = await r.json(); assert.equal(b.rev, 1); assert.ok(b.etag && b.etag !== d.etag);
+  assert.equal((await getDoc(s)).rev, 1);
+});
+await t('Veralteter Stand wird abgelehnt (409), Serverstand bleibt unverändert, Antwort nennt den Serverstand', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"v":0}' } }); const d = await getDoc(s);
+  assert.equal((await put(s, '{"v":"A"}', d.etag, 1, 'Gerät A')).status, 200);
+  const r = await put(s, '{"v":"B"}', d.etag, 1, 'Gerät B'); assert.equal(r.status, 409); const b = await r.json();
+  assert.equal(b.code, 'conflict'); assert.equal(b.server.rev, 1); assert.equal(b.server.client, 'Gerät A');
+  assert.equal(s.data['joga-content-test']['state.json'], '{"v":"A"}');
+});
+await t('Nahezu gleichzeitige Schreibvorgänge mit demselben Basisstand: genau einer gewinnt', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"v":0}' } }); const d = await getDoc(s);
+  const rs = await Promise.all(['A', 'B', 'C', 'D', 'E'].map(c => put(s, '{"v":"' + c + '"}', d.etag, 1, c)));
+  const st = rs.map(r => r.status).sort(); assert.deepEqual(st, [200, 409, 409, 409, 409]);
+  const w = rs.findIndex(r => r.status === 200); assert.equal(s.data['joga-content-test']['state.json'], '{"v":"' + 'ABCDE'[w] + '"}');
+});
+await t('Ohne Basisstand (alte App-Version) wird nicht geschrieben', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"v":0}' } });
+  const r = await H(s.getStore)(new Request(PREVIEW, { method: 'PUT', body: '{"v":1}', headers: { 'x-joga-pin': '1234' } }), P);
+  assert.equal(r.status, 428); assert.equal(s.data['joga-content-test']['state.json'], '{"v":0}');
+});
+await t('Erstes Dokument nur mit Basis „none“; existiert schon eines, Konflikt statt Überschreiben', async () => {
+  const s = memStores(); assert.equal((await getDoc(s)).etag, 'none');
+  assert.equal((await put(s, '{"neu":1}', 'none')).status, 200);
+  assert.equal((await put(s, '{"neu":2}', 'none')).status, 409); assert.equal(s.data['joga-content-test']['state.json'], '{"neu":1}');
+});
+await t('Messung: Größe, Revision und Grenze ohne Datenübertragung', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"ä":1}' } });
+  const r = await H(s.getStore)(req(PREVIEW + '?action=meta'), P); const b = await r.json();
+  assert.equal(b.exists, true); assert.equal(b.bytes, 8, 'Bytes in UTF-8'); assert.equal(b.maxBytes, MAX_BYTES); assert.equal(b.env, 'test'); assert.ok(!('data' in b));
+});
+await t('Zu großes Dokument wird abgelehnt, Serverstand bleibt', async () => {
+  const s = memStores({ 'joga-content-test': { 'state.json': '{"v":0}' } }); const d = await getDoc(s);
+  const r = await put(s, JSON.stringify({ x: 'a'.repeat(MAX_BYTES) }), d.etag); assert.equal(r.status, 413); assert.equal(s.data['joga-content-test']['state.json'], '{"v":0}');
+});
+await t('Kopie aus Live erhöht die Revision: offene Testgeräte bekommen einen Konflikt statt zu überschreiben', async () => {
+  const s = memStores({ 'joga-content': { 'state.json': '{"live":1}' }, 'joga-content-test': { 'state.json': '{"t":1}' } }); const d = await getDoc(s);
+  await H(s.getStore)(req(PREVIEW + '?action=seed-from-live', 'POST'), P);
+  assert.equal((await put(s, '{"t":2}', d.etag)).status, 409); assert.equal((await getDoc(s)).rev, 1);
+});
+await t('Bedingtes Schreiben bleibt in der jeweiligen Umgebung: Live-ETag gilt nicht für Test', async () => {
+  const s = memStores({ 'joga-content': { 'state.json': '{"live":1}' }, 'joga-content-test': { 'state.json': '{"t":1}' } });
+  const live = await H(s.getStore)(req(LIVE), ctx('production', true)); const le = live.headers.get('x-joga-etag');
+  assert.equal((await put(s, '{"t":2}', le)).status, 409); assert.equal(s.data['joga-content']['state.json'], '{"live":1}');
+});
 
 console.log(pass + ' Tests bestanden');
