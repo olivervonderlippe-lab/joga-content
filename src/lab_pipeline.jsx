@@ -54,7 +54,7 @@ const lpRank = (ev) => (ev.valid ? 0 : 1000) + ev.hard.length * 10 + ev.flags.fi
 async function lpPipeline(p, state, save) {
   const rv = labRv(state), lr = state.labLibReview || {};
   const opt = lpOpt(p), fmtName = labFmtName(p.format), run = 'lp-' + uid();
-  const rec = { id: run, created: new Date().toISOString(), params: p, stages: [], status: 'läuft' };
+  const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, params: p, stages: [], status: 'läuft' };
   const push = () => save(JSON.parse(JSON.stringify(rec)));
   const stage = async (name, fn) => {
     const st = { name, status: 'läuft', usage: [] }; rec.stages.push(st); push();
@@ -172,19 +172,21 @@ async function lpPipeline(p, state, save) {
     rec.status = 'abgebrochen'; if (!e.handled) rec.error = e.message;
   }
   rec.totalMs = rec.stages.reduce((s, x) => s + (x.ms || 0), 0); rec.totalCost = rec.stages.reduce((s, x) => s + (x.cost || 0), 0);
+  rec.finishedAt = new Date().toISOString();
   push();
   return rec;
 }
 
 // Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
 const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
-function LabPipeline({ state, update }) {
+function LabPipeline({ state, update, gotoContent, main, autoStart, openIdea }) {
   const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
   const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
   const [wishOk, setWishOk] = useState(false); // Nutzer hat einen unpassenden oder widersprüchlichen Wunsch ausdrücklich bestätigt
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
   const runs = state.labEngineRuns || [];
-  const save = (r) => update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40) }));
+  // Volle Details: letzte 40 Läufe. Abgeschlossene Läufe zusätzlich dauerhaft kompakt im Laufindex (INSIGHTS, Kosten, Bewertung).
+  const save = (r) => update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40), ...(r.status !== 'läuft' ? { labRunIndex: LABI.upsert(s.labRunIndex, r) } : {}) }));
   const go = async (mode) => {
     if (busy) return;
     if (mode !== 'komplett' && wishBlocked) return;
@@ -194,6 +196,7 @@ function LabPipeline({ state, update }) {
     await lpPipeline(p, state, (r) => { save(r); if (first) { setOpenId(r.id); first = false; } });
     setBusy(false);
   };
+  useEffect(() => { if (autoStart) go(autoStart); }, []);
   const f = (k, v) => setForm({ ...form, [k]: v });
   const setFormat = (v) => { setForm({ ...form, format: v, dur: v ? LP_DEFAULT[v] : null }); setWishOk(false); };
   const chips = (opts, k, withFree) => <div className="row wrap" style={{ margin: '4px 0' }}>{withFree && <Tag on={form[k] == null} onClick={() => f(k, null)}>frei</Tag>}{opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <Tag key={v} on={form[k] === v} onClick={() => f(k, v)}>{l}</Tag>; })}</div>;
@@ -206,8 +209,8 @@ function LabPipeline({ state, update }) {
   const show = (k) => form[k] == null ? 'frei' : k === 'format' ? labFmtName(form[k]) : k === 'level' ? ['', 'einfach', 'mittel', 'advanced'][form[k]] : form[k];
   return <div data-lp style={{ marginTop: 10 }}>
     <div className="card slim">
-      <b>Neue Pipeline testen</b>
-      <div className="hint">Leitidee zuerst, dann ein kontextbezogenes Bausteinmenü, dann die Sequenz mit technischer Prüfung. Echte KI-Aufrufe mit Kosten. Der bisherige Generator bleibt unverändert. „frei“ heißt: nicht vorgegeben.</div>
+      <b>{main ? 'JOGA Movement Engine' : 'Neue Pipeline testen'}</b>
+      <div className="hint">{main ? 'Leitidee, Bausteinmenü, Sequenz mit technischer Prüfung, Review und höchstens eine Revision. Echte KI-Aufrufe mit Kosten. „frei“ heißt: nicht vorgegeben.' : 'Leitidee zuerst, dann ein kontextbezogenes Bausteinmenü, dann die Sequenz mit technischer Prüfung. Echte KI-Aufrufe mit Kosten. Der bisherige Generator bleibt unverändert. „frei“ heißt: nicht vorgegeben.'}</div>
       <div className="meta" style={{ marginTop: 6 }}>Format</div><div className="row wrap" style={{ margin: '4px 0' }}><Tag on={fmt == null} onClick={() => setFormat(null)}>frei</Tag>{LP_FORMATS.map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFormat(v)}>{l}</Tag>)}</div>
       <div className="meta">Thema</div>{chips(LAB_THEMES.slice(0, 9), 'theme', true)}
       <div className="meta">Situation</div>{chips(LAB_SITUATIONS.slice(0, 6), 'situation', true)}
@@ -233,33 +236,42 @@ function LabPipeline({ state, update }) {
         <Btn onClick={() => go('komplett')}>Vollständig überraschen</Btn></div>
       <div className="hint" style={{ marginTop: 4 }}>Generieren: „frei“ entwickelt die KI selbst. Überraschen – Vorgaben bleiben: gesetzte Felder gelten, freie Felder werden zufällig gewählt. Vollständig überraschen: alle Einstellungen und der Wunsch werden ignoriert.</div>
     </div>
-    {cur && <LpRun r={cur} state={state} />}
-    {runs.length > 0 && <div className="card slim" style={{ marginTop: 8 }} data-lp-runs><b>Bisherige Läufe ({runs.length})</b>
+    {cur && <LpRun r={cur} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} />}
+    {runs.length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-lp-runs open={!main}><summary><b>Bisherige Läufe ({runs.length}{main ? ', volle Details der letzten 40' : ''})</b></summary>
       <div className="row wrap" style={{ marginTop: 4 }}><Btn small onClick={() => labDownload(lpExport(runs), 'joga-lab-pipeline-laeufe-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Läufe exportieren</Btn>
         <Btn small onClick={() => { try { navigator.clipboard.writeText(JSON.stringify(lpExport(runs))).then(() => alert('Kopiert'), () => alert('Kopieren nicht möglich')); } catch (e) { alert('Kopieren nicht möglich'); } }}>Kopieren</Btn></div>
       {runs.map(r => <div key={r.id} onClick={() => setOpenId(r.id)} style={{ cursor: 'pointer', fontSize: 13, marginTop: 4, fontWeight: r.id === openId ? 700 : 400 }}>
-        {(r.created || '').slice(5, 16).replace('T', ' ')} · {labFmtName(r.params.format)} · {r.leit ? r.leit.title : '–'} · {r.status} · {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</div>)}</div>}
+        {(r.created || '').slice(5, 16).replace('T', ' ')} · {labFmtName(r.params.format)} · {r.leit ? r.leit.title : '–'} · {r.status} · {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</div>)}</details>}
   </div>;
 }
 
-function LpRun({ r, state }) {
+function LpRun({ r, state, update, gotoContent, openIdea }) {
   const rv = labRv(state);
   const res = r.result, L0 = r.leit;
-  const pct = (x) => Math.round(x * 100) + ' %';
   const col = r.status === 'gültig' ? '#3a9d5d' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
+  const title = (r.finalReview && r.finalReview.name) || (L0 && L0.title) || labFmtName(r.params.format);
   return <div className="card" data-lp-run={r.id} style={{ marginTop: 8 }}>
-    <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish + (r.params.wishFormat && r.params.wishFormat !== r.params.format ? ' (geschrieben für ' + labFmtName(r.params.wishFormat) + ')' : '') + (r.params.wishConfirmed ? ' – ausdrücklich bestätigt' : '') : ''}
+    <div className="hook" data-lp-title>{title}</div>
+    <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 2 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
+    {r.readiness && <div data-lp-readiness style={{ fontSize: 13, marginTop: 2, color: r.readiness.level === 'überzeugend' ? '#3a9d5d' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>KI-Einstufung: {r.readiness.text}</div>}
+    {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} compact /></div>}
+    {r.finalDescription && <div data-lp-final style={{ fontSize: 13, marginTop: 6 }}><b>Beschreibung:</b> {r.finalDescription}
+      {(r.finalReview.descLanguage || []).length > 0 && <div style={{ color: LAB_PROV_COL.offen }}>Sprachhinweis: {r.finalReview.descLanguage.join('; ')}</div>}</div>}
+    {r.status !== 'läuft' && res && (res.items || []).length > 0 && update && <LpActions r={r} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} />}
+    <details style={{ marginTop: 10 }} data-lp-tech><summary className="meta">Technische Details: Briefing, Stufen, Kosten {lpCt(r.totalCost || 0)}, Laufzeit {lpSec(r.totalMs)}, Leitidee, Review, Revision</summary>
+    <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish + (r.params.wishFormat && r.params.wishFormat !== r.params.format ? ' (geschrieben für ' + labFmtName(r.params.wishFormat) + ')' : '') + (r.params.wishConfirmed ? ' – ausdrücklich bestätigt' : '') : ''}
       {r.params.fixed && <><br />Vorgegeben: {r.params.fixed.map(lpFieldName).join(', ') || '–'} · frei: {r.params.free.map(lpFieldName).join(', ') || '–'}{(r.params.notes || []).length ? ' · ' + r.params.notes.join(', ') : ''}</>}
-      {(r.params.conflicts || []).length > 0 && <><br /><span style={{ color: LAB_PROV_COL.offen }}>Widerspruch: {r.params.conflicts.join(' · ')}</span></>}</div>
-    <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 4 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
+      {(r.params.conflicts || []).length > 0 && <><br /><span style={{ color: LAB_PROV_COL.offen }}>Widerspruch: {r.params.conflicts.join(' · ')}</span></>}
+      <br />Engine-Version: {r.engineVersion || LABI.UNKNOWN}</div>
     <div data-lp-stages style={{ fontSize: 13, marginTop: 4 }}>{r.stages.map((s, i) => <div key={i}>{s.name}: {s.status} · {lpSec(s.ms)}{s.usage && s.usage.length ? ' · ' + lpCt(s.cost || 0) + ' · ' + s.usage.reduce((a, e) => a + e.in + e.cr + e.cw, 0) + ' Token rein, ' + s.usage.reduce((a, e) => a + e.out, 0) + ' raus' : s.ki ? ' · KI ohne gemeldete Token' : ' · lokal, ohne KI'}{s.note ? ' · ' + s.note : ''}{s.error ? ' · ' + (LAB_STAGE[s.error.stage] || s.error.stage) + ': ' + s.error.error : ''}</div>)}
       {r.status !== 'läuft' && <div><b>Gesamt: {lpSec(r.totalMs)} · {lpCt(r.totalCost || 0)}</b></div>}</div>
-    {L0 && <div data-lp-leit style={{ marginTop: 8 }}><div className="hook">{(r.finalReview && r.finalReview.name) || L0.title || (r.params.format === 'F' ? 'Leitidee' : 'Ordnungsprinzip')}</div>
+    {L0 && <div data-lp-leit style={{ marginTop: 8 }}><b>{L0.title || (r.params.format === 'F' ? 'Leitidee' : 'Ordnungsprinzip')}</b>
       {r.catalog && <details><summary className="meta">Bewegungskatalog ({r.catalog.length} Bausteine, Inspiration)</summary><div style={{ fontSize: 12 }}>{r.catalog.map(e => <div key={e.code}>{e.code} · {e.name}{(L0.anchors || []).some(a => a.key === e.key) ? ' ★' : ''}</div>)}</div></details>}
       <div style={{ fontSize: 13 }}>{L0.idea}</div>
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Prinzip: {L0.principle} · Motiv: {L0.motif} · Charakter: {L0.character}<br />Aufbau: {L0.structure}<br />Dynamik: {L0.dynamics} · Seiten: {L0.sides}{L0.dose ? ' · Dosis: ' + L0.dose : ''}<br />Unverwechselbar: {L0.distinct}<br />Vermeidet: {L0.avoid}<br />{L0.motifMovement ? <><b>Bewegung:</b> {L0.motifMovement}<br /></> : null}{(L0.anchors || []).length ? <><b>Tragende Bausteine:</b> {L0.anchors.map(a => (a.name || a.code + ' (unbekannt)') + ' – ' + a.role).join(' · ')}<br /></> : null}{L0.conflicts ? <><span style={{ color: LAB_PROV_COL.offen }}>Umgang mit Widersprüchen: {L0.conflicts}</span><br /></> : null}Familien: {(L0.families || []).join(', ') || '–'} · Ebenen: {(L0.planes || []).join(', ')}{(L0.unknownFamilies || []).length ? ' · unbekannte Familien verworfen: ' + L0.unknownFamilies.join(', ') : ''}</div></div>}
     {r.menu && <details style={{ marginTop: 6 }} data-lp-menu><summary className="meta">Bausteinmenü: {r.menu.log.moves} Bewegungen aus {r.menu.log.families} Familien (davon {r.menu.log.wild} außerhalb der Wunschfamilien), {r.menu.log.seqs} Teilsequenzen · Pool {r.menu.log.poolMoves} / {r.menu.log.poolSeqs} · {r.menu.log.dupSeqs} ähnliche Teilsequenzen aussortiert</summary>
       <div style={{ fontSize: 12 }}>{r.menu.entries.map(e => <div key={e.code}>{e.code} · {e.name} · {e.tier}{e.wild ? ' · Öffnung' : ''} · {LAB.POS[e.entry]} → {LAB.POS[e.exit]}</div>)}</div></details>}
+    {res && <details style={{ marginTop: 6 }}><summary className="meta">Prüfdetails der finalen Sequenz (Reparaturen, Dosisanpassungen, Richtwerte, Begründungen)</summary><LpSeq res={res} r={r} rv={rv} /></details>}
     {r.review && <LpReview rv1={r.review} title="Review des Entwurfs" />}
     {r.revision && <details style={{ marginTop: 8 }} data-lp-draft><summary><b>Ursprünglicher Entwurf</b></summary><LpSeq res={r.draft} r={r} rv={rv} /></details>}
     {r.revision && <div className="card slim" data-lp-revision style={{ marginTop: 8 }}><b>Revision</b> · {r.revision.valid ? 'technisch gültig' : 'technisch ungültig'}
@@ -267,13 +279,117 @@ function LpRun({ r, state }) {
       <div style={{ fontSize: 13 }}>{(r.revision.changes || []).map((c, i) => <div key={i}>· {c.what} – {c.why}</div>)}</div>
       {(!r.selection || r.selection.pick !== 'revision') && <details><summary className="meta">Revision ansehen</summary><LpSeq res={r.revision} r={r} rv={rv} /></details>}</div>}
     {r.review2 && <LpReview rv1={r.review2} title="Review der Revision" />}
-    {r.readiness && <div data-lp-readiness style={{ fontSize: 14, fontWeight: 700, marginTop: 8, color: r.readiness.level === 'überzeugend' ? '#3a9d5d' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>Einstufung: {r.readiness.text}</div>}
     {r.revisionNeed && <div style={{ fontSize: 13 }}>Revision: {r.revisionNeed.revise ? 'ausgelöst' : 'nicht ausgelöst'} – {r.revisionNeed.why}</div>}
     {r.selection && <div data-lp-selection style={{ fontSize: 13, marginTop: 8 }}><b>Auswahl:</b> {r.selection.pick === 'revision' ? 'Revision' : 'Ursprünglicher Entwurf'} – {r.selection.why}</div>}
     {r.reviewError && <div style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Review/Revision: {r.reviewError}</div>}
-    {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} /></div>}
-    {r.finalDescription && <div data-lp-final style={{ fontSize: 13, marginTop: 6 }}><b>Beschreibung der finalen Sequenz:</b> {r.finalDescription}
-      {(r.finalReview.descLanguage || []).length > 0 && <div style={{ color: LAB_PROV_COL.offen }}>Sprachhinweis: {r.finalReview.descLanguage.join('; ')}</div>}</div>}
+    </details>
+  </div>;
+}
+
+// Lauf als Idee in der bestehenden Struktur state.labIdeas. Feste ID je Lauf → keine Doppelanlage.
+function lpIdeaFromRun(r) {
+  const p = r.params, res = r.result;
+  return { id: 'idea-' + r.id, runId: r.id, engineVersion: r.engineVersion || LABI.UNKNOWN, seq: LABI.seqKey(res.items), created: new Date().toISOString(),
+    params: { format: p.format, theme: p.theme || '', situation: p.situation || '', focus: p.focus || 'Ganzkörper', level: p.level, videoSec: p.videoSec, exerciseSec: p.format === 'F' ? p.videoSec : p.exerciseSec, realtime: p.format === 'F', withStatement: false, excl: [], equip: [], onlyApproved: false, engine: true },
+    result: { title: (r.finalReview && r.finalReview.name) || (r.leit || {}).title || 'Movement-Engine-Idee', idea: r.finalDescription || (r.leit || {}).idea || '',
+      moves: (res.items || []).map(x => ({ id: x.id, variant: x.variant, side: x.side, dose: x.dose, clip: x.clip != null ? x.clip : null, label: '' })), hook: '', hooks: [], caption: '', hashtags: [], engineRun: true },
+    saved: true, practical: 'nicht getestet', ki: true };
+}
+const lpIdeaOf = (s, runId) => (s.labIdeas || []).find(i => i.runId === runId) || null;
+// Idee anlegen, falls noch keine existiert (nie doppelt). Bestehende Ideen werden nicht gekürzt.
+const lpEnsureIdea = (s, r) => lpIdeaOf(s, r.id) ? s : { ...s, labIdeas: [lpIdeaFromRun(r), ...(s.labIdeas || [])] };
+// Produktionsübernahme: vorhandene Idee und vorhandenes Piece wiederverwenden
+function lpToProduction(s, r) {
+  const s1 = lpEnsureIdea(s, r), idea = lpIdeaOf(s1, r.id);
+  const exist = LABI.linkOf(s1, r.id).pieces.find(c => !c.variantOf || c.labRunId === r.id);
+  if (exist) return s1.labIdeas.some(i => i.id === idea.id && i.pieceId) ? s1 : { ...s1, labIdeas: s1.labIdeas.map(i => i.id === idea.id ? { ...i, pieceId: exist.id } : i) };
+  const n = labToPiece(idea, s1, { labRunId: r.id, evidence: 'JOGA Movement Engine (' + (r.engineVersion || LABI.UNKNOWN) + '), Lauf ' + r.id + '. Texte folgen mit dem Text-Schritt. Praktisch noch nicht getestet.' });
+  return { ...s1, content: [...(s1.content || []), n], labIdeas: s1.labIdeas.map(i => i.id === idea.id ? { ...i, pieceId: n.id } : i) };
+}
+
+function LpActions({ r, state, update, gotoContent, openIdea }) {
+  const st = LABI.statusOf(state, r.id), idea = st.idea;
+  const piece = st.pieces.find(c => !c.variantOf) || st.pieces[0];
+  const disc = st.status === 'Verworfen';
+  const res = r.result, other = r.revision ? ((r.selection || {}).pick === 'revision' ? r.draft : r.revision) : null;
+  const versions = [{ seq: LABI.seqKey(res.items), kind: 'original', label: 'Finale Sequenz', items: LABI.compactItems(res.items) }];
+  if (other && other.items) versions.push({ seq: LABI.seqKey(other.items), kind: 'alternativ', label: (r.selection || {}).pick === 'revision' ? 'Ursprünglicher Entwurf' : 'Revision (nicht gewählt)', items: LABI.compactItems(other.items) });
+  return <div data-lp-actions className="card slim" style={{ marginTop: 10, borderColor: 'var(--accent)' }}>
+    <div className="row between" style={{ margin: 0 }}><b>Weiter mit diesem Ergebnis</b><span className="tag" data-lp-pstatus>{st.status}{disc && st.reached !== 'Generiert' ? ' (zuvor: ' + st.reached + ')' : ''}</span></div>
+    <div className="row wrap" style={{ marginTop: 6, gap: 6 }}>
+      {idea ? <Btn small onClick={() => openIdea && openIdea(idea.id)}>Als Idee gespeichert ✓{openIdea ? ' – öffnen' : ''}</Btn>
+        : <Btn small kind="primary" data-lp-save onClick={() => update(s => lpEnsureIdea(s, r))}>Als Idee speichern</Btn>}
+      {piece ? <Btn small onClick={() => gotoContent && gotoContent(piece.id)}>Im Produktionsplan öffnen{st.pieces.length > 1 ? ' (' + st.pieces.length + ' Pieces)' : ''}</Btn>
+        : <Btn small data-lp-prod onClick={() => update(s => lpToProduction(s, r))}>In Produktion übernehmen</Btn>}
+      {disc ? <Btn small onClick={() => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, r.id, { id: uid(), at: new Date().toISOString(), level: 'status', value: 'aktiv' }) }))}>Verwerfen aufheben</Btn>
+        : <Btn small data-lp-discard onClick={() => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, r.id, { id: uid(), at: new Date().toISOString(), level: 'status', value: 'verworfen' }) }))}>Verwerfen</Btn>}
+    </div>
+    {piece && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Produktionsstatus wird aus dem Content-Plan abgeleitet ({piece.status}). Texte (Hook, Caption) folgen mit dem Text-Schritt.</div>}
+    <LpFeedback runId={r.id} format={r.params.format} versions={versions} idea={idea} state={state} update={update} />
+  </div>;
+}
+
+const lpStatusEvent = (update, runId, value) => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, runId, { id: uid(), at: new Date().toISOString(), level: 'status', value }) }));
+// Bewertung und Status einer gespeicherten Engine-Idee (gleiche Ablage wie direkt nach der Generierung)
+function LpIdeaPanel({ idea, state, update }) {
+  const run = LABI.allRuns(state).find(x => x.id === idea.runId);
+  const st = LABI.statusOf(state, idea.runId);
+  const versions = [{ seq: run ? run.seq : idea.seq, kind: 'original', label: 'Generierte Sequenz', items: run ? run.items : null }];
+  if (run && run.altSeq) versions.push({ seq: run.altSeq, kind: 'alternativ', label: run.altKind, items: null });
+  return <div className="card slim" data-lp-ideapanel style={{ marginTop: 8, borderColor: 'var(--accent)' }}>
+    <div className="row between" style={{ margin: 0 }}><b>JOGA Movement Engine</b><span className="tag">{st.status}</span></div>
+    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Engine-Version {idea.engineVersion || LABI.UNKNOWN}{run ? ' · ' + (run.created || '').slice(0, 10) + ' · ' + run.status + (run.totalCost != null ? ' · ' + lpCt(run.totalCost) : '') : ''}. – Zeiten und Prüfhinweise weiter unten stammen aus dem bisherigen Prüfmodell der Ideenansicht; maßgeblich für INSIGHTS sind die Laufdaten. Änderst du unten Bewegungen oder Dosen, gilt das als angepasste Fassung.</div>
+    <div className="row wrap" style={{ marginTop: 4 }}>{st.status === 'Verworfen' ? <Btn small onClick={() => lpStatusEvent(update, idea.runId, 'aktiv')}>Verwerfen aufheben</Btn> : <Btn small onClick={() => lpStatusEvent(update, idea.runId, 'verworfen')}>Verwerfen</Btn>}</div>
+    <LpFeedback runId={idea.runId} format={idea.params.format} versions={versions} idea={idea} state={state} update={update} />
+  </div>;
+}
+
+// Bewertung: schnell, optional, jederzeit änderbar. Jede Änderung ist ein neues Ereignis (Historie bleibt).
+function LpFeedback({ runId, format, versions, idea, state, update }) {
+  const evs = LABI.events(state, runId);
+  const vs = versions.slice();
+  if (idea && idea.result && LABI.seqKey(idea.result.moves) !== vs[0].seq && !vs.some(v => v.seq === LABI.seqKey(idea.result.moves))) vs.push({ seq: LABI.seqKey(idea.result.moves), kind: 'angepasst', label: 'In der Idee bearbeitete Fassung', items: LABI.compactItems(idea.result.moves) });
+  const [vi, setVi] = useState(0);
+  const v = vs[Math.min(vi, vs.length - 1)];
+  const curC = LABI.latest(evs, 'creative', e => e.seq === v.seq);
+  const [crit, setCrit] = useState(null), [note, setNote] = useState(null);
+  const critNow = crit != null ? crit : (curC ? curC.critique || [] : []), noteNow = note != null ? note : (curC ? curC.note || '' : '');
+  const add = (ev) => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, runId, { id: uid(), at: new Date().toISOString(), seq: v.seq, seqKind: v.kind, ...ev }) }));
+  const saveC = (value) => { add({ level: 'creative', value, critique: critNow, note: noteNow }); setCrit(null); setNote(null); };
+  const dirtyC = curC && (crit != null || note != null);
+  // Praktisch: unabhängig von der kreativen Bewertung; Bezug auf generierte oder angepasste Fassung
+  const curP = LABI.latest(evs, 'practical');
+  const [pr, setPr] = useState(null);
+  const prNow = pr || { value: curP ? curP.value : 'offen', adapted: curP ? curP.seqKind === 'angepasst' : false, actualSec: curP ? curP.actualSec || '' : '', changedMoves: curP ? curP.changedMoves || '' : '', changedDoses: curP ? curP.changedDoses || '' : '', transitionIssues: curP ? curP.transitionIssues || '' : '', note: curP ? curP.note || '' : '' };
+  const setP = (k, x) => setPr({ ...prNow, [k]: x });
+  const adaptedIdea = vs.find(x => x.kind === 'angepasst');
+  const saveP = () => { const a = prNow.adapted;
+    add({ level: 'practical', value: prNow.value, seq: a ? (adaptedIdea ? adaptedIdea.seq : 'angepasst:' + vs[0].seq) : vs[0].seq, seqKind: a ? 'angepasst' : 'original', items: a && adaptedIdea ? adaptedIdea.items : undefined, basedOn: vs[0].seq,
+      actualSec: prNow.actualSec === '' ? null : +prNow.actualSec, changedMoves: prNow.changedMoves, changedDoses: prNow.changedDoses, transitionIssues: prNow.transitionIssues, note: prNow.note }); setPr(null); };
+  const fields = LABI.practicalFieldsFor(format), crits = LABI.critiqueFor(format);
+  const time = (e) => (e.at || '').slice(0, 16).replace('T', ' ');
+  return <div data-lp-feedback style={{ marginTop: 8 }}>
+    {vs.length > 1 && <div className="row wrap" style={{ margin: '2px 0 4px' }}><span className="meta">Bewertete Fassung</span>{vs.map((x, i) => <Tag key={x.seq} on={i === vi} onClick={() => { setVi(i); setCrit(null); setNote(null); }}>{x.label}</Tag>)}</div>}
+    <div className="meta">Deine Bewertung{v.kind !== 'original' ? ' · ' + v.label + ' (zählt nicht als Bewertung der generierten Sequenz)' : ''}{!curC ? ' · noch unbewertet' : ' · ' + time(curC)}</div>
+    <div className="row wrap" style={{ margin: '4px 0' }} data-lp-creative>{LABI.CREATIVE.map(([k, l]) => <Tag key={k} on={curC && curC.value === k} onClick={() => saveC(k)}>{l}</Tag>)}</div>
+    <details data-lp-crit><summary className="meta">Kritikpunkte und Notiz (optional){critNow.length ? ' · ' + critNow.length + ' gewählt' : ''}</summary>
+      <div className="row wrap" style={{ margin: '4px 0' }}>{crits.map(([k, l]) => <Tag key={k} on={critNow.includes(k)} onClick={() => setCrit(critNow.includes(k) ? critNow.filter(x => x !== k) : [...critNow, k])}>{l}</Tag>)}</div>
+      <textarea rows={2} value={noteNow} placeholder="Notiz (optional)" onChange={e => setNote(e.target.value)} style={{ width: '100%' }} />
+      {!curC && (crit != null || note != null) && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Wird mit der Bewertung oben gespeichert.</div>}
+      {dirtyC && <Btn small onClick={() => saveC(curC.value)}>Ergänzung speichern</Btn>}
+    </details>
+    <div className="meta" style={{ marginTop: 8 }}>Praktisch ausprobiert{curP ? ' · ' + time(curP) + (curP.seqKind === 'angepasst' ? ' · angepasste Fassung' : '') : ''}</div>
+    <div className="row wrap" style={{ margin: '4px 0' }} data-lp-practical>{LABI.PRACTICAL.map(([k, l]) => <Tag key={k} on={prNow.value === k} onClick={() => setP('value', k)}>{l}</Tag>)}</div>
+    {prNow.value !== 'offen' && <div data-lp-practical-detail>
+      <label className="meta" style={{ display: 'flex', gap: 6, alignItems: 'center', textTransform: 'none', letterSpacing: 0 }}><input type="checkbox" checked={prNow.adapted} onChange={e => setP('adapted', e.target.checked)} style={{ width: 18, height: 18 }} /> Ich habe eine angepasste Fassung ausprobiert{adaptedIdea ? ' (bearbeitete Idee wird als Fassung gespeichert)' : ''}</label>
+      {fields.includes('actualSec') && <label className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Tatsächliche Dauer (Sek.) <input type="number" value={prNow.actualSec} onChange={e => setP('actualSec', e.target.value)} style={{ width: 80 }} /></label>}
+      {fields.includes('changedMoves') && <input value={prNow.changedMoves} placeholder="Geänderte Bewegungen (optional)" onChange={e => setP('changedMoves', e.target.value)} />}
+      {fields.includes('changedDoses') && <input value={prNow.changedDoses} placeholder="Geänderte Dosierungen (optional)" onChange={e => setP('changedDoses', e.target.value)} />}
+      {fields.includes('transitionIssues') && <input value={prNow.transitionIssues} placeholder="Probleme bei Übergängen (optional)" onChange={e => setP('transitionIssues', e.target.value)} />}
+      <textarea rows={2} value={prNow.note} placeholder="Persönliche Anmerkungen (optional)" onChange={e => setP('note', e.target.value)} style={{ width: '100%' }} />
+    </div>}
+    {pr && <Btn small kind="primary" data-lp-psave onClick={saveP}>Praktische Erfahrung speichern</Btn>}
+    {evs.length > 0 && <details style={{ marginTop: 6 }} data-lp-history><summary className="meta">Bewertungshistorie ({evs.length})</summary><div style={{ fontSize: 12 }}>{evs.slice().reverse().map(e => <div key={e.id}>{time(e)} · {e.level === 'creative' ? 'Kreativ: ' + LABI.label(LABI.CREATIVE, e.value) + ((e.critique || []).length ? ' · ' + e.critique.map(c => LABI.label(LABI.CRITIQUE, c)).join(', ') : '') : e.level === 'practical' ? 'Praktisch: ' + LABI.label(LABI.PRACTICAL, e.value) + (e.actualSec ? ' · ' + e.actualSec + ' Sek.' : '') : 'Status: ' + e.value}{e.seqKind && e.seqKind !== 'original' ? ' · ' + LABI.SEQ_KIND[e.seqKind] : ''}{e.note ? ' · „' + e.note + '“' : ''}</div>)}</div></details>}
   </div>;
 }
 
@@ -287,8 +403,15 @@ function LpReview({ rv1, title }) {
   </div>;
 }
 
-function LpSeq({ res, r, rv }) {
+function LpSeq({ res, r, rv, compact }) {
   const pct = (x) => Math.round(x * 100) + ' %';
+  if (compact) return <div data-lp-seqc>
+    <div style={{ fontSize: 14, marginTop: 4 }}>{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
+      return <div key={i} style={{ marginTop: 4 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
+        <b>{i + 1}. {m ? m.name : x.id}{labSideName(x, m)}</b> – {m ? lpDose(m, r.params, x) : ''}</div>; })}</div>
+    {!res.valid && res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
+    <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{res.valid ? 'Technisch gültig' : 'Nicht gültig'} · Trainingsdauer {labMin(res.quality.trainSec)} (Ziel {labMin(lpTarget(r.params))}){r.params.format === 'F' ? '' : ' · Video geplant ' + labMin(res.videoSec)}{(res.repairs.length + (res.doseChanges || []).length) ? ' · ' + res.repairs.length + ' Reparaturen, ' + (res.doseChanges || []).length + ' Dosisanpassungen (Details unten)' : ''}</div>
+  </div>;
   return <div>
       <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>({res.chosen})</span>
       <div style={{ fontSize: 13, marginTop: 2 }}><span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Begründung der KI zum Entwurf{((res.doseChanges || []).length + res.repairs.length + res.flags.filter(f => f.metric === 'funktion').length) ? ' (bezieht sich auf den Entwurf, Abweichungen siehe unten)' : ''}: </span>{res.choreo.realization}</div>

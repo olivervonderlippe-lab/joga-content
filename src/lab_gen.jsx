@@ -322,7 +322,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
   const piece = idea.pieceId && state.content.find(c => c.id === idea.pieceId);
   const toPlan = () => {
     if (piece) { gotoContent(piece.id); return; }
-    const n = labToPiece(idea, state);
+    const n = labToPiece(idea, state, idea.runId ? { labRunId: idea.runId } : {});
     update(s => ({ ...s, content: [...s.content, n], labIdeas: (s.labIdeas || []).map(i => i.id === idea.id ? { ...i, pieceId: n.id } : i) }));
     setIdea({ ...idea, pieceId: n.id, saved: true });
   };
@@ -356,7 +356,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       {r.completedFrom && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Texte nachträglich ergänzt ({r.completedFrom}).</div>}
       {v && <div className="row wrap" style={{ marginTop: 6 }} data-lab-times>
         <span className="tag on" data-lab-video>Video ca. {labMin(v.videoSec)}{p.videoSec ? ' (Ziel ' + p.videoSec + ' Sek.)' : ''}</span><span className="tag on" data-lab-ex>Übung ca. {labMin(v.exerciseSec)}{!p.realtime && p.exerciseSec ? ' (Ziel ' + labMin(p.exerciseSec) + ')' : ''}</span>
-        <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span><span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>
+        <span className="tag" style={{ borderColor: LAB_STATUS_COL[v.status], color: LAB_STATUS_COL[v.status] }} data-lab-valid>{v.label}</span>{!idea.runId && <span className="tag">Praktisch: {idea.practical || 'nicht getestet'}</span>}
       </div>}
       {vLive && !r.timeSnap && <div className="meta" data-lab-legacytime style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Für diese ältere Idee wurden keine Zeiten gespeichert. Angezeigt wird die Berechnung nach aktuellem Zeitmodell. <button className="btn btn-sm" onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Diese Zeiten festhalten</button></div>}
       {snapDiff && <div className="meta" data-lab-snapdiff style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4, color: '#c9a227' }}>Gespeicherter Zeitstand ({(r.timeSnap.at || '').slice(0, 10)}). Nach aktuellem Zeitmodell wären es {vLive.exerciseSec} Sek. Übung / {vLive.videoSec} Sek. Video. <button className="btn btn-sm" data-lab-snapupdate onClick={() => setIdea({ ...idea, result: { ...r, timeSnap: labSnap(vLive) } })}>Zeiten aktualisieren</button></div>}
@@ -438,7 +438,7 @@ function LabResult({ idea, state, update, setIdea, gotoContent, onSave }) {
       <Btn small onClick={() => setShoot(true)}>Drehansicht</Btn>
       <Btn small onClick={toPlan}>{piece ? 'Im Produktionsplan öffnen' : 'In Produktionsplan übernehmen'}</Btn>
       {piece && <Btn small onClick={trial}>{busy === 'trial' ? '…' : 'Trial-Reel-Variante (neue Hook)'}</Btn>}
-      <select value={idea.practical || 'nicht getestet'} onChange={e => setIdea({ ...idea, practical: e.target.value })} style={{ width: 'auto' }}>{['nicht getestet', 'praktisch getestet', 'überarbeitet', 'freigegeben'].map(x => <option key={x}>{x}</option>)}</select>
+      {!idea.runId && <select value={idea.practical || 'nicht getestet'} onChange={e => setIdea({ ...idea, practical: e.target.value })} style={{ width: 'auto' }}>{['nicht getestet', 'praktisch getestet', 'überarbeitet', 'freigegeben'].map(x => <option key={x}>{x}</option>)}</select>}
     </div>
   </div>;
 }
@@ -517,19 +517,19 @@ function LabGenerate({ state, update, gotoContent, start }) {
   </div>;
 }
 
-function LabIdeas({ state, update, gotoContent }) {
-  const [open, setOpen] = useState(null);
+function LabIdeas({ state, update, gotoContent, initial }) {
+  const [open, setOpen] = useState(initial || null);
   const ideas = state.labIdeas || [];
   const cur = open && ideas.find(i => i.id === open);
   const setIdea = (it) => update(s => ({ ...s, labIdeas: (s.labIdeas || []).map(i => i.id === it.id ? it : i) }));
-  if (cur) return <div><Btn small onClick={() => setOpen(null)}>← Alle Ideen</Btn><LabResult idea={cur} state={state} update={update} setIdea={setIdea} gotoContent={gotoContent} onSave={() => setIdea({ ...cur, saved: true })} /></div>;
+  if (cur) return <div><Btn small onClick={() => setOpen(null)}>← Alle Ideen</Btn>{cur.runId && <LpIdeaPanel idea={cur} state={state} update={update} />}<LabResult idea={cur} state={state} update={update} setIdea={setIdea} gotoContent={gotoContent} onSave={() => setIdea({ ...cur, saved: true })} /></div>;
   return <div data-lab-ideas>
     {ideas.length === 0 && <div className="hint">Noch nichts gespeichert.</div>}
     {ideas.map(i => <div key={i.id} className="card slim" style={{ marginTop: 6, cursor: 'pointer' }} onClick={() => setOpen(i.id)}>
       <div className="hook">{i.result.title}</div>
-      <div className="meta">{labFmtLabel(i.params)} · {(i.created || '').slice(0, 10)} · {i.practical}{i.pieceId ? ' · im Produktionsplan' : ''}</div>
+      <div className="meta">{labFmtLabel(i.params)} · {(i.created || '').slice(0, 10)} · {i.runId ? 'Movement Engine · ' + LABI.statusOf(state, i.runId).status : i.practical + (i.pieceId ? ' · im Produktionsplan' : '')}</div>
       <div className="row" style={{ marginTop: 4 }} onClick={e => e.stopPropagation()}>
-        <Btn small onClick={() => { const n = { ...JSON.parse(JSON.stringify(i)), id: uid(), created: new Date().toISOString(), pieceId: null, result: { ...i.result, title: i.result.title + ' (Kopie)' } }; update(s => ({ ...s, labIdeas: [n, ...(s.labIdeas || [])] })); }}>Duplizieren</Btn>
+        <Btn small onClick={() => { const n = { ...JSON.parse(JSON.stringify(i)), id: uid(), created: new Date().toISOString(), pieceId: null, runId: undefined, fromRunId: i.runId || i.fromRunId, result: { ...i.result, title: i.result.title + ' (Kopie)' } }; update(s => ({ ...s, labIdeas: [n, ...(s.labIdeas || [])] })); }}>Duplizieren</Btn>
         <Btn small onClick={() => { if (confirm('Idee löschen?')) update(s => ({ ...s, labIdeas: (s.labIdeas || []).filter(x => x.id !== i.id) })); }}>Löschen</Btn>
       </div>
     </div>)}
@@ -556,6 +556,8 @@ function LabCosts({ state }) {
     <div style={{ marginTop: 8 }}>Dieser Monat: <b>{m.length}</b> Aufrufe ({ideas} Generierungen) · <b>{eur(sum(m))}</b></div>
     <div>Pro Generierung im Schnitt: {ideas ? ct(sum(gen) / ideas) : '–'} ($), inklusive zweiter Versuche, Überarbeitungen und Wiederholungen nach Abschneiden</div>
     <div>Hochrechnung Monat: {eur(sum(m) / days * 30)}</div>
+    {(() => { const er = LABI.allRuns(state).filter(x => (x.created || '').slice(0, 7) === month); const c = er.reduce((t, x) => t + (x.totalCost || 0), 0);
+      return <div data-lab-enginecost style={{ marginTop: 4 }}>Movement Engine diesen Monat: <b>{er.length}</b> Läufe · <b>{eur(c)}</b> <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>(aus den Laufprotokollen; in den Zahlen oben nicht enthalten)</span></div>; })()}
     <div className="meta" style={{ marginTop: 8 }}>Nach Phase (dieser Monat)</div>
     <div data-lab-phases>{Object.entries(phases).sort((a, b) => b[1].c - a[1].c).map(([k, x]) => <div key={k} className="row between" style={{ margin: 0, fontSize: 13 }}><span>{k}</span><span>{x.n}× · {ct(x.c)}</span></div>)}</div>
     {(state.labLog || []).length > 0 && <details style={{ marginTop: 6 }}><summary className="meta">Fehlerprotokoll ({state.labLog.length})</summary>{state.labLog.slice(0, 10).map((l, i) => <div key={i} className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{(l.at || '').slice(0, 16).replace('T', ' ')} · {l.type} · {LAB_STAGE[l.stage] || l.stage}: {l.error}{l.stopReason ? ' · stop_reason ' + l.stopReason : ''}</div>)}</details>}
