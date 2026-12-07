@@ -6811,8 +6811,8 @@ function PinGate({ onDone }) {
   return (
     <div className="gate">
       <div className="logo">JOGA</div>
-      <p>Content-Board. PIN eingeben.</p>
-      <input type="password" inputMode="numeric" value={pin} onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === 'Enter' && onDone(pin)} autoFocus />
+      <p>Content-Board. PIN oder Passphrase eingeben.</p>
+      <input type="password" autoComplete="current-password" autoCapitalize="off" value={pin} onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === 'Enter' && onDone(pin)} autoFocus />
       <Btn kind="primary" onClick={() => onDone(pin)}>Öffnen</Btn>
     </div>
   );
