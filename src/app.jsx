@@ -6786,10 +6786,13 @@ function SyncBanner({ s, open, setOpen }) {
 const bkTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
 const saveText = (text, name) => { const b = new Blob([text], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
 function BackupsPanel({ s }) {
-  const [list, setList] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null);
-  const refresh = async () => { try { setList(await api.backupList()); } catch (e) { setMsg('Liste nicht abrufbar: ' + e.message); } };
+  const [list, setList] = useState(null), [listErr, setListErr] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null);
+  // Ein Fehler beim Abrufen wird als Fehler angezeigt, nie als „Noch keine Backups“
+  const refresh = async () => { try { const l = await api.backupList(); setList(l); setListErr(null); return l; } catch (e) { setListErr(e.message); return null; } };
   useEffect(() => { refresh(); }, []);
-  const create = async () => { setBusy(true); setMsg(null); try { const r = await api.backupCreate(); setMsg('Backup erstellt und geprüft: ' + r.id); await refresh(); } catch (e) { setMsg('Backup fehlgeschlagen: ' + e.message); } setBusy(false); };
+  // Nach dem Erstellen prüfen, ob das Backup in der Liste steht; sonst ausdrücklich melden
+  const create = async () => { setBusy(true); setMsg(null); try { const r = await api.backupCreate(); const l = await refresh();
+    setMsg(l && l.backups.some(x => x.key === r.key) ? 'Backup erstellt, geprüft und in der Liste: ' + r.id : 'Backup erstellt und geprüft (' + r.id + '), erscheint aber nicht in der Liste. Bitte „Liste neu laden“ und den Fehler melden.'); } catch (e) { setMsg('Backup fehlgeschlagen: ' + e.message); } setBusy(false); };
   // Nur geprüfte Backups werden gespeichert; ein beschädigtes Backup liefert keine Datei, sondern eine Fehlermeldung
   const download = async (it) => { setMsg(null); try { const r = await api.backupText(it.key); saveText(r.text, 'joga-backup-' + (it.env || api.env) + '-' + it.id.replace(/\//g, '-') + '.json'); setMsg('Heruntergeladen und geprüft: ' + it.kindLabel + ' ' + bkTime(it.createdAt)); } catch (e) { setMsg(e.code === 'corrupt' ? 'Nicht heruntergeladen. ' + e.message + ' Bitte ein anderes Backup verwenden oder ein neues erstellen.' : 'Download fehlgeschlagen: ' + e.message); } };
   const del = async (it) => { if (!window.confirm('Backup „' + it.kindLabel + ' ' + bkTime(it.createdAt) + '“ endgültig löschen?')) return; const a = await s.askAdmin('Backup löschen'); if (!a) return; try { await api.backupDelete(it.key, a); setMsg('Gelöscht.'); await refresh(); } catch (e) { setMsg('Nicht gelöscht: ' + e.message); } };
@@ -6802,8 +6805,10 @@ function BackupsPanel({ s }) {
     <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Backup jetzt erstellen</button>
       {list && list.restoreAllowed && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
-    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? 'lädt …' : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid rgba(255,255,255,0.15)', padding: '4px 0' }}>
-      <b>{it.kindLabel}</b> · {bkTime(it.createdAt)} · Revision {it.rev} · {Math.round((it.bytes || 0) / 1024)} KB · {it.content} Pieces
+    {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Liste neu laden</button></div>}
+    {listErr && <div data-bk-listerr style={{ color: '#ffb4a0', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Erneut versuchen</button></div>}
+    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid rgba(255,255,255,0.15)', padding: '4px 0' }}>
+      <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces'}
       <div><button className="btn btn-sm" onClick={() => download(it)} style={{ color: '#fff', borderColor: '#fff' }}>Herunterladen</button>
         {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Wiederherstellen …</button>}
         {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>

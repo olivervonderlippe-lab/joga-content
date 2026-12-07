@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { makeHandler } from '../netlify/functions/data.mjs';
 import { makeBackupHandler } from '../netlify/functions/backup.mjs';
-import { verifyBackup, sha256, KEEP, FORMAT_VERSION } from '../netlify/lib/backup.mjs';
+import { verifyBackup, sha256, KEEP, FORMAT_VERSION, storeFactory } from '../netlify/lib/backup.mjs';
 
 process.env.APP_PIN = '1234'; process.env.ADMIN_PIN = 'admin-geheim';
 let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
@@ -233,5 +233,49 @@ await t('Download: beschädigtes oder verändertes Backup wird nicht als Datei a
     s.data['joga-backups-test'][k] = text;
     const r = await bk(s, PREVIEW, c, 'action=download&key=' + encodeURIComponent(k)); const b = await r.json();
     assert.equal(r.status, 422, name); assert.equal(b.code, 'corrupt'); assert.match(b.error, /beschädigt/); assert.ok(!r.headers.get('content-disposition'), name + ': keine Datei'); }
+});
+
+// ---------- Abnahmefehler 07.12.: Backup erstellt, Liste leer ----------
+// Nachbildung des Verhaltens von @netlify/blobs (main.js/getFinalRequest): Ohne consistency-Angabe gilt die des Stores
+// (Standard „eventual“) und Lesezugriffe laufen über den Edge-Cache; list() kennt keine eigene consistency-Option.
+// Der Cache hält die erste Antwort je Anfrage bis zu 60 s; schreiben geht immer an den Ursprung.
+function netlifyLike() {
+  const origin = mem(); const cache = new Map(); const opened = [];
+  const blobStore = (arg) => { const name = typeof arg === 'string' ? arg : arg.name; const storeCons = (typeof arg === 'object' && arg.consistency) || 'eventual'; opened.push({ name, consistency: storeCons });
+    const o = origin.getStore(name);
+    const read = (op, key, cons, fn) => { if ((cons || storeCons) === 'strong') return fn(); const ck = name + '|' + op + '|' + key; if (!cache.has(ck)) cache.set(ck, fn()); return cache.get(ck); };
+    return { ...o, get: (k, opt) => read('get', k, opt && opt.consistency, () => o.get(k)), getMetadata: (k, opt) => read('head', k, opt && opt.consistency, () => o.getMetadata(k)),
+      getWithMetadata: (k, opt) => read('getm', k, opt && opt.consistency, () => o.getWithMetadata(k)), list: (opt = {}) => read('list', opt.prefix || '', undefined, () => o.list(opt)) }; };
+  return { origin, blobStore, opened };
+}
+const flow = async (factory) => {
+  const n = netlifyLike(); const getStore = factory(n.blobStore); n.origin.getStore('joga-content-test'); n.origin.data['joga-content-test']['state.json'] = DOC('L'); n.origin.meta['joga-content-test']['state.json'] = { etag: '"alt"', metadata: { rev: 1 } };
+  const h = makeBackupHandler(getStore, { now: () => new Date('2026-12-07T15:31:19Z') }); const c = ctx();
+  const r0 = await (await h(new Request(PREVIEW + 'backup?action=list', { headers: H }), c)).json(); // Liste beim Öffnen der Speicheranzeige
+  const cr = await (await h(new Request(PREVIEW + 'backup?action=create', { method: 'POST', headers: H }), c)).json();
+  const r1 = await (await h(new Request(PREVIEW + 'backup?action=list', { headers: H }), c)).json();
+  return { r0, cr, r1, stored: Object.keys(n.origin.data['joga-backups-test'] || {}), opened: n.opened };
+};
+await t('Abnahmefehler reproduziert: Store ohne consistency → Backup gespeichert, Liste bleibt leer', async () => {
+  const x = await flow((bs) => (name) => bs(name));
+  assert.equal(x.r0.count, 0); assert.ok(x.cr.ok); assert.ok(x.stored.includes(x.cr.key), 'Backup dauerhaft im Ursprung');
+  assert.equal(x.r1.count, 0, 'Fehlerbild: Liste aus dem Cache, leer');
+});
+await t('Behoben: Backup-Stores stark konsistent → Liste zeigt das neue Backup sofort, mit vollständigen Angaben', async () => {
+  const x = await flow(storeFactory);
+  assert.equal(x.r0.count, 0); assert.ok(x.cr.ok); assert.ok(x.stored.includes(x.cr.key));
+  assert.equal(x.r1.count, 1); const it = x.r1.backups[0]; assert.equal(it.key, x.cr.key); assert.equal(it.kind, 'manual'); assert.ok(!it.metaMissing); assert.equal(it.content, 1);
+  assert.ok(x.opened.filter(o => o.name.startsWith('joga-backups')).every(o => o.consistency === 'strong'));
+  assert.ok(x.opened.filter(o => o.name === 'joga-content-test' || o.name === 'joga-auth').every(o => o.consistency === 'eventual'), 'andere Stores unverändert');
+});
+await t('Listenfehler wird als Fehler gemeldet, nicht als leere Liste; fehlende Metadaten blenden kein Backup aus', async () => {
+  const s = mem(); seedTest(s, DOC('L')); const c = ctx();
+  const k = (await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json()).key;
+  const broken = (name) => { const st = s.getStore(name); return name.startsWith('joga-backups') ? { ...st, list: async () => { throw new Error('502 vom Blob-Dienst'); } } : st; };
+  const r = await makeBackupHandler(broken)(new Request(PREVIEW + 'backup?action=list', { headers: H }), ctx());
+  assert.equal(r.status, 502); assert.match((await r.json()).error, /nicht abrufbar/);
+  const nometa = (name) => { const st = s.getStore(name); return name.startsWith('joga-backups') ? { ...st, getMetadata: async () => null } : st; };
+  const l = await (await makeBackupHandler(nometa)(new Request(PREVIEW + 'backup?action=list', { headers: H }), ctx())).json();
+  assert.equal(l.count, 1); assert.equal(l.backups[0].key, k); assert.equal(l.backups[0].metaMissing, true); assert.equal(l.backups[0].kind, 'manual');
 });
 console.log(pass + ' Tests bestanden');

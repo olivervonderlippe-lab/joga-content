@@ -4,7 +4,7 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
-import { BK_BASE, KINDS, DELETABLE, verifyBackup, backupEntry, setStatus } from '../lib/backup.mjs';
+import { BK_BASE, KINDS, DELETABLE, verifyBackup, backupEntry, setStatus, storeFactory } from '../lib/backup.mjs';
 
 const DATA_BASE = 'joga-content', KEY = 'state.json';
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -25,12 +25,19 @@ export function makeBackupHandler(getStore, opts = {}) {
     const commit = process.env.COMMIT_REF || '';
 
     if (req.method === 'GET' && action === 'list') {
-      const { blobs } = await bstore.list({ prefix: 'backups/' });
+      // Fehler werden als Fehler gemeldet, nie als leere Liste. Ein Backup ohne lesbare Metadaten erscheint trotzdem (Art aus dem Schlüssel).
+      let blobs;
+      try { ({ blobs } = await bstore.list({ prefix: 'backups/' })); } catch (e) { return json({ error: 'Backup-Liste nicht abrufbar: ' + (e && e.message || e), code: 'list-failed' }, 502, env); }
       const items = [];
-      for (const b of blobs) { const m = await bstore.getMetadata(b.key); if (m) items.push({ key: b.key, ...m.metadata, kindLabel: KINDS[(m.metadata || {}).kind] || '', deletable: DELETABLE.includes((m.metadata || {}).kind) }); }
+      for (const b of blobs) {
+        const kind = b.key.split('/')[1];
+        let m = null; try { m = await bstore.getMetadata(b.key, STRONG); } catch (e) { m = null; }
+        const md = (m && m.metadata) || {};
+        items.push({ key: b.key, kind, id: b.key.replace(/^backups\//, '').replace(/\.json$/, ''), ...md, kindLabel: KINDS[md.kind || kind] || kind, deletable: DELETABLE.includes(md.kind || kind), metaMissing: !m || !md.kind });
+      }
       items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       let status = {}; try { status = JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); } catch (e) { status = {}; }
-      return json({ env, backups: items, status, restoreAllowed: env === 'test' }, 200, env);
+      return json({ env, backups: items, count: items.length, status, restoreAllowed: env === 'test' }, 200, env);
     }
 
     if (req.method === 'POST' && action === 'create') {
@@ -97,5 +104,5 @@ export function makeBackupHandler(getStore, opts = {}) {
   };
 }
 
-export default makeBackupHandler((name) => blobStore(name));
+export default makeBackupHandler(storeFactory(blobStore));
 export const config = { path: '/api/backup', rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ['ip', 'domain'] } };

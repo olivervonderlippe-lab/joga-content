@@ -7,7 +7,7 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
-import { BK_BASE, backupEntry, dailyBeforeWrite, setStatus } from '../lib/backup.mjs';
+import { BK_BASE, backupEntry, dailyBeforeWrite, setStatus, storeFactory } from '../lib/backup.mjs';
 
 // Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
 // onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
@@ -119,7 +119,7 @@ export function mergeKeepReview(live, test) {
   return { data, kept, conflicts };
 }
 
-export default makeHandler((name) => blobStore(name));
+export default makeHandler(storeFactory(blobStore));
 
 // Netlify-Rate-Limiting (alle Tarife): grobe Bremse je IP-Adresse vor der Function. Fehlversuche begrenzt zusätzlich auth.mjs.
 export const config = { path: '/api/data', rateLimit: { windowLimit: 120, windowSize: 60, aggregateBy: ['ip', 'domain'] } };

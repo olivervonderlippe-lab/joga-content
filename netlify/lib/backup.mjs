@@ -15,6 +15,11 @@ export const DELETABLE = ['manual', 'pre-restore', 'pre-seed'];
 export const REQUIRED = ['content', 'reels'];
 const STRONG = { consistency: 'strong' };
 
+// Backup-Stores immer stark konsistent öffnen. Ursache des Abnahmefehlers (07.12.2026): Ohne Angabe nutzt @netlify/blobs
+// für list() und getMetadata() den zwischengespeicherten Edge-Zugang (eventual consistency, Aktualisierung bis zu 60 s).
+// Die Liste lieferte so den Stand vor dem Erstellen (leer), obwohl das Backup dauerhaft gespeichert und geprüft war.
+// Mit consistency: 'strong' auf Store-Ebene gehen auch list() und getMetadata() an den nicht zwischengespeicherten Zugang.
+export const storeFactory = (blobStore) => (name) => String(name).startsWith(BK_BASE) ? blobStore({ name, consistency: 'strong' }) : blobStore(name);
 export const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 export const berlinDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
@@ -72,7 +77,7 @@ export async function writeVerified(bstore, b, { onlyIfNew } = {}) {
 // Aufbewahrung: nur nach erfolgreich geprüfter neuer Sicherung aufrufen; entfernt die ältesten über der Anzahl
 export async function prune(bstore, kind) {
   const keep = KEEP[kind]; if (!keep) return { removed: [] };
-  const { blobs } = await bstore.list({ prefix: 'backups/' + kind + '/' });
+  const { blobs } = await bstore.list({ prefix: 'backups/' + kind + '/' }); // stark konsistent über storeFactory
   const keys = blobs.map(b => b.key).sort();
   const remove = keys.slice(0, Math.max(0, keys.length - keep));
   for (const k of remove) await bstore.delete(k);
