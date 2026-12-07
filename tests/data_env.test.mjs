@@ -34,6 +34,9 @@ function memStores(seed = {}) {
     return {
       get: async (k) => (k in data[name] ? data[name][k] : null),
       getWithMetadata: async (k) => (k in data[name] ? { data: data[name][k], ...meta[name][k] } : null),
+      getMetadata: async (k) => (k in data[name] ? { ...meta[name][k] } : null),
+      list: async ({ prefix = '' } = {}) => ({ blobs: Object.keys(data[name]).filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: meta[name][k].etag })), directories: [] }),
+      delete: async (k) => { delete data[name][k]; delete meta[name][k]; },
       set: async (k, v, o) => put(k, v, o),
       setJSON: async (k, v, o) => put(k, JSON.stringify(v), o),
     };

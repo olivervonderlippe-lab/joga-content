@@ -7,6 +7,7 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
+import { BK_BASE, backupEntry, dailyBeforeWrite, setStatus } from '../lib/backup.mjs';
 
 // Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
 // onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
@@ -20,7 +21,8 @@ const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
 const json = (obj, status, env, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', ...extra } });
 const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0, savedAt: (e.metadata || {}).savedAt || null, client: (e.metadata || {}).client || null });
 
-export function makeHandler(getStore) {
+export function makeHandler(getStore, opts = {}) {
+  const clock = opts.now || (() => new Date());
   return async (req, context) => {
     const env = dataEnv(req, context);
     const action = new URL(req.url).searchParams.get('action') || '';
@@ -55,6 +57,11 @@ export function makeHandler(getStore) {
       const base = req.headers.get('x-joga-base-etag') || '';
       if (!base) return json({ error: 'Basisstand fehlt. Bitte App neu laden.', code: 'base-missing' }, 428, env);
       if (base !== prevTag) return json({ error: 'Der Teststand wurde inzwischen geändert. Bitte erst neu laden, dann erneut kopieren.', code: 'conflict', server: prev ? metaOf(prev) : null }, 409, env);
+      // Pflicht: Sicherung des bisherigen Teststands, geprüft. Scheitert sie, wird nicht kopiert.
+      if (prev) {
+        const bk = await backupEntry(getStore(storeName(BK_BASE, env)), prev, { env, kind: 'pre-seed', now: clock(), commit: process.env.COMMIT_REF || '', note: 'vor Kopie aus Live' }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
+        if (!bk.ok) return json({ error: 'Sicherung des Teststands fehlgeschlagen, deshalb nicht kopiert: ' + bk.error, code: 'backup-failed' }, 500, env);
+      }
       const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), prev ? parseOr(prev.data) : null);
       const out = JSON.stringify(data);
       const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
@@ -75,12 +82,18 @@ export function makeHandler(getStore) {
       const rev = Math.max(0, parseInt(req.headers.get('x-joga-rev') || '0', 10) || 0);
       const client = (req.headers.get('x-joga-client') || '').slice(0, 80);
       const cond = base === 'none' ? { onlyIfNew: true } : { onlyIfMatch: base };
+      // Tagessicherung: vor der ersten Änderung des Tages den bisherigen Stand sichern. Ein Fehler blockiert das Speichern nicht,
+      // wird aber gemeldet (Antwort + Status), damit er sichtbar bleibt.
+      const bstore = getStore(storeName(BK_BASE, env));
+      const daily = await dailyBeforeWrite(store, bstore, KEY, { env, now: clock(), commit: process.env.COMMIT_REF || '' });
+      if (!daily.ok) await setStatus(bstore, { lastAutoError: { at: clock().toISOString(), kind: 'daily', error: daily.error } });
+      else if (daily.created) await setStatus(bstore, { lastAutoError: null, lastDaily: daily.key });
       const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client }, ...cond });
       if (!r || !r.modified) {
         const cur = await store.getWithMetadata(KEY, STRONG);
         return json({ error: 'Konflikt: Der Serverstand wurde inzwischen geändert.', code: 'conflict', server: cur ? { ...metaOf(cur), bytes: byteLen(cur.data) } : null }, 409, env);
       }
-      return json({ ok: true, etag: r.etag || '', rev, savedAt, bytes }, 200, env);
+      return json({ ok: true, etag: r.etag || '', rev, savedAt, bytes, backup: daily.ok ? (daily.created ? { ok: true, created: daily.key } : { ok: true }) : { ok: false, error: daily.error } }, 200, env);
     }
 
     return new Response('Method not allowed', { status: 405, headers: { 'x-joga-data': env } });
