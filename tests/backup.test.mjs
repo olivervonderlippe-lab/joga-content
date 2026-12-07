@@ -167,4 +167,71 @@ await t('Umgebung nicht manipulierbar: Preview liest und schreibt nur Test-Backu
   const l = await (await bk(s, PREVIEW, ctx(), 'action=list&env=live', { headers: { 'x-joga-env': 'live' } })).json(); assert.equal(l.env, 'test'); assert.ok(!l.backups.some(x => x.key === k));
   assert.equal((await bk(s, PREVIEW, ctx(), 'action=download&key=' + encodeURIComponent(k))).status, 404);
 });
+
+// ---------- Regression: Tagessicherung bei konkurrierenden und abgelehnten Schreibversuchen ----------
+// Gesteuerter Ablauf: Schreibvorgänge auf das Dokument lassen sich anhalten, bis ein anderer Vorgang fertig ist.
+function gated(s) {
+  const gates = [];
+  const getStore = (name) => { const st = s.getStore(name); if (name !== 'joga-content-test') return st;
+    return { ...st, set: async (k, v, o) => { const g = gates.shift(); if (g) await g; return st.set(k, v, o); } }; };
+  return { getStore, holdNextDocWrite: () => { let open; gates.push(new Promise(r => { open = r; })); return () => open(); } };
+}
+const Dg = (gs) => makeHandler(gs.getStore, { now: () => clockT });
+const putG = (gs, body, base, rev = 1) => Dg(gs)(new Request(PREVIEW + 'data', { method: 'PUT', body, headers: { ...H, 'x-joga-base-etag': base, 'x-joga-rev': String(rev) } }), ctx());
+const daily = (s) => { const k = keys(s, 'joga-backups-test', 'daily'); return k.map(x => verifyBackup(s.data['joga-backups-test'][x])); };
+const assertSourceMatches = (v) => { assert.ok(v.ok); assert.equal(sha256(v.raw), v.head.checksum); };
+
+await t('Regression: abgelehnter erster Versuch (veralteter Stand) sichert den damals gespeicherten Stand, eindeutig zugeordnet', async () => {
+  const s = mem(); seedTest(s, DOC('X')); clockT = new Date('2026-12-10T08:00:00Z'); const gs = gated(s);
+  const r1 = await putG(gs, DOC('veraltet'), '"zu-alt"'); assert.equal(r1.status, 409);
+  const d = daily(s); assert.equal(d.length, 1); assertSourceMatches(d[0]);
+  assert.equal(d[0].raw, DOC('X')); assert.equal(d[0].head.source.etag, '"alt"'); assert.equal(d[0].head.source.rev, 4);
+  const r2 = await putG(gs, DOC('A'), '"alt"', 5); assert.equal(r2.status, 200);
+  assert.equal(daily(s).length, 1); assert.equal(daily(s)[0].raw, DOC('X'), 'Tagessicherung = Stand vor der ersten erfolgreichen Änderung');
+});
+await t('Regression: zwei gleichzeitige Versuche auf demselben Stand: eine Sicherung, Stand vor der Änderung', async () => {
+  const s = mem(); seedTest(s, DOC('X')); clockT = new Date('2026-12-11T08:00:00Z'); const gs = gated(s);
+  const openA = gs.holdNextDocWrite();
+  const pA = putG(gs, DOC('A'), '"alt"', 5); await new Promise(r => setTimeout(r, 20));
+  const rB = await putG(gs, DOC('B'), '"alt"', 5); assert.equal(rB.status, 200, 'B schreibt, während A angehalten ist');
+  openA(); const rA = await pA; assert.equal(rA.status, 409, 'A wird abgelehnt');
+  const d = daily(s); assert.equal(d.length, 1); assertSourceMatches(d[0]); assert.equal(d[0].raw, DOC('X')); assert.equal(d[0].head.source.etag, '"alt"');
+  assert.equal(JSON.parse(s.data['joga-content-test']['state.json']).mark, 'B');
+});
+await t('Regression: Sicherung angelegt, dann schreibt ein anderer Vorgang zuerst; Sicherung bleibt der Stand davor', async () => {
+  const s = mem(); seedTest(s, DOC('X')); clockT = new Date('2026-12-12T08:00:00Z'); const gs = gated(s);
+  const openA = gs.holdNextDocWrite();
+  const pA = putG(gs, DOC('A'), '"alt"', 5); await new Promise(r => setTimeout(r, 20));
+  assert.equal(daily(s).length, 1, 'A hat die Sicherung schon angelegt, sein Schreiben wartet');
+  const rB = await putG(gs, DOC('B'), '"alt"', 5); assert.equal(rB.status, 200);
+  const g = s.meta['joga-content-test']['state.json'].etag; const rC = await putG(gs, DOC('C'), g, 6); assert.equal(rC.status, 200);
+  openA(); assert.equal((await pA).status, 409);
+  const d = daily(s); assert.equal(d.length, 1); assert.equal(d[0].raw, DOC('X')); assert.equal(d[0].head.source.rev, 4); assertSourceMatches(d[0]);
+});
+await t('Regression: viele gleichzeitige Versuche gemischt mit veralteten: genau eine Sicherung, Inhalt passt zu ETag und Revision', async () => {
+  const s = mem(); seedTest(s, DOC('X')); clockT = new Date('2026-12-13T08:00:00Z'); const gs = gated(s);
+  const rs = await Promise.all([['A', '"alt"'], ['B', '"zu-alt"'], ['C', '"alt"'], ['D', '"x"'], ['E', '"alt"']].map(([m, b]) => putG(gs, DOC(m), b, 5)));
+  assert.equal(rs.filter(r => r.status === 200).length, 1);
+  const d = daily(s); assert.equal(d.length, 1); assert.equal(d[0].raw, DOC('X')); assert.equal(d[0].head.source.etag, '"alt"'); assertSourceMatches(d[0]);
+});
+await t('Regression: misslungene Sicherung beim ersten Versuch wird nachgeholt und als nachgeholt gekennzeichnet', async () => {
+  const s = mem(); seedTest(s, DOC('X')); clockT = new Date('2026-12-14T08:00:00Z');
+  s.fail['joga-backups-test'] = (k) => k.startsWith('backups/daily/');
+  const r1 = await put(s, PREVIEW, ctx(), DOC('A'), '"alt"', 5); const b1 = await r1.json(); assert.equal(r1.status, 200); assert.equal(b1.backup.ok, false);
+  delete s.fail['joga-backups-test']; clockT = new Date('2026-12-14T09:00:00Z');
+  const r2 = await put(s, PREVIEW, ctx(), DOC('B'), b1.etag, 6); const b2 = await r2.json(); assert.equal(b2.backup.ok, true); assert.ok(b2.backup.created);
+  const d = daily(s); assert.equal(d.length, 1); assert.equal(d[0].raw, DOC('A'), 'nachgeholt: Stand zum Zeitpunkt des Nachholens');
+  const f = JSON.parse(s.data['joga-backups-test'][keys(s, 'joga-backups-test', 'daily')[0]]); assert.match(f.note, /^Nachgeholt am 2026-12-14/); assert.equal(f.source.rev, 5);
+  const ok1 = mem(); seedTest(ok1, DOC('Y')); clockT = new Date('2026-12-15T08:00:00Z'); await put(ok1, PREVIEW, ctx(), DOC('Z'), '"alt"');
+  assert.match(JSON.parse(ok1.data['joga-backups-test']['backups/daily/2026-12-15.json']).note, /^Stand vor der ersten erfolgreichen Änderung am 2026-12-15/);
+});
+await t('Download: beschädigtes oder verändertes Backup wird nicht als Datei ausgeliefert, sondern mit Fehlermeldung', async () => {
+  const s = mem(); seedTest(s, DOC('m')); clockT = new Date('2026-12-07T11:00:00Z'); const c = ctx();
+  const k = (await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json()).key;
+  const f = JSON.parse(s.data['joga-backups-test'][k]);
+  for (const [name, text] of [['verändert', JSON.stringify({ ...f, data: f.data.replace('Teil 1', 'Teil 2') })], ['abgeschnitten', s.data['joga-backups-test'][k].slice(0, 300)], ['Prüfsumme', JSON.stringify({ ...f, checksum: '0'.repeat(64) })]]) {
+    s.data['joga-backups-test'][k] = text;
+    const r = await bk(s, PREVIEW, c, 'action=download&key=' + encodeURIComponent(k)); const b = await r.json();
+    assert.equal(r.status, 422, name); assert.equal(b.code, 'corrupt'); assert.match(b.error, /beschädigt/); assert.ok(!r.headers.get('content-disposition'), name + ': keine Datei'); }
+});
 console.log(pass + ' Tests bestanden');

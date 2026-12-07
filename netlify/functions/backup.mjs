@@ -45,8 +45,10 @@ export function makeBackupHandler(getStore, opts = {}) {
       if (!validKey(key)) return json({ error: 'Ungültiger Schlüssel' }, 400, env);
       const text = await bstore.get(key, STRONG);
       if (text == null) return json({ error: 'Backup nicht gefunden' }, 404, env);
+      // Nur geprüfte Backups werden als Datei ausgeliefert. Ein beschädigtes Backup wird nicht als verwendbare Sicherung angeboten.
       const v = verifyBackup(text);
-      return new Response(text, { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', 'x-joga-backup-ok': v.ok ? '1' : '0', 'content-disposition': 'attachment; filename="joga-backup-' + env + '-' + key.split('/').slice(1).join('-') + '"' } });
+      if (!v.ok) return json({ error: 'Dieses Backup ist beschädigt und wird nicht als Sicherung ausgeliefert: ' + v.errors.join('; '), code: 'corrupt', errors: v.errors }, 422, env);
+      return new Response(text, { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', 'x-joga-backup-ok': '1', 'content-disposition': 'attachment; filename="joga-backup-' + env + '-' + key.split('/').slice(1).join('-') + '"' } });
     }
 
     if (req.method === 'DELETE') {

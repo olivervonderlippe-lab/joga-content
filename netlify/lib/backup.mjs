@@ -85,14 +85,25 @@ export async function backupEntry(bstore, entry, { env, kind, now, commit, note,
   if (r.ok && !r.existed) r.pruned = (await prune(bstore, kind)).removed;
   return r;
 }
-// Tages- und Monatssicherung vor der ersten Änderung des Tages. Fehler werden zurückgegeben, nie geworfen.
+// Tages- und Monatssicherung. Tatsächliches Verhalten:
+// - Ausgelöst vom ersten Speicherversuch des Tages (Europe/Berlin), noch vor dessen atomarem Schreiben, unabhängig davon,
+//   ob dieser Versuch danach gelingt oder (z. B. wegen veraltetem Stand) abgelehnt wird.
+// - Gesichert wird der in diesem Moment gespeicherte Serverstand; Inhalt, ETag und Revision stammen aus EINEM Lesevorgang
+//   und sind in source eindeutig zugeordnet.
+// - Weil jeder Speichervorgang erst nach dieser Prüfung schreibt, ist das der Stand vor der ersten erfolgreichen Änderung
+//   des Tages. Ausnahme: Scheitert die Sicherung, wird trotzdem gespeichert; der nächste Speichervorgang holt sie nach und
+//   sichert dann den zu diesem Zeitpunkt aktuellen Stand (im Backup als „nachgeholt“ vermerkt, Fehler im Status gemeldet).
+// Fehler werden zurückgegeben, nie geworfen.
 export async function dailyBeforeWrite(dstore, bstore, key, { env, now, commit }) {
   try {
     const dk = keyFor('daily', now);
     if (await bstore.getMetadata(dk, STRONG)) return { ok: true, skipped: true };
     const entry = await dstore.getWithMetadata(key, STRONG);
     if (!entry) return { ok: true, skipped: true };
-    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, commit, onlyIfNew: true });
+    let note = 'Stand vor der ersten erfolgreichen Änderung am ' + berlinDate(now);
+    try { const st = JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); const e = st.lastAutoError;
+      if (e && e.kind === 'daily' && berlinDate(new Date(e.at)) === berlinDate(now)) note = 'Nachgeholt am ' + berlinDate(now) + ': der erste Versuch des Tages ist fehlgeschlagen; gesichert ist der Stand zum Zeitpunkt des Nachholens'; } catch (e) { /* Status nur Zusatzinfo */ }
+    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, commit, note, onlyIfNew: true });
     if (!d.ok) return d;
     const mk = keyFor('monthly', now);
     if (!(await bstore.getMetadata(mk, STRONG))) { const m = await backupEntry(bstore, entry, { env, kind: 'monthly', now, commit, onlyIfNew: true }); if (!m.ok) return m; }

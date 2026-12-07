@@ -14,7 +14,7 @@
 ## Entstehung und Aufbewahrung
 | Art | Wann | Aufbewahrung |
 |---|---|---|
-| Tagessicherung | beim ersten Speichern eines Tages (Europe/Berlin), bisheriger Stand, `onlyIfNew` | 30 |
+| Tagessicherung | ausgelöst vom ersten Speicherversuch des Tages (Europe/Berlin), noch vor dessen Schreiben, auch wenn dieser Versuch danach abgelehnt wird; gesichert ist der Stand vor der ersten erfolgreichen Änderung des Tages; `onlyIfNew` | 30 |
 | Monatssicherung | mit der ersten Tagessicherung des Monats | 12 |
 | Vor Live-Kopie | vor jeder Kopie aus Live in die Preview; Pflicht, sonst keine Kopie | 10 |
 | Manuell | Knopf „Backup jetzt erstellen“ | bis zur Löschung |
@@ -24,6 +24,10 @@
 - Ältere Sicherungen werden erst danach entfernt, und nur bei Arten mit Aufbewahrungsregel.
 - Ein Backup liest Dokument und ETag in einem Lesevorgang. Es ist damit immer ein konsistenter Stand.
 - Scheitert die Tagessicherung, wird trotzdem gespeichert. Der Fehler steht in der Antwort und im Status (`status.json`), die App zeigt ihn an.
+  - Der nächste Speichervorgang holt die Sicherung nach.
+  - Sie enthält dann den Stand zum Zeitpunkt des Nachholens und ist im Feld `note` als „Nachgeholt“ gekennzeichnet.
+- Inhalt, ETag und Revision einer Sicherung stammen aus einem Lesevorgang. In `source` sind sie eindeutig zugeordnet.
+- Download: Ausgeliefert werden nur geprüfte Backups. Ein beschädigtes Backup ergibt 422 mit Fehlermeldung, aber keine Datei.
 
 ## Endpunkt `/api/backup`
 | Aktion | Berechtigung |

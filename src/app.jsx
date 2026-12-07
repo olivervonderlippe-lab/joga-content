@@ -100,7 +100,8 @@ const api = {
   async bkJson(q, init) { const r = await this.bk(q, init); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Fehler (' + r.status + ')'); return d; },
   backupList() { return this.bkJson('action=list'); },
   backupCreate() { return this.bkJson('action=create', { method: 'POST' }); },
-  async backupText(key) { const r = await this.bk('action=download&key=' + encodeURIComponent(key)); if (!r.ok) throw apiErr('server', 'Download fehlgeschlagen (' + r.status + ')'); return { text: await r.text(), ok: r.headers.get('x-joga-backup-ok') === '1' }; },
+  async backupText(key) { const r = await this.bk('action=download&key=' + encodeURIComponent(key)); if (!r.ok) { const d = await r.json().catch(() => ({})); throw apiErr(d.code || 'server', d.error || 'Download fehlgeschlagen (' + r.status + ')'); }
+    const text = await r.text(); if (r.headers.get('x-joga-backup-ok') !== '1') throw apiErr('corrupt', 'Backup nicht bestätigt geprüft'); return { text, ok: true }; },
   backupDelete(key, admin) { return this.bkJson('key=' + encodeURIComponent(key), { method: 'DELETE', headers: { 'x-joga-admin': admin } }); },
   backupCheck(src) { return this.bkJson('action=check' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text }); },
   restore(src, admin, base) { return this.bkJson('action=restore' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text, headers: { 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); },
@@ -6789,14 +6790,15 @@ function BackupsPanel({ s }) {
   const refresh = async () => { try { setList(await api.backupList()); } catch (e) { setMsg('Liste nicht abrufbar: ' + e.message); } };
   useEffect(() => { refresh(); }, []);
   const create = async () => { setBusy(true); setMsg(null); try { const r = await api.backupCreate(); setMsg('Backup erstellt und geprüft: ' + r.id); await refresh(); } catch (e) { setMsg('Backup fehlgeschlagen: ' + e.message); } setBusy(false); };
-  const download = async (it) => { try { const r = await api.backupText(it.key); saveText(r.text, 'joga-backup-' + (it.env || api.env) + '-' + it.id.replace(/\//g, '-') + '.json'); if (!r.ok) setMsg('Achtung: Die Prüfung dieses Backups ist fehlgeschlagen. Datei trotzdem heruntergeladen.'); } catch (e) { setMsg('Download fehlgeschlagen: ' + e.message); } };
+  // Nur geprüfte Backups werden gespeichert; ein beschädigtes Backup liefert keine Datei, sondern eine Fehlermeldung
+  const download = async (it) => { setMsg(null); try { const r = await api.backupText(it.key); saveText(r.text, 'joga-backup-' + (it.env || api.env) + '-' + it.id.replace(/\//g, '-') + '.json'); setMsg('Heruntergeladen und geprüft: ' + it.kindLabel + ' ' + bkTime(it.createdAt)); } catch (e) { setMsg(e.code === 'corrupt' ? 'Nicht heruntergeladen. ' + e.message + ' Bitte ein anderes Backup verwenden oder ein neues erstellen.' : 'Download fehlgeschlagen: ' + e.message); } };
   const del = async (it) => { if (!window.confirm('Backup „' + it.kindLabel + ' ' + bkTime(it.createdAt) + '“ endgültig löschen?')) return; const a = await s.askAdmin('Backup löschen'); if (!a) return; try { await api.backupDelete(it.key, a); setMsg('Gelöscht.'); await refresh(); } catch (e) { setMsg('Nicht gelöscht: ' + e.message); } };
   const upload = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; const r = new FileReader(); r.onload = () => setRs({ text: String(r.result), label: 'Datei ' + f.name }); r.readAsText(f); };
   const st = list && list.status || {};
   return <div data-backups style={{ marginTop: 10, borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: 8 }}>
     <b>Backups · {api.env === 'live' ? 'LIVE' : 'TEST'}</b>
     {st.lastAutoError && <div data-backup-status style={{ color: '#ffb4a0' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
-    <div style={{ opacity: 0.85 }}>Tagessicherung beim ersten Speichern des Tages (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
+    <div style={{ opacity: 0.85 }}>Tagessicherung: Stand vor der ersten Änderung des Tages, angelegt beim ersten Speichern (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
     <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Backup jetzt erstellen</button>
       {list && list.restoreAllowed && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
