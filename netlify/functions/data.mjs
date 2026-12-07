@@ -1,27 +1,45 @@
 // Speichert den kompletten App-Zustand als ein JSON-Dokument in Netlify Blobs.
-// Zugriff nur mit PIN (Umgebungsvariable APP_PIN). Ohne APP_PIN ist die Function offen – nicht empfohlen.
+// Zugriff nur mit PIN (Umgebungsvariable APP_PIN). Ohne APP_PIN ist der Zugriff gesperrt (fail closed). Kopie aus Live zusätzlich nur mit ADMIN_PIN.
+// Die Umgebung (Live/Test) bestimmt allein der Server aus Deploy-Kontext und Hostname, nie eine Angabe des Browsers.
 // Live und Test sind getrennt: Deploy-Previews lesen und schreiben nur den Speicher "joga-content-test".
 // Die Testumgebung kann mit einer Kopie der Live-Daten neu gestartet werden. Der Live-Speicher wird
 // dabei nur gelesen. Eine Übertragung von Test nach Live gibt es nicht.
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
+import { checkAuth } from '../lib/auth.mjs';
 
+// Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
+// onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
+// Ein veralteter Stand wird nie geschrieben (409), der Serverstand bleibt unverändert. Gelesen wird mit starker Konsistenz.
 const KEY = 'state.json';
 const BASE = 'joga-content';
-const json = (obj, status, env) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store' } });
+// Grenze synchroner Netlify Functions: 6 MB je Anfrage und je Antwort. Darüber liefert Netlify 500/502 ohne Aufruf der Function.
+export const MAX_BYTES = 6 * 1024 * 1024;
+const STRONG = { consistency: 'strong' };
+const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
+const json = (obj, status, env, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', ...extra } });
+const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0, savedAt: (e.metadata || {}).savedAt || null, client: (e.metadata || {}).client || null });
 
 export function makeHandler(getStore) {
   return async (req, context) => {
     const env = dataEnv(req, context);
-    const pin = process.env.APP_PIN;
-    const sent = req.headers.get('x-joga-pin') || '';
-    if (pin && sent !== pin) return json({ error: 'PIN falsch' }, 401, env);
-    const store = getStore(storeName(BASE, env));
     const action = new URL(req.url).searchParams.get('action') || '';
+    const denied = await checkAuth(req, context, getStore, { admin: action === 'seed-from-live' });
+    if (denied) { denied.headers.set('x-joga-data', env); return denied; }
+    const store = getStore(storeName(BASE, env));
+
+    if (req.method === 'GET' && action === 'meta') {
+      // Messung ohne Datenübertragung zum Browser: tatsächliche Größe und Revision des gespeicherten Dokuments
+      const e = await store.getWithMetadata(KEY, STRONG);
+      if (!e) return json({ exists: false, env, maxBytes: MAX_BYTES }, 200, env);
+      return json({ exists: true, env, bytes: byteLen(e.data), maxBytes: MAX_BYTES, ...metaOf(e) }, 200, env);
+    }
 
     if (req.method === 'GET') {
-      const raw = await store.get(KEY);
-      return new Response(raw || 'null', { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store' } });
+      const e = await store.getWithMetadata(KEY, STRONG);
+      const m = e ? metaOf(e) : { etag: 'none', rev: 0, savedAt: null, client: null };
+      return new Response(e ? e.data : 'null', { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store',
+        'x-joga-etag': m.etag || 'none', 'x-joga-rev': String(m.rev), 'x-joga-saved-at': m.savedAt || '', 'x-joga-bytes': String(e ? byteLen(e.data) : 0) } });
     }
 
     if (req.method === 'POST' && action === 'seed-from-live') {
@@ -30,18 +48,39 @@ export function makeHandler(getStore) {
       if (!raw) return json({ error: 'Keine Live-Daten gefunden' }, 404, env);
       // Fachliche Prüfstände der Testumgebung bleiben erhalten (03.12.). Bei abweichenden Einträgen gilt der Teststand;
       // die Abweichungen werden gemeldet, nicht still überschrieben.
-      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), parseOr(await store.get(KEY)));
+      // Atomar: Der Teststand, auf dem die Kopie aufbaut, muss der sein, den der Browser zuletzt kannte (x-joga-base-etag),
+      // und er darf sich bis zum Schreiben nicht ändern (onlyIfMatch). Sonst 409, nichts wird überschrieben.
+      const prev = await store.getWithMetadata(KEY, STRONG);
+      const prevTag = prev ? prev.etag : 'none';
+      const base = req.headers.get('x-joga-base-etag') || '';
+      if (!base) return json({ error: 'Basisstand fehlt. Bitte App neu laden.', code: 'base-missing' }, 428, env);
+      if (base !== prevTag) return json({ error: 'Der Teststand wurde inzwischen geändert. Bitte erst neu laden, dann erneut kopieren.', code: 'conflict', server: prev ? metaOf(prev) : null }, 409, env);
+      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), prev ? parseOr(prev.data) : null);
       const out = JSON.stringify(data);
-      await store.set(KEY, out);
+      const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
+      if (!w || !w.modified) { const cur = await store.getWithMetadata(KEY, STRONG); return json({ error: 'Der Teststand wurde während des Kopierens geändert. Nichts überschrieben.', code: 'conflict', server: cur ? metaOf(cur) : null }, 409, env); }
       await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts });
       return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts }, 200, env);
     }
 
     if (req.method === 'PUT') {
+      const base = req.headers.get('x-joga-base-etag') || '';
+      // Ohne Basisstand kein Schreiben: ältere App-Versionen könnten sonst neuere Stände still überschreiben
+      if (!base) return json({ error: 'Die App ist veraltet. Bitte Arbeitsstand sichern und neu laden.', code: 'base-missing' }, 428, env);
       const body = await req.text();
-      try { JSON.parse(body); } catch { return json({ error: 'Kein gültiges JSON' }, 400, env); }
-      await store.set(KEY, body);
-      return json({ ok: true, savedAt: new Date().toISOString() }, 200, env);
+      const bytes = byteLen(body);
+      if (bytes > MAX_BYTES) return json({ error: 'Dokument zu groß', code: 'too-large', bytes, maxBytes: MAX_BYTES }, 413, env);
+      try { JSON.parse(body); } catch { return json({ error: 'Kein gültiges JSON', code: 'invalid' }, 400, env); }
+      const savedAt = new Date().toISOString();
+      const rev = Math.max(0, parseInt(req.headers.get('x-joga-rev') || '0', 10) || 0);
+      const client = (req.headers.get('x-joga-client') || '').slice(0, 80);
+      const cond = base === 'none' ? { onlyIfNew: true } : { onlyIfMatch: base };
+      const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client }, ...cond });
+      if (!r || !r.modified) {
+        const cur = await store.getWithMetadata(KEY, STRONG);
+        return json({ error: 'Konflikt: Der Serverstand wurde inzwischen geändert.', code: 'conflict', server: cur ? { ...metaOf(cur), bytes: byteLen(cur.data) } : null }, 409, env);
+      }
+      return json({ ok: true, etag: r.etag || '', rev, savedAt, bytes }, 200, env);
     }
 
     return new Response('Method not allowed', { status: 405, headers: { 'x-joga-data': env } });
@@ -69,4 +108,5 @@ export function mergeKeepReview(live, test) {
 
 export default makeHandler((name) => blobStore(name));
 
-export const config = { path: '/api/data' };
+// Netlify-Rate-Limiting (alle Tarife): grobe Bremse je IP-Adresse vor der Function. Fehlversuche begrenzt zusätzlich auth.mjs.
+export const config = { path: '/api/data', rateLimit: { windowLimit: 120, windowSize: 60, aggregateBy: ['ip', 'domain'] } };

@@ -3,10 +3,11 @@
 import { getStore } from '@netlify/blobs';
 import { runLab } from '../lib/lab-ai.mjs';
 import { dataEnv, storeName } from '../lib/env.mjs';
+import { authOk } from '../lib/auth.mjs';
 
 export default async (req, context) => {
-  const pin = process.env.APP_PIN;
-  if (pin && (req.headers.get('x-joga-pin') || '') !== pin) return;
+  // Antwortet immer mit 202 (keine Auskunft über die PIN); Fehlversuche zählen trotzdem zur Sperre
+  if (!(await authOk(req, context, getStore))) return;
   let body = {};
   try { body = await req.json(); } catch (e) { return; }
   const { jobId, type, params } = body;
