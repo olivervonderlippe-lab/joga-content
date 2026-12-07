@@ -91,17 +91,20 @@ const api = {
   env: null, // 'live' oder 'test', vom Server gemeldet (Deploy-Previews arbeiten mit getrennten Testdaten)
   // Laden liefert Daten plus Serverkennung (ETag, Revision). Netzwerkfehler und Serverfehler werden unterschieden.
   async load() { let r; try { r = await fetch('/api/data', { headers: this.headers(), cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
-    this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Laden fehlgeschlagen (' + r.status + ')');
+    this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw await httpErr(r, 'Laden fehlgeschlagen');
     const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text) }; },
   async meta() { const r = await fetch('/api/data?action=meta', { headers: this.headers(), cache: 'no-store' }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Messung fehlgeschlagen (' + r.status + ')'); return r.json(); },
-  async seedFromLive() { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: this.headers() }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Kopieren fehlgeschlagen'); return d; },
+  // Admin-Aktion: Admin-PIN nur für diese eine Anfrage (Header), nie gespeichert, nie in der URL. Basisstand macht die Kopie atomar.
+  async seedFromLive(admin, base) { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: { ...this.headers(), 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Kopieren fehlgeschlagen (' + r.status + ')'); return d; },
   // Speichern nur auf bekanntem Stand (ETag). 409 = Konflikt: der Server wurde inzwischen von anderer Stelle geändert.
   async save(body, base, rev) { let r; try { r = await fetch('/api/data', { method: 'PUT', headers: { ...this.headers(), 'x-joga-base-etag': base || 'none', 'x-joga-rev': String(rev), 'x-joga-client': syncClient() }, body }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
     if (r.status === 401) throw new Error('PIN'); const d = await r.json().catch(() => ({}));
     if (r.status === 409) throw apiErr('conflict', d.error || 'Konflikt', d.server); if (r.status === 413) throw apiErr('toolarge', 'Dokument zu groß für die Übertragung'); if (r.status === 428) throw apiErr('base', d.error || 'Basisstand fehlt');
+    if (r.status === 429) throw apiErr('locked', d.error || 'Vorübergehend gesperrt'); if (r.status === 503) throw apiErr('config', d.error || 'Server nicht konfiguriert');
     if (!r.ok) throw apiErr('server', 'Serverfehler (' + r.status + ')'); return d; },
   async ki(type, params) { const r = await fetch('/api/joga', { method: 'POST', headers: this.headers(), body: JSON.stringify({ type, params }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'KI-Fehler'); return d.lines; },
 };
+const httpErr = async (r, what) => { const d = await r.json().catch(() => ({})); return apiErr(r.status === 429 ? 'locked' : r.status === 503 ? 'config' : 'server', (d.error || what + ' (' + r.status + ')') + (d.until ? ' Bis ' + new Date(d.until).toLocaleTimeString('de-DE') + '.' : '')); };
 const apiErr = (code, msg, server) => { const e = new Error(msg); e.code = code; e.server = server; return e; };
 const syncClient = () => { try { let id = localStorage.getItem('joga_client'); if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('joga_client', id); } return SYNC.clientLabel(navigator.userAgent) + ' ' + id; } catch (e) { return SYNC.clientLabel(navigator.userAgent); } };
 const emptyState = () => ({ v: 1, goals: GOALS_DEFAULT, reels: BASELINE, reviews: {}, moves: SEED_MOVES, shoots: [], hookNotes: [], oliContent: OLI_SEED, content: [], tests: [], contentMigrated: false });
@@ -6728,18 +6731,19 @@ const syncTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-
 const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
 function SyncBanner({ s, open, setOpen }) {
   const { sync, info } = s; const err = info.error, cf = info.conflict, loc = info.local, sz = info.sizes;
-  const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false);
+  const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false), [ow, setOw] = useState(false);
   const measure = async () => { setRep(SYNC.sizeReport(s.stateRef.current)); setBusy(true); try { setSrv(await s.measure()); } catch (e) { setSrv({ error: e.message }); } setBusy(false); };
   useEffect(() => { if (open) measure(); }, [open]);
   const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line, #333)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok, #3a9d5d)' : lv === 'warnung' ? 'var(--warn, #d9a400)' : 'var(--bad, #d0502f)' }} /></span>; };
   const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
   const warnSize = sz && sz.level && sz.level !== 'ok';
-  const show = open || ['fehler', 'konflikt', 'zugroß', 'PIN'].includes(sync) || (loc && !loc.ok) || warnSize || info.loadNote;
+  const show = open || ow || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
   if (!show) return null;
   const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
   return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
     {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
-      <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={s.overwriteServer}>Meinen Stand trotzdem speichern</Bt></div></div>}
+      <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={() => setOw(true)}>Meinen Stand trotzdem speichern …</Bt></div></div>}
+    {ow && <OverwriteDialog s={s} onClose={() => setOw(false)} />}
     {sync === 'fehler' && err && <div data-sync-error><b>Nicht gespeichert.</b> {err.msg}{err.retryAt ? ' Nächster automatischer Versuch um ' + new Date(err.retryAt).toLocaleTimeString('de-DE') + '.' : ''} Deine Änderungen bleiben in diesem Browser erhalten.
       <div><Bt primary onClick={s.retrySave}>Jetzt erneut versuchen</Bt><Bt onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt></div></div>}
     {sync === 'zugroß' && err && <div data-sync-toolarge><b>Nicht gespeichert.</b> {err.msg}<div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt><Bt onClick={s.retrySave}>Erneut versuchen</Bt></div></div>}
@@ -6763,6 +6767,43 @@ function SyncBanner({ s, open, setOpen }) {
       <div><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
     </div>}
   </div>;
+}
+
+// Admin-PIN: Passwortfeld, Wert nur für die eine Aktion. Wird nicht gespeichert und nicht vorbefüllt.
+function AdminDialog({ ask }) {
+  const [v, setV] = useState('');
+  return <div data-admin-dialog style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <form onSubmit={(e) => { e.preventDefault(); const x = v; setV(''); ask.resolve(x); }} style={{ background: 'var(--bg, #111)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 16, maxWidth: 360, width: '100%' }}>
+      <b>Admin-Berechtigung</b><div style={{ fontSize: 13, margin: '6px 0' }}>{ask.title}. Die Admin-PIN wird nur für diese eine Aktion gesendet und nicht gespeichert.</div>
+      <input type="password" autoComplete="off" autoFocus value={v} onChange={e => setV(e.target.value)} placeholder="Admin-PIN" style={{ width: '100%' }} />
+      <div style={{ marginTop: 8 }}><button className="btn btn-sm primary" type="submit" disabled={!v}>Bestätigen</button> <button className="btn btn-sm" type="button" onClick={() => { setV(''); ask.resolve(null); }}>Abbrechen</button></div>
+    </form></div>;
+}
+// Bewusstes Überschreiben in vier Schritten: sichern, gegenüberstellen, Verlust bestätigen, atomar schreiben
+function OverwriteDialog({ s, onClose }) {
+  const [saved, setSaved] = useState(false), [cmp, setCmp] = useState(null), [err, setErr] = useState(null), [ok, setOk] = useState(false), [word, setWord] = useState(''), [busy, setBusy] = useState(false);
+  const compare = async (keepErr) => { setBusy(true); if (!keepErr) setErr(null); setOk(false); setWord(''); try { const r = await s.loadServerForCompare(); setCmp({ etag: r.etag, rev: r.rev, savedAt: r.savedAt, diff: SYNC.diffStates(s.stateRef.current, r.data) }); } catch (e) { setErr('Serverstand nicht abrufbar: ' + e.message); } setBusy(false); };
+  const go = async () => { setBusy(true); const r = await s.overwriteWith(cmp.etag, cmp.rev); setBusy(false); if (r === 'ok') onClose(); else if (r === 'conflict') { setErr('Der Server wurde inzwischen erneut geändert. Nichts überschrieben. Die Gegenüberstellung wurde neu geladen.'); compare(true); } else setErr('Nicht gespeichert (' + r + '). Nichts überschrieben.'); };
+  const lost = cmp ? cmp.diff.reduce((t, d) => t + d.onlyServer + d.changed, 0) : 0;
+  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
+  return <div data-overwrite-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 520, margin: '20px auto', fontSize: 13 }}>
+    <div className="row between" style={{ margin: 0 }}><b>Meinen Stand bewusst speichern</b><button className="btn btn-sm" onClick={onClose}>abbrechen</button></div>
+    <div style={{ marginTop: 8 }}><b>1. Eigenen Arbeitsstand sichern</b> <button className="btn btn-sm" data-ow-save onClick={() => { s.downloadWork(); setSaved(true); }}>{saved ? 'gesichert ✓' : 'Arbeitsstand herunterladen'}</button></div>
+    <div style={{ marginTop: 8, opacity: saved ? 1 : 0.4 }}><b>2. Serverstand gegenüberstellen</b> <button className="btn btn-sm" data-ow-compare disabled={!saved || busy} onClick={() => compare()}>{cmp ? 'neu laden' : 'Serverstand laden'}</button>
+      {cmp && <div data-ow-diff style={{ marginTop: 6 }}>
+        <div style={{ color: 'var(--bad, #e07050)' }}>Serverstand: Revision {cmp.rev}, gespeichert {syncTime(cmp.savedAt)}. Seit deinem Stand geändert.</div>
+        {cmp.diff.length === 0 && <div>Keine inhaltlichen Unterschiede.</div>}
+        {cmp.diff.map(d => <div key={d.key} style={{ marginTop: 4, borderTop: '1px solid var(--line, #333)', paddingTop: 4 }}><b>{AREA_NAMES[d.key] || d.key}</b>:{' '}
+          {d.onlyServer + d.changed > 0 && <span style={{ color: 'var(--bad, #e07050)' }}>geht verloren: {d.onlyServer ? d.onlyServer + ' nur auf dem Server' : ''}{d.onlyServer && d.changed ? ', ' : ''}{d.changed ? d.changed + ' dort anders' : ''}{d.lostExamples.length ? ' (' + d.lostExamples.join(', ') + ')' : ''}</span>}
+          {d.onlyLocal > 0 && <span> · nur hier: {d.onlyLocal}{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span>}</div>)}
+      </div>}</div>
+    {cmp && <div style={{ marginTop: 10 }}><b>3. Verlust bestätigen</b>
+      <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Mir ist klar, dass {lost ? 'die rot markierten ' + lost + ' Änderungen auf dem Server' : 'der Serverstand'} durch meinen Stand ersetzt werden.</label>
+      <input data-ow-word value={word} onChange={e => setWord(e.target.value)} placeholder={'zur Bestätigung ' + SYNC.CONFIRM_WORD + ' eingeben'} style={{ width: '100%', marginTop: 4 }} />
+      <div style={{ marginTop: 8 }}><b>4. Schreiben</b> <button className="btn btn-sm primary" data-ow-go disabled={!ok || word.trim() !== SYNC.CONFIRM_WORD || busy} onClick={go}>Jetzt überschreiben</button>
+        <div style={{ opacity: 0.8, marginTop: 4 }}>Geschrieben wird nur, wenn der Server noch genau auf dem gegenübergestellten Stand ist.</div></div></div>}
+    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+  </div></div>;
 }
 
 function PinGate({ onDone }) {
@@ -6833,10 +6874,10 @@ function App() {
 
   const saveNow = async () => {
     clearTimeout(timer.current);
-    if (inflight.current || !pending.current || blocked.current) return;
-    const st = stateRef.current; if (!st) return;
+    if (inflight.current || !pending.current || blocked.current) return 'skip';
+    const st = stateRef.current; if (!st) return 'skip';
     const body = JSON.stringify(st); const sizes = { bytes: SYNC.utf8(body), level: SYNC.level(SYNC.utf8(body), SYNC.LIMITS.transfer) }; info({ sizes });
-    if (sizes.bytes >= SYNC.LIMITS.transfer.hard) { setSync('zugroß'); info({ error: { code: 'toolarge', msg: 'Das Dokument ist mit ' + SYNC.mb(sizes.bytes) + ' zu groß für die Übertragung (Grenze ' + SYNC.mb(SYNC.LIMITS.transfer.max) + '). Nichts wurde gelöscht. Bitte Arbeitsstand sichern.' } }); return; }
+    if (sizes.bytes >= SYNC.LIMITS.transfer.hard) { setSync('zugroß'); info({ error: { code: 'toolarge', msg: 'Das Dokument ist mit ' + SYNC.mb(sizes.bytes) + ' zu groß für die Übertragung (Grenze ' + SYNC.mb(SYNC.LIMITS.transfer.max) + '). Nichts wurde gelöscht. Bitte Arbeitsstand sichern.' } }); return 'toolarge'; }
     inflight.current = true; setSync('speichert');
     try {
       const res = await api.save(body, meta.current.etag || 'none', (meta.current.rev || 0) + 1);
@@ -6847,12 +6888,14 @@ function App() {
       info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes });
       setSync(changedMeanwhile ? 'ausstehend' : 'gespeichert');
       if (changedMeanwhile) timer.current = setTimeout(saveNow, 600);
+      return 'ok';
     } catch (e) {
       if (e.message === 'PIN') { setSync('PIN'); info({ error: { code: 'pin', msg: 'PIN abgelehnt. Änderungen sind nicht gespeichert.' } }); }
-      else if (e.code === 'conflict') { blocked.current = 'konflikt'; setSync('konflikt'); info({ conflict: { server: e.server, localBase: meta.current.etag, localRev: meta.current.rev } }); }
+      else if (e.code === 'conflict') { blocked.current = 'konflikt'; setSync('konflikt'); info({ conflict: { server: e.server, localBase: meta.current.etag, localRev: meta.current.rev } }); return 'conflict'; }
       else if (e.code === 'toolarge') { setSync('zugroß'); info({ error: { code: 'toolarge', msg: e.message } }); }
       else if (e.code === 'base') { blocked.current = 'konflikt'; setSync('konflikt'); info({ conflict: { server: null, msg: e.message } }); }
       else { const n = retryN.current++; const d = SYNC.retryDelay(n); setSync('fehler'); info({ error: { code: e.code || 'server', msg: e.message, retryAt: Date.now() + d } }); timer.current = setTimeout(saveNow, d); }
+      return 'error';
     } finally { inflight.current = false; }
   };
   useEffect(() => {
@@ -6875,19 +6918,26 @@ function App() {
   const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
   // Konflikt lösen – nur ausdrücklich: Serverstand übernehmen (eigene ungespeicherte Änderungen verwerfen) oder eigenen Stand bewusst darüberschreiben
   const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; SYNC.clearPending(localStorage); info({ conflict: null }); load(); };
-  const overwriteServer = async () => {
-    if (!window.confirm('Deinen Stand trotzdem speichern? Die inzwischen auf dem Server gespeicherten Änderungen (z. B. von einem anderen Gerät) werden dadurch ersetzt.')) return;
-    try { const m = await api.meta(); meta.current = { etag: m.exists ? m.etag : 'none', rev: m.rev || 0 }; blocked.current = null; info({ conflict: null }); pending.current = true; saveNow(); }
-    catch (e) { info({ error: { code: e.code || 'server', msg: 'Serverstand nicht abrufbar: ' + e.message } }); }
-  };
-  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteServer, measure: () => api.meta(), stateRef };
+  // Bewusstes Überschreiben (nur über den geführten Dialog): geschrieben wird atomar auf genau den Serverstand, der gegenübergestellt wurde
+  const overwriteWith = async (etag, rev) => { meta.current = { etag: etag || 'none', rev: rev || 0 }; blocked.current = null; pending.current = true; const r = await saveNow(); if (r === 'ok') info({ conflict: null }); return r; };
+  const loadServerForCompare = async () => { const r = await api.load(); return { ...r, data: migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()) }; };
+  // Admin-Abfrage: Wert lebt nur bis zur einen Anfrage (keine Speicherung im Browser, kein Sitzungs-Token)
+  const [adminAsk, setAdminAsk] = useState(null);
+  const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
+  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef };
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
     if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Erhalten bleiben deine fachlichen Prüfstände der Testumgebung (Freigaben, Korrekturen, Übergänge, Atemwerte); alle übrigen Testdaten werden ersetzt.' + (pending.current ? '\n\nAchtung: Es gibt noch nicht gespeicherte Änderungen in der Testumgebung; sie gehen dabei verloren.' : ''))) return;
-    clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); setSync('kopiert');
-    try { const d = await api.seedFromLive(); await load(); if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n')); } catch (e) { setSync('fehler'); info({ error: { code: 'server', msg: 'Kopie fehlgeschlagen: ' + e.message } }); }
+    const admin = await askAdmin('Live-Daten in die Testumgebung kopieren'); if (!admin) return;
+    const before = sync; clearTimeout(timer.current); setSync('kopiert');
+    try {
+      const d = await api.seedFromLive(admin, meta.current.etag || 'none');
+      pending.current = false; SYNC.clearPending(localStorage); await load();
+      if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n'));
+    } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); window.alert('Nicht kopiert, nichts überschrieben: ' + e.message); }
   };
+
 
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;
   if (!state) return <div className="gate"><div className="logo">JOGA</div><p>{sync}</p></div>;
@@ -6905,6 +6955,7 @@ function App() {
         </span>
       </div>
       <SyncBanner s={syncApi} open={storeOpen} setOpen={setStoreOpen} />
+      {adminAsk && <AdminDialog ask={adminAsk} />}
       {api.env === 'test' && <div data-test-env style={{ background: '#2a6f9e', color: '#fff', fontSize: 12, padding: '6px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span><b>TESTUMGEBUNG</b> · eigene Testdaten, Live bleibt unberührt</span>
         <button className="btn btn-sm" data-seed-live onClick={seedFromLive} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren</button>

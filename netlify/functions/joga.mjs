@@ -1,7 +1,9 @@
 // KI-Impulse für Hooks. Liefert Rohmaterial, keine fertigen Texte – Oliver formuliert.
-// Braucht ANTHROPIC_API_KEY als Umgebungsvariable. APP_PIN wie bei data.js.
+// Braucht ANTHROPIC_API_KEY als Umgebungsvariable. Zugriffsschutz wie bei data.mjs (lib/auth.mjs).
 
 import { JOGA_BRAIN } from '../lib/brain.mjs';
+import { getStore } from '@netlify/blobs';
+import { checkAuth } from '../lib/auth.mjs';
 
 const MUSTER = {
   REACH: `Muster REACH (holt neue Leute): eine alltägliche Fähigkeit (Aufstehen, Bücken, Boden, Treppen) oder eine ehrliche Behauptung mit Zahl, 10–30 Sekunden. Treffer aus deinen Daten (Aug–Nov 2026, Facebook/Instagram): "Ich will nicht möglichst lange jung aussehen. Ich will möglichst lange alles selbst können." (542.000 Aufrufe), "Die geilste Bewegungsroutine der Welt?" (271.000), "Zwei Minuten. Zwei Moves." (205.000), "Bücken ist keine Altersfrage. Es ist eine Benutzungsfrage." (142.000), "Dein Alter steht im Ausweis. Wie alt sich dein Körper verhält, ist eine andere Geschichte." (139.000), "Aufstehen können wir alle. Bis wir es irgendwann nicht mehr können." (116.000), Instagram: "Wann bist du das letzte Mal vom Boden aufgestanden, ohne dich abzustützen?". Schwach: Begrüßungen ("Moin"), Platzhalter, reine Montagen. Ziel: Follower.`,
@@ -35,11 +37,9 @@ Nur die 6 Zeilen, nummeriert.`;
   return `${JOGA_BRAIN}\n\n${JSON.stringify(p)}`;
 }
 
-export default async (req) => {
-  const pin = process.env.APP_PIN;
-  if (pin && (req.headers.get('x-joga-pin') || '') !== pin) {
-    return new Response(JSON.stringify({ error: 'PIN falsch' }), { status: 401 });
-  }
+export default async (req, context) => {
+  const denied = await checkAuth(req, context, getStore);
+  if (denied) return denied;
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY fehlt in den Netlify-Umgebungsvariablen' }), { status: 500 });
@@ -58,4 +58,4 @@ export default async (req) => {
   return new Response(JSON.stringify({ lines }), { status: 200, headers: { 'content-type': 'application/json' } });
 };
 
-export const config = { path: '/api/joga' };
+export const config = { path: '/api/joga', rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ['ip', 'domain'] } };

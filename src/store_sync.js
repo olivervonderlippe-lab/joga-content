@@ -63,5 +63,26 @@ const SYNC = (() => {
   // Arbeitsstand als Datei (Notsicherung, nicht das spätere Backup-Format)
   const workFile = (state, env, meta, pending) => ({ format: 'joga-arbeitsstand', v: 1, env, exportedAt: new Date().toISOString(), base: meta.etag || null, rev: meta.rev || 0, pending: !!pending, state });
   const clientLabel = (ua) => /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Browser';
-  return { KEY, LEGACY, FORMAT, LIMITS, utf8, level, mb, sizeReport, readLocal, writeLocal, clearPending, decideOnLoad, retryDelay, workFile, clientLabel };
+  // Gegenüberstellung vor einer bewussten Überschreibung: was liegt auf dem Server, das verloren ginge?
+  // Listen mit id: nur auf dem Server, nur hier, auf beiden verschieden. Objekte: Einträge. Sonst: Wert geändert.
+  function diffStates(local, server) {
+    const keys = [...new Set([...Object.keys(local || {}), ...Object.keys(server || {})])], out = [];
+    const name = (x) => x && typeof x === 'object' ? String(x.title || x.name || x.label || x.id) : String(x);
+    for (const k of keys) {
+      const a = local ? local[k] : undefined, b = server ? server[k] : undefined;
+      if (JSON.stringify(a) === JSON.stringify(b)) continue;
+      if (Array.isArray(a) && Array.isArray(b) && a.concat(b).every(x => x && typeof x === 'object' && x.id != null)) {
+        const ma = new Map(a.map(x => [x.id, x])), mb = new Map(b.map(x => [x.id, x]));
+        const onlyServer = b.filter(x => !ma.has(x.id)), onlyLocal = a.filter(x => !mb.has(x.id)), changed = b.filter(x => ma.has(x.id) && JSON.stringify(ma.get(x.id)) !== JSON.stringify(x));
+        out.push({ key: k, kind: 'liste', onlyServer: onlyServer.length, onlyLocal: onlyLocal.length, changed: changed.length, lostExamples: onlyServer.concat(changed).slice(0, 5).map(name), localExamples: onlyLocal.slice(0, 3).map(name) });
+      } else if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+        const ks = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+        const onlyServer = ks.filter(x => !(x in a)), onlyLocal = ks.filter(x => !(x in b)), changed = ks.filter(x => x in a && x in b && JSON.stringify(a[x]) !== JSON.stringify(b[x]));
+        out.push({ key: k, kind: 'eintraege', onlyServer: onlyServer.length, onlyLocal: onlyLocal.length, changed: changed.length, lostExamples: onlyServer.concat(changed).slice(0, 5), localExamples: onlyLocal.slice(0, 3) });
+      } else out.push({ key: k, kind: 'wert', onlyServer: a === undefined ? 1 : 0, onlyLocal: b === undefined ? 1 : 0, changed: a !== undefined && b !== undefined ? 1 : 0, lostExamples: [], localExamples: [] });
+    }
+    return out.sort((x, y) => (y.onlyServer + y.changed) - (x.onlyServer + x.changed));
+  }
+  const CONFIRM_WORD = 'ÜBERSCHREIBEN';
+  return { KEY, LEGACY, FORMAT, LIMITS, utf8, level, mb, sizeReport, readLocal, writeLocal, clearPending, decideOnLoad, retryDelay, workFile, clientLabel, diffStates, CONFIRM_WORD };
 })();

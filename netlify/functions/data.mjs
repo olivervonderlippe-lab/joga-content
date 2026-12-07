@@ -1,10 +1,12 @@
 // Speichert den kompletten App-Zustand als ein JSON-Dokument in Netlify Blobs.
-// Zugriff nur mit PIN (Umgebungsvariable APP_PIN). Ohne APP_PIN ist die Function offen – nicht empfohlen.
+// Zugriff nur mit PIN (Umgebungsvariable APP_PIN). Ohne APP_PIN ist der Zugriff gesperrt (fail closed). Kopie aus Live zusätzlich nur mit ADMIN_PIN.
+// Die Umgebung (Live/Test) bestimmt allein der Server aus Deploy-Kontext und Hostname, nie eine Angabe des Browsers.
 // Live und Test sind getrennt: Deploy-Previews lesen und schreiben nur den Speicher "joga-content-test".
 // Die Testumgebung kann mit einer Kopie der Live-Daten neu gestartet werden. Der Live-Speicher wird
 // dabei nur gelesen. Eine Übertragung von Test nach Live gibt es nicht.
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
+import { checkAuth } from '../lib/auth.mjs';
 
 // Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
 // onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
@@ -21,11 +23,10 @@ const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0
 export function makeHandler(getStore) {
   return async (req, context) => {
     const env = dataEnv(req, context);
-    const pin = process.env.APP_PIN;
-    const sent = req.headers.get('x-joga-pin') || '';
-    if (pin && sent !== pin) return json({ error: 'PIN falsch' }, 401, env);
-    const store = getStore(storeName(BASE, env));
     const action = new URL(req.url).searchParams.get('action') || '';
+    const denied = await checkAuth(req, context, getStore, { admin: action === 'seed-from-live' });
+    if (denied) { denied.headers.set('x-joga-data', env); return denied; }
+    const store = getStore(storeName(BASE, env));
 
     if (req.method === 'GET' && action === 'meta') {
       // Messung ohne Datenübertragung zum Browser: tatsächliche Größe und Revision des gespeicherten Dokuments
@@ -47,11 +48,17 @@ export function makeHandler(getStore) {
       if (!raw) return json({ error: 'Keine Live-Daten gefunden' }, 404, env);
       // Fachliche Prüfstände der Testumgebung bleiben erhalten (03.12.). Bei abweichenden Einträgen gilt der Teststand;
       // die Abweichungen werden gemeldet, nicht still überschrieben.
-      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), parseOr(await store.get(KEY)));
-      const out = JSON.stringify(data);
-      // Ausdrückliche Ersetzung des Teststands: neue Revision; offene Testgeräte erhalten danach einen Konflikt statt still zu überschreiben
+      // Atomar: Der Teststand, auf dem die Kopie aufbaut, muss der sein, den der Browser zuletzt kannte (x-joga-base-etag),
+      // und er darf sich bis zum Schreiben nicht ändern (onlyIfMatch). Sonst 409, nichts wird überschrieben.
       const prev = await store.getWithMetadata(KEY, STRONG);
-      await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' } });
+      const prevTag = prev ? prev.etag : 'none';
+      const base = req.headers.get('x-joga-base-etag') || '';
+      if (!base) return json({ error: 'Basisstand fehlt. Bitte App neu laden.', code: 'base-missing' }, 428, env);
+      if (base !== prevTag) return json({ error: 'Der Teststand wurde inzwischen geändert. Bitte erst neu laden, dann erneut kopieren.', code: 'conflict', server: prev ? metaOf(prev) : null }, 409, env);
+      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), prev ? parseOr(prev.data) : null);
+      const out = JSON.stringify(data);
+      const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
+      if (!w || !w.modified) { const cur = await store.getWithMetadata(KEY, STRONG); return json({ error: 'Der Teststand wurde während des Kopierens geändert. Nichts überschrieben.', code: 'conflict', server: cur ? metaOf(cur) : null }, 409, env); }
       await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts });
       return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts }, 200, env);
     }
@@ -101,4 +108,5 @@ export function mergeKeepReview(live, test) {
 
 export default makeHandler((name) => blobStore(name));
 
-export const config = { path: '/api/data' };
+// Netlify-Rate-Limiting (alle Tarife): grobe Bremse je IP-Adresse vor der Function. Fehlversuche begrenzt zusätzlich auth.mjs.
+export const config = { path: '/api/data', rateLimit: { windowLimit: 120, windowSize: 60, aggregateBy: ['ip', 'domain'] } };

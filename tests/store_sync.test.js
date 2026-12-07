@@ -55,4 +55,14 @@ t('App nutzt keine Nebenwirkung im Zustands-Updater und speichert nur mit Basiss
   assert.ok(!/setState\(s => \{[^}]*localStorage\.setItem/.test(app), 'kein localStorage im Updater');
   assert.ok(/'x-joga-base-etag': base \|\| 'none'/.test(app)); assert.ok(!/localStorage\.setItem\('joga_state',/.test(app), 'kein ungeschütztes Schreiben der Altkopie');
 });
+t('Gegenüberstellung: was auf dem Server verloren ginge, was nur hier ist', () => {
+  const local = { content: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B lokal' }, { id: 'n', title: 'Neu hier' }], labReview: { x: 1, y: 2 }, flag: true, same: [1] };
+  const server = { content: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B Server' }, { id: 's', title: 'Nur Server' }], labReview: { x: 1, y: 3, z: 4 }, same: [1], neu: 5 };
+  const d = S.diffStates(local, server); const by = (k) => d.find(x => x.key === k);
+  assert.deepStrictEqual([by('content').onlyServer, by('content').changed, by('content').onlyLocal], [1, 1, 1]);
+  assert.deepStrictEqual(Array.from(by('content').lostExamples), ['Nur Server', 'B Server']); assert.deepStrictEqual(Array.from(by('content').localExamples), ['Neu hier']);
+  assert.deepStrictEqual([by('labReview').onlyServer, by('labReview').changed], [1, 1]); assert.ok(!by('same'));
+  assert.strictEqual(by('neu').onlyServer, 1); assert.strictEqual(by('flag').onlyLocal, 1);
+  assert.strictEqual(S.diffStates(local, JSON.parse(JSON.stringify(local))).length, 0);
+});
 console.log(n + ' Tests bestanden');
