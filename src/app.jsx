@@ -7014,7 +7014,11 @@ function App() {
       if (!pending.current && !inflight.current && !m.pending && !blocked.current) {
         const l = SYNC.readLocal(localStorage); if (!l || l.error || l.stamp !== m.stamp) return;
         meta.current = { etag: l.base, rev: l.rev || 0 }; lastSeen.current = l.stamp; lastHash.current = l.hash; setState(migrateState({ ...emptyState(), ...l.state })); setSync('gespeichert');
-      } else if ((pending.current || inflight.current) && blocked.current !== 'veraltet') markStale('In einem anderen Tab wurde inzwischen ein anderer Stand geladen oder gespeichert.');
+      } else if ((pending.current || inflight.current) && blocked.current !== 'veraltet') {
+        // Benachrichtigung kommt verspätet und dieser Tab hat danach selbst geschrieben: seine Kopie ist die aktuelle, der andere Tab wird veraltet
+        const cur = SYNC.peekLocal(localStorage); if (cur && cur.writer === tabId.current) return;
+        markStale('In einem anderen Tab wurde inzwischen ein anderer Stand geladen oder gespeichert.');
+      }
       // Ohne eigene Änderungen und während der andere Tab noch ungespeichert ist: abwarten (Übernahme, sobald er gespeichert hat)
     };
     window.addEventListener('online', on); window.addEventListener('beforeunload', leave); window.addEventListener('storage', other);

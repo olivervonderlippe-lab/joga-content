@@ -1,6 +1,10 @@
 # Wiederkehrender Speicherkonflikt – Ursachenanalyse (08.12.2026)
 
-## Befund
+## Zwei Ursachen auseinanderhalten
+1. **Nachgewiesener Tab-Fehler (behoben in PR #39):** Ein offener Tab im alten Konfliktzustand konnte nach der Auflösung den alten Stand in die lokale Kopie zurückschreiben.
+2. **Wahrscheinliche Ursache des konkreten Konflikts vom 08.12.:** Wechsel zwischen Safari und dem ChatGPT-Browser. Jeder Browser hat seine eigene lokale Kopie. Wird in Browser A gespeichert, während Browser B eine Kopie mit ungespeicherten Änderungen auf einem älteren Serverstand hat, zeigt B beim nächsten Laden zu Recht den Konflikt. Das ist das vorgesehene Verhalten, kein Fehler. Welche der beiden Ursachen zutraf, lässt sich erst am Export von 10:05 belegen (Basis-ETag, Zeitpunkt, Inhalt der 9 Einträge).
+
+## Tab-Fehler im Einzelnen
 Der Konflikt im regulären Browser kam nach „Serverstand laden“ zurück, weil **ein zweiter, noch offener Tab** im alten Konfliktzustand seinen veralteten Stand erneut in die gemeinsame lokale Kopie (`joga_state_v2`) geschrieben hat.
 - localStorage ist für alle Tabs derselben Domain gemeinsam. Jeder Tab hielt seinen eigenen Stand im Arbeitsspeicher.
 - Sobald der veraltete Tab speicherte (Eingabe, Fokus, erneuter Versuch), schrieb er `pending: true` mit seiner alten Basis zurück.
@@ -31,5 +35,20 @@ Nachgestellt im Browsertest (`tests/browser/tabs_regression.py`). Ohne Korrektur
 - `tests/store_sync.test.js`: Schreibrecht zwischen Tabs, Stempel, Hash, Übergang von Kopien ohne Kennung.
 - `tests/browser/tabs_regression.py` (11 Prüfungen), `tests/browser/pwsync.py` (42) und der Backup-Browsertest (17): alle bestanden.
 
-## Offene Möglichkeit
-Ein anderer Browser hat eine eigene lokale Kopie, z. B. der Browser, in dem der Konflikt zuvor aufgelöst wurde. Er kann denselben Konflikt unabhängig zeigen. Die Korrektur wirkt nur zwischen Tabs desselben Browsers. In einem anderen Browser bleibt es beim normalen Konfliktdialog, ohne stilles Überschreiben.
+## Browserübergreifend (Safari, ChatGPT-Browser, weitere Geräte)
+Die vorhandene ETag-Logik reicht aus, eine zusätzliche Synchronisationsarchitektur ist nicht nötig:
+- Der Server liest den Stand stark konsistent (kein Edge-Cache) und schreibt nur mit `onlyIfMatch` auf den Basis-ETag des Browsers. Das ist atomar, auch bei gleichzeitigen Anfragen. Ohne Basis-ETag wird abgelehnt (428).
+- Ein Browser mit veraltetem Stand bekommt immer den Konflikt (409). Seine Änderungen bleiben lokal erhalten und lassen sich herunterladen. Überschreiben ist nur bewusst nach Gegenüberstellung möglich.
+- Grenze: Ungespeicherte Änderungen eines Browsers liegen nur in diesem Browser. Der andere Browser sieht sie nicht, bis sie gespeichert sind. Das ist kein Datenverlust, erklärt aber, warum der Konflikt nach einem Browserwechsel auftaucht.
+- Belegt durch `pwsync.py` (Fälle 7 bis 10 und 14) und `tabs_regression.py` (zwei Geräte gleichzeitig).
+
+## Abdeckung der Prüffälle (Browsertest `tabs_regression.py`, 23 Prüfungen)
+| Fall | Ergebnis |
+|---|---|
+| Alter Tab wird nach Auflösung wieder aktiv (Fokus, Sichtbarkeit, online, Eingabe) | Schreibt weder lokal noch auf den Server; Eingabe → „Tab veraltet“ mit Download. |
+| Zwei Tabs speichern nahezu gleichzeitig (Server verzögert) | Genau ein Stand gespeichert, der andere Tab veraltet, Eingabe herunterladbar. Vorher wurden beide Tabs als veraltet markiert; korrigiert. |
+| Zwei Geräte speichern gleichzeitig | Einer gespeichert, der andere Konflikt, nichts überschrieben. |
+| Veralteter Tab mit erhaltenswerten Änderungen | Eingabe bleibt im Tab sichtbar und ist im Download enthalten. |
+| Tab mit altem JavaScript (vor dem Deploy geöffnet) | Neuer Code überschreibt dessen Stand nicht still, zeigt Konflikt oder „Tab veraltet“, Eingaben bleiben herunterladbar. Grenze: Der alte Code selbst kann nicht mehr korrigiert werden. Er kann die lokale Kopie noch einmal zurückschreiben; der neue Code zeigt dann den Konfliktdialog. Empfehlung nach dem Deploy: alte Tabs einmal neu laden. |
+
+Beim Test mit altem Code gefunden und behoben: Die Tab-Kennung (`joga_state_v2_meta`) wurde auch dann verwendet, wenn der alte Code die Kopie danach ohne Kennung geschrieben hatte. Die Kennung gilt jetzt nur, wenn die Kopie sie trägt. Außerdem sind Stempel jetzt auch bei zwei Schreibvorgängen in derselben Millisekunde eindeutig.

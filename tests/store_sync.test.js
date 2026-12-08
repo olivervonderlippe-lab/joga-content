@@ -81,6 +81,12 @@ t('Mehrere Tabs: ein Tab überschreibt die lokale Kopie nur, wenn er deren letzt
   // Kopie aus älterer App-Version ohne Kennung bleibt beschreibbar (Übergang)
   const old = mem(); old.setItem('joga_state_v2', JSON.stringify({ format: 'joga-local', env: 'live', base: '"e1"', pending: false, state: ST }));
   assert.ok(S.mayWrite(S.peekLocal(old), { tab: 'A', lastSeen: null, base: '"e1"' }));
+  // Ältere App-Version (Tab vor dem Deploy) schreibt die Kopie ohne Kennung: die alte Kennung darf nicht mehr gelten
+  const m2 = mem(); S.writeLocal(m2, 'live', ST, { etag: '"e1"', rev: 0 }, false, { tab: 'N' });
+  m2.setItem('joga_state_v2', JSON.stringify({ format: 'joga-local', env: 'live', base: null, pending: true, state: { ...ST, alt: 1 } }));
+  const ex3 = S.peekLocal(m2); assert.strictEqual(ex3.stamp, null); assert.strictEqual(ex3.pending, true);
+  assert.ok(!S.mayWrite(ex3, { tab: 'N', lastSeen: 'irgendwas', base: '"e1"' }), 'Tab mit neuem Code überschreibt den ungespeicherten Stand des alten Tabs nicht');
+  assert.ok(S.mayWrite(ex3, { tab: 'N3', lastSeen: null, base: null }), 'neu geladener Tab hat diese Kopie gelesen');
   assert.strictEqual(S.hashOf('abc'), S.hashOf('abc')); assert.notStrictEqual(S.hashOf('abc'), S.hashOf('abd'));
 });
 console.log(n + ' Tests bestanden');

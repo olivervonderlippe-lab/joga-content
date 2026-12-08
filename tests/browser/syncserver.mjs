@@ -43,5 +43,6 @@ http.createServer(async (req, res) => {
     const r = await bkHandler(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), { ip: req.headers['x-test-ip'] || '127.0.0.1' });
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
   if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }
-  res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(REPO + '/index.html'));
+  // ?alt=1 liefert eine andere App-Version (z. B. den Stand vor dem Deploy), Pfad über ALT_HTML
+  res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(u.searchParams.get('alt') && process.env.ALT_HTML ? process.env.ALT_HTML : REPO + '/index.html'));
 }).listen(8770, () => console.log('sync 8770'));

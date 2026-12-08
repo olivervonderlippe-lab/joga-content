@@ -12,7 +12,8 @@ const SYNC = (() => {
   const META_KEY = 'joga_state_v2_meta';
   // Inhaltskennung der lokalen Kopie (FNV-1a über den Zustandstext + Länge): gleicher Inhalt in zwei Tabs ist kein Widerspruch
   const hashOf = (str) => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16) + ':' + str.length; };
-  const newStamp = (tab) => new Date().toISOString() + '#' + (tab || '');
+  let stampN = 0; // Stempel eindeutig, auch bei zwei Schreibvorgängen in derselben Millisekunde
+  const newStamp = (tab) => new Date().toISOString() + '#' + (tab || '') + '#' + (++stampN) + Math.random().toString(36).slice(2, 7);
   // Grenzen: Übertragung = 6 MB je Anfrage und Antwort (synchrone Netlify Functions). Browser-Speicher: ca. 5 MiB je Website (MDN),
   // gezählt in Zeichen (UTF-16). Schwellen mit Abstand zur Grenze, damit Zeit zum Handeln bleibt.
   const LIMITS = {
@@ -42,8 +43,10 @@ const SYNC = (() => {
   function writeMeta(storage, m) { try { storage.setItem(META_KEY, JSON.stringify(m)); } catch (e) { /* Kennung ist klein; scheitert sie, greift die Rückfallprüfung über die Kopie selbst */ } }
   // Kennung der aktuell gespeicherten lokalen Kopie (klein; Rückfall: aus der Kopie selbst)
   function peekLocal(storage) {
-    try { const m = storage.getItem(META_KEY); if (m) return JSON.parse(m); } catch (e) { /* weiter */ }
-    try { const raw = storage.getItem(KEY); if (!raw) return null; const e = JSON.parse(raw); return { stamp: e.stamp || null, writer: e.writer || null, base: e.base || null, pending: !!e.pending, env: e.env || null, hash: e.hash || null }; } catch (e) { return null; }
+    // Die Kennung gilt nur, wenn die Kopie sie auch trägt. Eine ältere App-Version (offener Tab vor dem Deploy) schreibt die Kopie ohne Kennung.
+    try { const raw = storage.getItem(KEY); if (!raw) return null;
+      try { const m = JSON.parse(storage.getItem(META_KEY) || 'null'); if (m && m.stamp && raw.indexOf('"stamp":"' + m.stamp + '"') >= 0) return m; } catch (e) { /* weiter */ }
+      const e = JSON.parse(raw); return { stamp: e.stamp || null, writer: e.writer || null, base: e.base || null, pending: !!e.pending, env: e.env || null, hash: e.hash || null }; } catch (e) { return null; }
   }
   // Darf dieser Tab die lokale Kopie überschreiben? Nur wenn er den zuletzt geschriebenen Stand kennt (gelesen oder selbst
   // geschrieben), oder wenn die vorhandene Kopie keine ungespeicherten Änderungen enthält und auf demselben Serverstand beruht.
