@@ -45,3 +45,8 @@
    - Er legt die Vorab-Sicherung an und prüft sie.
    - Er schreibt mit `onlyIfMatch`, mit neuer Revision.
 5. Rückkehr zum vorherigen Stand: die Sicherung „Vor Wiederherstellung“ wiederherstellen.
+
+## Versionskennung
+- Jedes Backup enthält `app.commit`, `app.engineVersion`, `app.builtAt` und `app.deployId`.
+- `COMMIT_REF` stellt Netlify nur beim Build bereit, nicht zur Laufzeit der Functions. Deshalb schreibt `build.js` die Kennung beim Netlify-Build in `netlify/lib/build-info.mjs`. Lokal bleibt sie leer.
+- Die Deploy-ID kommt zur Laufzeit aus dem Functions-Kontext.

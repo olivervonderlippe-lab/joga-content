@@ -278,4 +278,23 @@ await t('Listenfehler wird als Fehler gemeldet, nicht als leere Liste; fehlende 
   const l = await (await makeBackupHandler(nometa)(new Request(PREVIEW + 'backup?action=list', { headers: H }), ctx())).json();
   assert.equal(l.count, 1); assert.equal(l.backups[0].key, k); assert.equal(l.backups[0].metaMissing, true); assert.equal(l.backups[0].kind, 'manual');
 });
+
+// ---------- Versionskennung im Backup ----------
+await t('Versionskennung: Commit und Engine-Version aus dem Build, Deploy-ID aus dem Laufzeitkontext', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url); const { writeBuildInfo } = require('../scripts/build-info.js');
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bi-')), 'build-info.mjs');
+  writeBuildInfo(tmp, { commit: 'abc123def4567890', engineVersion: 'P1-d+876be5ec', builtAt: '2026-12-08T08:00:00Z' });
+  const { BUILD_INFO } = await import(tmp); assert.equal(BUILD_INFO.commit, 'abc123def4567890'); assert.equal(BUILD_INFO.engineVersion, 'P1-d+876be5ec');
+  // Functions lesen die Kennung nicht mehr aus process.env.COMMIT_REF (gibt es zur Laufzeit nicht), sondern aus build-info.mjs
+  for (const f of ['netlify/functions/data.mjs', 'netlify/functions/backup.mjs']) { const src = fs.readFileSync(f, 'utf8'); assert.ok(!/process\.env\.COMMIT_REF/.test(src), f); assert.ok(/BUILD_INFO/.test(src), f); }
+  const b = fs.readFileSync('build.js', 'utf8'); assert.ok(/writeBuildInfo\('netlify\/lib\/build-info\.mjs'/.test(b) && /process\.env\.COMMIT_REF/.test(b), 'build.js schreibt die Kennung beim Netlify-Build');
+  // Deploy-ID kommt aus dem Laufzeitkontext und landet im Backup
+  const st = mem(); seedTest(st, DOC('v')); const c = { ...ctx(), deploy: { context: 'deploy-preview', published: false, id: '6756a1b2c3d4e5f6a7b8c9d0' } };
+  const k = (await (await bk(st, PREVIEW, c, 'action=create', { method: 'POST' })).json()).key; const f = JSON.parse(st.data['joga-backups-test'][k]);
+  assert.equal(f.app.deployId, '6756a1b2c3d4e5f6a7b8c9d0'); assert.ok('commit' in f.app && 'engineVersion' in f.app && 'builtAt' in f.app);
+  // Tagessicherung trägt dieselbe Kennung
+  const r = await D(st)(new Request(PREVIEW + 'data', { method: 'PUT', body: DOC('w'), headers: { ...H, 'x-joga-base-etag': '"alt"', 'x-joga-rev': '5' } }), c); assert.equal(r.status, 200);
+  const dk = keys(st, 'joga-backups-test', 'daily')[0]; assert.equal(JSON.parse(st.data['joga-backups-test'][dk]).app.deployId, '6756a1b2c3d4e5f6a7b8c9d0');
+});
 console.log(pass + ' Tests bestanden');

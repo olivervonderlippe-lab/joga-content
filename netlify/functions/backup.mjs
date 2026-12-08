@@ -4,6 +4,9 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
+import { BUILD_INFO } from '../lib/build-info.mjs';
+// Versionskennung je Backup: Commit und Engine-Version aus dem Build, Deploy-ID aus dem Laufzeitkontext
+const appInfo = (context) => ({ commit: BUILD_INFO.commit || '', engineVersion: BUILD_INFO.engineVersion || '', builtAt: BUILD_INFO.builtAt || '', deployId: (context && context.deploy && context.deploy.id) || '' });
 import { BK_BASE, KINDS, DELETABLE, verifyBackup, backupEntry, setStatus, storeFactory } from '../lib/backup.mjs';
 
 const DATA_BASE = 'joga-content', KEY = 'state.json';
@@ -22,7 +25,6 @@ export function makeBackupHandler(getStore, opts = {}) {
     const denied = await checkAuth(req, context, getStore, { admin });
     if (denied) { denied.headers.set('x-joga-data', env); return denied; }
     const dstore = getStore(storeName(DATA_BASE, env)), bstore = getStore(storeName(BK_BASE, env));
-    const commit = process.env.COMMIT_REF || '';
 
     if (req.method === 'GET' && action === 'list') {
       // Fehler werden als Fehler gemeldet, nie als leere Liste. Ein Backup ohne lesbare Metadaten erscheint trotzdem (Art aus dem Schlüssel).
@@ -43,7 +45,7 @@ export function makeBackupHandler(getStore, opts = {}) {
     if (req.method === 'POST' && action === 'create') {
       const entry = await dstore.getWithMetadata(KEY, STRONG);
       if (!entry) return json({ error: 'Kein Dokument vorhanden' }, 404, env);
-      const r = await backupEntry(bstore, entry, { env, kind: 'manual', now: clock(), commit, note: (req.headers.get('x-joga-note') || '').slice(0, 120) });
+      const r = await backupEntry(bstore, entry, { env, kind: 'manual', now: clock(), app: appInfo(context), note: (req.headers.get('x-joga-note') || '').slice(0, 120) });
       if (!r.ok) { await setStatus(bstore, { lastAutoError: { at: clock().toISOString(), kind: 'manual', error: r.error } }); return json({ error: 'Backup fehlgeschlagen: ' + r.error, code: 'backup-failed' }, 500, env); }
       return json({ ok: true, key: r.key, id: r.id }, 200, env);
     }
@@ -91,7 +93,7 @@ export function makeBackupHandler(getStore, opts = {}) {
       // Pflicht: Vorab-Sicherung des aktuellen Stands, geschrieben und geprüft. Sonst keine Wiederherstellung.
       let pre = null;
       if (cur) {
-        pre = await backupEntry(bstore, cur, { env, kind: 'pre-restore', now: clock(), commit, note: 'vor Wiederherstellung von ' + (v.head.id || s.from) }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
+        pre = await backupEntry(bstore, cur, { env, kind: 'pre-restore', now: clock(), app: appInfo(context), note: 'vor Wiederherstellung von ' + (v.head.id || s.from) }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
         if (!pre.ok) return json({ error: 'Vorab-Sicherung fehlgeschlagen, deshalb keine Wiederherstellung: ' + pre.error, code: 'backup-failed' }, 500, env);
       }
       const rev = (cur ? metaOf(cur).rev : 0) + 1, savedAt = clock().toISOString();

@@ -7,6 +7,9 @@
 import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
+import { BUILD_INFO } from '../lib/build-info.mjs';
+// Versionskennung je Backup: Commit und Engine-Version aus dem Build, Deploy-ID aus dem Laufzeitkontext
+const appInfo = (context) => ({ commit: BUILD_INFO.commit || '', engineVersion: BUILD_INFO.engineVersion || '', builtAt: BUILD_INFO.builtAt || '', deployId: (context && context.deploy && context.deploy.id) || '' });
 import { BK_BASE, backupEntry, dailyBeforeWrite, setStatus, storeFactory } from '../lib/backup.mjs';
 
 // Speicherabsicherung (Schritt A): Jede Speicherung baut auf einem bekannten Stand auf (ETag). Netlify Blobs schreibt mit
@@ -59,7 +62,7 @@ export function makeHandler(getStore, opts = {}) {
       if (base !== prevTag) return json({ error: 'Der Teststand wurde inzwischen geändert. Bitte erst neu laden, dann erneut kopieren.', code: 'conflict', server: prev ? metaOf(prev) : null }, 409, env);
       // Pflicht: Sicherung des bisherigen Teststands, geprüft. Scheitert sie, wird nicht kopiert.
       if (prev) {
-        const bk = await backupEntry(getStore(storeName(BK_BASE, env)), prev, { env, kind: 'pre-seed', now: clock(), commit: process.env.COMMIT_REF || '', note: 'vor Kopie aus Live' }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
+        const bk = await backupEntry(getStore(storeName(BK_BASE, env)), prev, { env, kind: 'pre-seed', now: clock(), app: appInfo(context), note: 'vor Kopie aus Live' }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
         if (!bk.ok) return json({ error: 'Sicherung des Teststands fehlgeschlagen, deshalb nicht kopiert: ' + bk.error, code: 'backup-failed' }, 500, env);
       }
       const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), prev ? parseOr(prev.data) : null);
@@ -85,7 +88,7 @@ export function makeHandler(getStore, opts = {}) {
       // Tagessicherung: vor der ersten Änderung des Tages den bisherigen Stand sichern. Ein Fehler blockiert das Speichern nicht,
       // wird aber gemeldet (Antwort + Status), damit er sichtbar bleibt.
       const bstore = getStore(storeName(BK_BASE, env));
-      const daily = await dailyBeforeWrite(store, bstore, KEY, { env, now: clock(), commit: process.env.COMMIT_REF || '' });
+      const daily = await dailyBeforeWrite(store, bstore, KEY, { env, now: clock(), app: appInfo(context) });
       if (!daily.ok) await setStatus(bstore, { lastAutoError: { at: clock().toISOString(), kind: 'daily', error: daily.error } });
       else if (daily.created) await setStatus(bstore, { lastAutoError: null, lastDaily: daily.key });
       const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client }, ...cond });

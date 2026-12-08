@@ -11,6 +11,10 @@ const engHash = require('crypto').createHash('sha256').update(engSrc).digest('he
 const commit = process.env.COMMIT_REF || ''; // nur im Netlify-Build gesetzt; lokal leer, damit der Build reproduzierbar bleibt
 const engBuild = 'const LAB_ENGINE_BUILD = ' + JSON.stringify({ phase: ENGINE_PHASE, hash: engHash, commit: commit.slice(0, 7) }) + ';\n';
 console.log('Engine-Version', ENGINE_PHASE + '+' + engHash);
+// Versionskennung für die Functions: Netlify stellt COMMIT_REF nur beim Build bereit, nicht zur Laufzeit.
+// Deshalb hier fest in netlify/lib/build-info.mjs schreiben (wird danach von Netlify mit den Functions gebündelt).
+// Ohne COMMIT_REF (lokal) bleibt die Datei unverändert.
+if (commit) require('./scripts/build-info.js').writeBuildInfo('netlify/lib/build-info.mjs', { commit, engineVersion: ENGINE_PHASE + '+' + engHash, builtAt: new Date().toISOString() });
 fs.writeFileSync('build/all.jsx', engBuild + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/lab_view.jsx', 'src/store_sync.js', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
 execSync('npx babel build/all.jsx -o build/app.js', { stdio: 'inherit' });
 const tpl = fs.readFileSync('src/template.html', 'utf8');

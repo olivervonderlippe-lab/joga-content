@@ -35,13 +35,13 @@ export function keyFor(kind, now, id) {
   return 'backups/' + kind + '/' + now.toISOString().replace(/[:.]/g, '-') + '-' + (id || randomBytes(3).toString('hex')) + '.json';
 }
 // Backup-Datei aus dem gelesenen Dokument (Text + ETag + Metadaten derselben Version: konsistenter Schnappschuss)
-export function buildBackup({ raw, entry, env, kind, now, commit, note }) {
+export function buildBackup({ raw, entry, env, kind, now, app, note }) {
   const doc = JSON.parse(raw);
   const key = keyFor(kind, now);
   const id = key.replace(/^backups\//, '').replace(/\.json$/, '');
-  const head = { format: FORMAT, formatVersion: FORMAT_VERSION, id, kind, createdAt: now.toISOString(), env, app: { commit: commit || '' }, source: entry ? metaOf(entry) : null, counts: countsOf(doc), bytes: byteLen(raw), checksum: sha256(raw), note: note || '' };
+  const head = { format: FORMAT, formatVersion: FORMAT_VERSION, id, kind, createdAt: now.toISOString(), env, app: { commit: (app && app.commit) || '', engineVersion: (app && app.engineVersion) || '', builtAt: (app && app.builtAt) || '', deployId: (app && app.deployId) || '' }, source: entry ? metaOf(entry) : null, counts: countsOf(doc), bytes: byteLen(raw), checksum: sha256(raw), note: note || '' };
   const body = JSON.stringify({ ...head, data: raw });
-  const metadata = { id, kind, createdAt: head.createdAt, env, rev: head.source ? head.source.rev : 0, bytes: head.bytes, checksum: head.checksum, content: head.counts.content, fileBytes: byteLen(body) };
+  const metadata = { id, kind, createdAt: head.createdAt, env, rev: head.source ? head.source.rev : 0, bytes: head.bytes, checksum: head.checksum, content: head.counts.content, fileBytes: byteLen(body), commit: head.app.commit.slice(0, 12) };
   return { key, id, head, body, metadata };
 }
 // Vollständige Prüfung einer Backup-Datei: Format, Version, Prüfsumme, lesbares Dokument, Pflichtbereiche, Größe
@@ -84,8 +84,8 @@ export async function prune(bstore, kind) {
   return { removed: remove };
 }
 // Sicherung eines gelesenen Stands anlegen (inkl. Prüfung und Aufbewahrung)
-export async function backupEntry(bstore, entry, { env, kind, now, commit, note, onlyIfNew }) {
-  const b = buildBackup({ raw: entry.data, entry, env, kind, now, commit, note });
+export async function backupEntry(bstore, entry, { env, kind, now, app, note, onlyIfNew }) {
+  const b = buildBackup({ raw: entry.data, entry, env, kind, now, app, note });
   const r = await writeVerified(bstore, b, { onlyIfNew });
   if (r.ok && !r.existed) r.pruned = (await prune(bstore, kind)).removed;
   return r;
@@ -99,7 +99,7 @@ export async function backupEntry(bstore, entry, { env, kind, now, commit, note,
 //   des Tages. Ausnahme: Scheitert die Sicherung, wird trotzdem gespeichert; der nächste Speichervorgang holt sie nach und
 //   sichert dann den zu diesem Zeitpunkt aktuellen Stand (im Backup als „nachgeholt“ vermerkt, Fehler im Status gemeldet).
 // Fehler werden zurückgegeben, nie geworfen.
-export async function dailyBeforeWrite(dstore, bstore, key, { env, now, commit }) {
+export async function dailyBeforeWrite(dstore, bstore, key, { env, now, app }) {
   try {
     const dk = keyFor('daily', now);
     if (await bstore.getMetadata(dk, STRONG)) return { ok: true, skipped: true };
@@ -108,10 +108,10 @@ export async function dailyBeforeWrite(dstore, bstore, key, { env, now, commit }
     let note = 'Stand vor der ersten erfolgreichen Änderung am ' + berlinDate(now);
     try { const st = JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); const e = st.lastAutoError;
       if (e && e.kind === 'daily' && berlinDate(new Date(e.at)) === berlinDate(now)) note = 'Nachgeholt am ' + berlinDate(now) + ': der erste Versuch des Tages ist fehlgeschlagen; gesichert ist der Stand zum Zeitpunkt des Nachholens'; } catch (e) { /* Status nur Zusatzinfo */ }
-    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, commit, note, onlyIfNew: true });
+    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, app, note, onlyIfNew: true });
     if (!d.ok) return d;
     const mk = keyFor('monthly', now);
-    if (!(await bstore.getMetadata(mk, STRONG))) { const m = await backupEntry(bstore, entry, { env, kind: 'monthly', now, commit, onlyIfNew: true }); if (!m.ok) return m; }
+    if (!(await bstore.getMetadata(mk, STRONG))) { const m = await backupEntry(bstore, entry, { env, kind: 'monthly', now, app, onlyIfNew: true }); if (!m.ok) return m; }
     return { ok: true, created: !d.existed, key: d.key };
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }

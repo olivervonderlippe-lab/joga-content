@@ -6789,7 +6789,8 @@ function BackupsPanel({ s }) {
   const [list, setList] = useState(null), [listErr, setListErr] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null);
   // Ein Fehler beim Abrufen wird als Fehler angezeigt, nie als „Noch keine Backups“
   const refresh = async () => { try { const l = await api.backupList(); setList(l); setListErr(null); return l; } catch (e) { setListErr(e.message); return null; } };
-  useEffect(() => { refresh(); }, []);
+  // Neu laden beim Öffnen und immer, wenn eine Sicherung entstanden ist (Live-Kopie, Wiederherstellung, Tagessicherung)
+  useEffect(() => { refresh(); }, [s.info.backupsChanged]);
   // Nach dem Erstellen prüfen, ob das Backup in der Liste steht; sonst ausdrücklich melden
   const create = async () => { setBusy(true); setMsg(null); try { const r = await api.backupCreate(); const l = await refresh();
     setMsg(l && l.backups.some(x => x.key === r.key) ? 'Backup erstellt, geprüft und in der Liste: ' + r.id : 'Backup erstellt und geprüft (' + r.id + '), erscheint aber nicht in der Liste. Bitte „Liste neu laden“ und den Fehler melden.'); } catch (e) { setMsg('Backup fehlgeschlagen: ' + e.message); } setBusy(false); };
@@ -6965,7 +6966,7 @@ function App() {
       const changedMeanwhile = stateRef.current !== st;
       pending.current = changedMeanwhile;
       writeLocal(stateRef.current, changedMeanwhile);
-      info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes, ...(res.backup ? { backupError: res.backup.ok ? null : res.backup.error } : {}) });
+      info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes, ...(res.backup ? { backupError: res.backup.ok ? null : res.backup.error, ...(res.backup.created ? { backupsChanged: Date.now() } : {}) } : {}) });
       setSync(changedMeanwhile ? 'ausstehend' : 'gespeichert');
       if (changedMeanwhile) timer.current = setTimeout(saveNow, 600);
       return 'ok';
@@ -7004,7 +7005,7 @@ function App() {
   // Admin-Abfrage: Wert lebt nur bis zur einen Anfrage (keine Speicherung im Browser, kein Sitzungs-Token)
   const [adminAsk, setAdminAsk] = useState(null);
   const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
-  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); await load(); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
+  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
@@ -7014,6 +7015,7 @@ function App() {
     try {
       const d = await api.seedFromLive(admin, meta.current.etag || 'none');
       pending.current = false; SYNC.clearPending(localStorage); await load();
+      info({ backupsChanged: Date.now() }); // neue Sicherung „Vor Live-Kopie“ sofort in der Backup-Liste
       if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n'));
     } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); window.alert('Nicht kopiert, nichts überschrieben: ' + e.message); }
   };
