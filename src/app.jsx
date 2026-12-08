@@ -6737,7 +6737,7 @@ function Hooks({ state, update, ctx, setCtx }) {
 
 /* ---------- App ---------- */
 // ---------- Speicherstatus, Warnungen und Speicheranzeige (Schritt A) ----------
-const SYNC_LABEL = { 'lädt': 'lädt …', gespeichert: 'gespeichert', speichert: 'Speicherung läuft', ausstehend: 'nicht gespeichert', fehler: 'Speicherfehler', konflikt: 'Konflikt', 'zugroß': 'nicht gespeichert: zu groß', PIN: 'PIN', kopiert: 'kopiert …' };
+const SYNC_LABEL = { 'lädt': 'lädt …', gespeichert: 'gespeichert', speichert: 'Speicherung läuft', ausstehend: 'nicht gespeichert', fehler: 'Speicherfehler', konflikt: 'Konflikt', 'zugroß': 'nicht gespeichert: zu groß', PIN: 'PIN', kopiert: 'kopiert …', veraltet: 'Tab veraltet' };
 const syncTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
 const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
 function SyncBanner({ s, open, setOpen }) {
@@ -6748,13 +6748,15 @@ function SyncBanner({ s, open, setOpen }) {
   const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line, #333)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok, #3a9d5d)' : lv === 'warnung' ? 'var(--warn, #d9a400)' : 'var(--bad, #d0502f)' }} /></span>; };
   const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
   const warnSize = sz && sz.level && sz.level !== 'ok';
-  const show = open || ow || info.backupError || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
+  const show = open || ow || info.backupError || sync === 'veraltet' || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
   if (!show) return null;
   const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
   return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
     {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
       <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={() => setOw(true)}>Meinen Stand trotzdem speichern …</Bt></div></div>}
     {ow && <OverwriteDialog s={s} onClose={() => setOw(false)} />}
+    {sync === 'veraltet' && <div data-sync-stale><b>Dieser Tab ist veraltet – hier wird nichts mehr gespeichert.</b> {(info.stale || {}).why} Der neuere Stand bleibt unverändert.{s.pending ? ' Änderungen aus diesem Tab sind nicht gespeichert; bitte zuerst herunterladen.' : ''}
+      <div><Bt primary onClick={s.downloadWork}>Arbeitsstand dieses Tabs herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={() => { if (!s.pending || window.confirm('Tab neu laden? Die nicht gespeicherten Änderungen dieses Tabs gehen verloren.' + (info.downloadedAt ? '' : '\n\nDu hast sie noch nicht heruntergeladen.'))) { s.pending = false; window.__jogaSkipLeave = true; location.reload(); } }}>Tab neu laden</Bt></div></div>}
     {sync === 'fehler' && err && <div data-sync-error><b>Nicht gespeichert.</b> {err.msg}{err.retryAt ? ' Nächster automatischer Versuch um ' + new Date(err.retryAt).toLocaleTimeString('de-DE') + '.' : ''} Deine Änderungen bleiben in diesem Browser erhalten.
       <div><Bt primary onClick={s.retrySave}>Jetzt erneut versuchen</Bt><Bt onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt></div></div>}
     {sync === 'zugroß' && err && <div data-sync-toolarge><b>Nicht gespeichert.</b> {err.msg}<div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt><Bt onClick={s.retrySave}>Erneut versuchen</Bt></div></div>}
@@ -6926,11 +6928,21 @@ function App() {
   const pending = useRef(false);                 // Änderungen, die der Server noch nicht bestätigt hat
   const inflight = useRef(false), timer = useRef(null), retryN = useRef(0), stateRef = useRef(null), blocked = useRef(null);
   const info = (patch) => setSyncInfo(x => ({ ...x, ...patch }));
-  const writeLocal = (st, pend) => { const r = SYNC.writeLocal(localStorage, api.env, st, meta.current, pend); info({ local: r }); return r; };
+  // Mehrere Tabs: jeder Tab schreibt die gemeinsame lokale Kopie nur, wenn er deren letzten Stand kennt. Hat ein anderer Tab
+  // inzwischen einen anderen Stand geschrieben (z. B. „Serverstand laden“), wird dieser Tab als veraltet markiert, statt den
+  // neueren Stand mit seinem alten zu überschreiben. Seine Änderungen bleiben im Tab und lassen sich herunterladen.
+  const tabId = useRef(Math.random().toString(36).slice(2, 10));
+  const lastSeen = useRef(null), lastHash = useRef(null);
+  const markStale = (why) => { blocked.current = 'veraltet'; clearTimeout(timer.current); setSync('veraltet'); info({ stale: { why, at: new Date().toISOString() } }); };
+  const writeLocal = (st, pend) => {
+    const ex = SYNC.peekLocal(localStorage);
+    if (!SYNC.mayWrite(ex, { tab: tabId.current, lastSeen: lastSeen.current, lastHash: lastHash.current, base: meta.current.etag })) { markStale('In einem anderen Tab wurde inzwischen ein anderer Stand geladen oder gespeichert.'); return { ok: false, stale: true }; }
+    const r = SYNC.writeLocal(localStorage, api.env, st, meta.current, pend, { tab: tabId.current }); if (r.ok) { lastSeen.current = r.stamp; lastHash.current = r.hash; } info({ local: r }); return r; };
 
   const load = async () => {
     setSync('lädt'); clearTimeout(timer.current); blocked.current = null;
     const local = SYNC.readLocal(localStorage);
+    lastSeen.current = local && !local.error ? (local.stamp || null) : null; lastHash.current = local && !local.error ? (local.hash || null) : null;
     try {
       const r = await api.load();
       const dec = SYNC.decideOnLoad(local, { etag: r.etag, env: api.env, raw: r.raw });
@@ -6991,21 +7003,34 @@ function App() {
   // Wieder online: sofort erneut versuchen. Beim Schließen mit ungespeicherten Änderungen warnen.
   useEffect(() => {
     const on = () => { if (blocked.current === 'nichtgeladen' && !pending.current) load(); else if (pending.current && !blocked.current) saveNow(); };
-    const leave = (e) => { if (pending.current || inflight.current) { e.preventDefault(); e.returnValue = ''; return ''; } };
-    window.addEventListener('online', on); window.addEventListener('beforeunload', leave);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('beforeunload', leave); };
+    const leave = (e) => { if (window.__jogaSkipLeave) return; if (pending.current || inflight.current) { e.preventDefault(); e.returnValue = ''; return ''; } };
+    // Ein anderer Tab hat die lokale Kopie geschrieben: ohne eigene ungespeicherte Änderungen dessen gespeicherten Stand übernehmen,
+    // sonst diesen Tab als veraltet markieren (nichts überschreiben, nichts verwerfen)
+    const other = (e) => {
+      if (e.key !== SYNC.META_KEY || !e.newValue) return;
+      let m; try { m = JSON.parse(e.newValue); } catch (x) { return; }
+      if (!m || m.writer === tabId.current || m.stamp === lastSeen.current || m.env !== api.env) return;
+      if (m.hash && m.hash === lastHash.current && (m.base || null) === (meta.current.etag || null)) { lastSeen.current = m.stamp; return; } // gleicher Inhalt
+      if (!pending.current && !inflight.current && !m.pending && !blocked.current) {
+        const l = SYNC.readLocal(localStorage); if (!l || l.error || l.stamp !== m.stamp) return;
+        meta.current = { etag: l.base, rev: l.rev || 0 }; lastSeen.current = l.stamp; lastHash.current = l.hash; setState(migrateState({ ...emptyState(), ...l.state })); setSync('gespeichert');
+      } else if ((pending.current || inflight.current) && blocked.current !== 'veraltet') markStale('In einem anderen Tab wurde inzwischen ein anderer Stand geladen oder gespeichert.');
+      // Ohne eigene Änderungen und während der andere Tab noch ungespeichert ist: abwarten (Übernahme, sobald er gespeichert hat)
+    };
+    window.addEventListener('online', on); window.addEventListener('beforeunload', leave); window.addEventListener('storage', other);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('beforeunload', leave); window.removeEventListener('storage', other); };
   }, []);
   const retrySave = () => { if (blocked.current === 'nichtgeladen') { if (!pending.current) return load(); blocked.current = null; } retryN.current = 0; saveNow(); };
   const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
   // Konflikt lösen – nur ausdrücklich: Serverstand übernehmen (eigene ungespeicherte Änderungen verwerfen) oder eigenen Stand bewusst darüberschreiben
-  const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; SYNC.clearPending(localStorage); info({ conflict: null }); load(); };
+  const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); info({ conflict: null }); load(); };
   // Bewusstes Überschreiben (nur über den geführten Dialog): geschrieben wird atomar auf genau den Serverstand, der gegenübergestellt wurde
   const overwriteWith = async (etag, rev) => { meta.current = { etag: etag || 'none', rev: rev || 0 }; blocked.current = null; pending.current = true; const r = await saveNow(); if (r === 'ok') info({ conflict: null }); return r; };
   const loadServerForCompare = async () => { const r = await api.load(); return { ...r, data: migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()) }; };
   // Admin-Abfrage: Wert lebt nur bis zur einen Anfrage (keine Speicherung im Browser, kein Sitzungs-Token)
   const [adminAsk, setAdminAsk] = useState(null);
   const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
-  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
+  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
@@ -7014,7 +7039,7 @@ function App() {
     const before = sync; clearTimeout(timer.current); setSync('kopiert');
     try {
       const d = await api.seedFromLive(admin, meta.current.etag || 'none');
-      pending.current = false; SYNC.clearPending(localStorage); await load();
+      pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load();
       info({ backupsChanged: Date.now() }); // neue Sicherung „Vor Live-Kopie“ sofort in der Backup-Liste
       if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n'));
     } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); window.alert('Nicht kopiert, nichts überschrieben: ' + e.message); }
