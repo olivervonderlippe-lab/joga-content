@@ -94,6 +94,17 @@ const api = {
     this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw await httpErr(r, 'Laden fehlgeschlagen');
     const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text) }; },
   async meta() { const r = await fetch('/api/data?action=meta', { headers: this.headers(), cache: 'no-store' }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Messung fehlgeschlagen (' + r.status + ')'); return r.json(); },
+  // Backups (Schritt C + D1). Admin-PIN nur für Löschen und Wiederherstellen, je Anfrage.
+  async bk(q, init = {}) { let r; try { r = await fetch('/api/backup?' + q, { ...init, headers: { ...this.headers(), ...(init.headers || {}) }, cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
+    if (r.status === 401) throw new Error('PIN'); return r; },
+  async bkJson(q, init) { const r = await this.bk(q, init); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Fehler (' + r.status + ')'); return d; },
+  backupList() { return this.bkJson('action=list'); },
+  backupCreate() { return this.bkJson('action=create', { method: 'POST' }); },
+  async backupText(key) { const r = await this.bk('action=download&key=' + encodeURIComponent(key)); if (!r.ok) { const d = await r.json().catch(() => ({})); throw apiErr(d.code || 'server', d.error || 'Download fehlgeschlagen (' + r.status + ')'); }
+    const text = await r.text(); if (r.headers.get('x-joga-backup-ok') !== '1') throw apiErr('corrupt', 'Backup nicht bestätigt geprüft'); return { text, ok: true }; },
+  backupDelete(key, admin) { return this.bkJson('key=' + encodeURIComponent(key), { method: 'DELETE', headers: { 'x-joga-admin': admin } }); },
+  backupCheck(src) { return this.bkJson('action=check' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text }); },
+  restore(src, admin, base) { return this.bkJson('action=restore' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text, headers: { 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); },
   // Admin-Aktion: Admin-PIN nur für diese eine Anfrage (Header), nie gespeichert, nie in der URL. Basisstand macht die Kopie atomar.
   async seedFromLive(admin, base) { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: { ...this.headers(), 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Kopieren fehlgeschlagen (' + r.status + ')'); return d; },
   // Speichern nur auf bekanntem Stand (ETag). 409 = Konflikt: der Server wurde inzwischen von anderer Stelle geändert.
@@ -6737,7 +6748,7 @@ function SyncBanner({ s, open, setOpen }) {
   const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line, #333)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok, #3a9d5d)' : lv === 'warnung' ? 'var(--warn, #d9a400)' : 'var(--bad, #d0502f)' }} /></span>; };
   const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
   const warnSize = sz && sz.level && sz.level !== 'ok';
-  const show = open || ow || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
+  const show = open || ow || info.backupError || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
   if (!show) return null;
   const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
   return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
@@ -6750,6 +6761,7 @@ function SyncBanner({ s, open, setOpen }) {
     {sync === 'PIN' && <div><b>Nicht gespeichert:</b> {err ? err.msg : 'PIN fehlt oder ist falsch.'} <Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>}
     {loc && !loc.ok && <div data-sync-local><b>Lokale Sicherung im Browser nicht möglich</b> ({loc.quota ? 'Speicher voll' : loc.error}). Gespeichert ist nur, was der Server bestätigt („gespeichert“). Bis dahin bitte den Tab offen lassen.{sync !== 'gespeichert' && <Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt>}</div>}
     {warnSize && <div data-sync-size><b>Datenbestand {sz.level === 'kritisch' ? 'kritisch groß' : 'groß'}:</b> {SYNC.mb(sz.bytes)} von höchstens {SYNC.mb(SYNC.LIMITS.transfer.max)} je Speicherung. Gelöscht wird nichts. {sz.level === 'kritisch' ? 'Bitte bald Arbeitsstand sichern; die Auslagerung der LAB-Daten (Schritt B) schafft dauerhaft Platz.' : ''}</div>}
+    {info.backupError && <div data-backup-error><b>Automatische Tagessicherung fehlgeschlagen:</b> {info.backupError}. Deine Änderung ist trotzdem gespeichert. Bitte unter „Speicher anzeigen“ ein Backup manuell erstellen.</div>}
     {info.loadNote && sync !== 'konflikt' && <div style={{ opacity: 0.9 }}>{info.loadNote}</div>}
     {!open && <button className="btn btn-sm" onClick={() => setOpen(true)} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Speicher anzeigen</button>}
     {open && <div data-store-panel style={{ marginTop: 8, background: 'rgba(0,0,0,0.25)', padding: 8, borderRadius: 6 }}>
@@ -6764,11 +6776,80 @@ function SyncBanner({ s, open, setOpen }) {
           {(r => r.length > 0 && <div className="row between" style={{ margin: 0 }}><span>{r.length} weitere Bereiche (Einstellungen, Marker)</span><span>{Math.max(1, Math.round(r.reduce((t, x) => t + x.bytes, 0) / 1024))} KB</span></div>)(rep.parts.filter((x, i) => x.bytes < 1024 || rep.parts.filter(y => y.bytes >= 1024).indexOf(x) >= 14))}</div>
       </>}
       <div style={{ marginTop: 4, opacity: 0.85 }}>Nichts wird automatisch gelöscht oder gekürzt. „gespeichert“ heißt: vom Server bestätigt.</div>
+      <BackupsPanel s={s} />
       <div><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
     </div>}
   </div>;
 }
 
+// ---------- Backups (Schritt C + D1) ----------
+const bkTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+const saveText = (text, name) => { const b = new Blob([text], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+function BackupsPanel({ s }) {
+  const [list, setList] = useState(null), [listErr, setListErr] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null);
+  // Ein Fehler beim Abrufen wird als Fehler angezeigt, nie als „Noch keine Backups“
+  const refresh = async () => { try { const l = await api.backupList(); setList(l); setListErr(null); return l; } catch (e) { setListErr(e.message); return null; } };
+  // Neu laden beim Öffnen und immer, wenn eine Sicherung entstanden ist (Live-Kopie, Wiederherstellung, Tagessicherung)
+  useEffect(() => { refresh(); }, [s.info.backupsChanged]);
+  // Nach dem Erstellen prüfen, ob das Backup in der Liste steht; sonst ausdrücklich melden
+  const create = async () => { setBusy(true); setMsg(null); try { const r = await api.backupCreate(); const l = await refresh();
+    setMsg(l && l.backups.some(x => x.key === r.key) ? 'Backup erstellt, geprüft und in der Liste: ' + r.id : 'Backup erstellt und geprüft (' + r.id + '), erscheint aber nicht in der Liste. Bitte „Liste neu laden“ und den Fehler melden.'); } catch (e) { setMsg('Backup fehlgeschlagen: ' + e.message); } setBusy(false); };
+  // Nur geprüfte Backups werden gespeichert; ein beschädigtes Backup liefert keine Datei, sondern eine Fehlermeldung
+  const download = async (it) => { setMsg(null); try { const r = await api.backupText(it.key); saveText(r.text, 'joga-backup-' + (it.env || api.env) + '-' + it.id.replace(/\//g, '-') + '.json'); setMsg('Heruntergeladen und geprüft: ' + it.kindLabel + ' ' + bkTime(it.createdAt)); } catch (e) { setMsg(e.code === 'corrupt' ? 'Nicht heruntergeladen. ' + e.message + ' Bitte ein anderes Backup verwenden oder ein neues erstellen.' : 'Download fehlgeschlagen: ' + e.message); } };
+  const del = async (it) => { if (!window.confirm('Backup „' + it.kindLabel + ' ' + bkTime(it.createdAt) + '“ endgültig löschen?')) return; const a = await s.askAdmin('Backup löschen'); if (!a) return; try { await api.backupDelete(it.key, a); setMsg('Gelöscht.'); await refresh(); } catch (e) { setMsg('Nicht gelöscht: ' + e.message); } };
+  const upload = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; const r = new FileReader(); r.onload = () => setRs({ text: String(r.result), label: 'Datei ' + f.name }); r.readAsText(f); };
+  const st = list && list.status || {};
+  return <div data-backups style={{ marginTop: 10, borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: 8 }}>
+    <b>Backups · {api.env === 'live' ? 'LIVE' : 'TEST'}</b>
+    {st.lastAutoError && <div data-backup-status style={{ color: '#ffb4a0' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
+    <div style={{ opacity: 0.85 }}>Tagessicherung: Stand vor der ersten Änderung des Tages, angelegt beim ersten Speichern (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
+    <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Backup jetzt erstellen</button>
+      {list && list.restoreAllowed && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
+    {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
+    {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Liste neu laden</button></div>}
+    {listErr && <div data-bk-listerr style={{ color: '#ffb4a0', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Erneut versuchen</button></div>}
+    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid rgba(255,255,255,0.15)', padding: '4px 0' }}>
+      <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces'}
+      <div><button className="btn btn-sm" onClick={() => download(it)} style={{ color: '#fff', borderColor: '#fff' }}>Herunterladen</button>
+        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Wiederherstellen …</button>}
+        {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>
+    {rs && <RestoreDialog s={s} src={rs} onClose={() => { setRs(null); refresh(); }} />}
+  </div>;
+}
+// Wiederherstellung (nur Testumgebung): Prüfen, Gegenüberstellen, Bestätigen, Admin-PIN; Vorab-Sicherung macht der Server verpflichtend
+function RestoreDialog({ s, src, onClose }) {
+  const [chk, setChk] = useState(null), [cmp, setCmp] = useState(null), [err, setErr] = useState(null), [ok, setOk] = useState(false), [word, setWord] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(null);
+  useEffect(() => { (async () => {
+    try {
+      const c = await api.backupCheck(src); setChk(c); if (!c.valid) return;
+      const text = src.key ? (await api.backupText(src.key)).text : src.text;
+      const f = JSON.parse(text); let migrated;
+      try { migrated = s.migrate(JSON.parse(f.data)); } catch (e) { setErr('Kompatibilität: Die App kann dieses Backup nicht übernehmen (' + e.message + ').'); return; }
+      setCmp({ diff: SYNC.diffStates(s.stateRef.current, migrated), head: f });
+    } catch (e) { setErr('Prüfung fehlgeschlagen: ' + e.message); }
+  })(); }, []);
+  const go = async () => { const a = await s.askAdmin('Wiederherstellung in der Testumgebung'); if (!a) return; setBusy(true); setErr(null);
+    try { const r = await api.restore(src, a, s.meta.etag); setDone(r); await s.afterRestore(); }
+    catch (e) { setErr(e.code === 'conflict' ? 'Der aktuelle Stand wurde inzwischen geändert. Nichts überschrieben. Bitte den Dialog schließen und neu prüfen.' : 'Nicht wiederhergestellt: ' + e.message); }
+    setBusy(false); };
+  const word0 = 'WIEDERHERSTELLEN';
+  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
+  return <div data-restore-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 540, margin: '20px auto', fontSize: 13 }}>
+    <div className="row between" style={{ margin: 0 }}><b>Wiederherstellung · TEST</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
+    <div>Quelle: {src.label}</div>
+    {!chk && !err && <div>prüft …</div>}
+    {chk && <div data-rs-check style={{ marginTop: 6 }}><b>1. Prüfung:</b> {chk.valid ? 'Format, Version, Prüfsumme und Pflichtbereiche in Ordnung.' : 'abgelehnt'}
+      {(chk.errors || []).map((x, i) => <div key={i} style={{ color: 'var(--bad, #e07050)' }}>· {x}</div>)}
+      {chk.head && <div style={{ opacity: 0.85 }}>{chk.head.env === 'live' ? 'Live-Backup' : 'Test-Backup'} vom {bkTime(chk.head.createdAt)}, Revision {(chk.head.source || {}).rev || 0}, {chk.head.counts ? chk.head.counts.content + ' Pieces, ' + chk.head.counts.labIdeas + ' Ideen, ' + chk.head.counts.labReview + ' Freigaben, ' + chk.head.counts.labRunIndex + ' Läufe' : ''}</div>}</div>}
+    {cmp && !done && <div data-rs-diff style={{ marginTop: 6 }}><b>2. Auswirkungen auf den aktuellen Teststand:</b>{cmp.diff.length === 0 ? <div>Keine Unterschiede.</div> : cmp.diff.map(d => <div key={d.key}>{AREA_NAMES[d.key] || d.key}: {d.onlyLocal ? <span style={{ color: 'var(--bad, #e07050)' }}>{d.onlyLocal} entfallen{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span> : null}{d.onlyLocal && (d.changed || d.onlyServer) ? ' · ' : ''}{d.changed ? d.changed + ' werden auf den Backup-Stand gesetzt' : ''}{d.changed && d.onlyServer ? ' · ' : ''}{d.onlyServer ? d.onlyServer + ' kommen hinzu' : ''}</div>)}
+      {s.pending && <div style={{ color: 'var(--bad, #e07050)' }}>Hier gibt es noch nicht gespeicherte Änderungen; sie gehen verloren. <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
+      <div style={{ marginTop: 8 }}><b>3. Bestätigen</b><label style={{ display: 'flex', gap: 6, marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Der aktuelle Teststand wird vorher automatisch gesichert und dann vollständig ersetzt.</label>
+        <input data-rs-word value={word} onChange={e => setWord(e.target.value)} placeholder={'zur Bestätigung ' + word0 + ' eingeben'} style={{ width: '100%', marginTop: 4 }} />
+        <button className="btn btn-sm primary" data-rs-go disabled={!ok || word.trim() !== word0 || busy} onClick={go} style={{ marginTop: 6 }}>Wiederherstellen (Admin-PIN)</button></div></div>}
+    {done && <div data-rs-done style={{ marginTop: 8 }}><b>Wiederhergestellt.</b> Revision {done.rev}, Prüfsumme {String(done.checksum).slice(0, 12)}…<br />Vorheriger Stand gesichert als „Vor Wiederherstellung“{done.preRestore ? ' (' + done.preRestore.split('/').pop().replace('.json', '') + ')' : ''}. Rückkehr: dieses Backup in der Liste wiederherstellen.</div>}
+    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+  </div></div>;
+}
 // Admin-PIN: Passwortfeld, Wert nur für die eine Aktion. Wird nicht gespeichert und nicht vorbefüllt.
 function AdminDialog({ ask }) {
   const [v, setV] = useState('');
@@ -6885,7 +6966,7 @@ function App() {
       const changedMeanwhile = stateRef.current !== st;
       pending.current = changedMeanwhile;
       writeLocal(stateRef.current, changedMeanwhile);
-      info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes });
+      info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes, ...(res.backup ? { backupError: res.backup.ok ? null : res.backup.error, ...(res.backup.created ? { backupsChanged: Date.now() } : {}) } : {}) });
       setSync(changedMeanwhile ? 'ausstehend' : 'gespeichert');
       if (changedMeanwhile) timer.current = setTimeout(saveNow, 600);
       return 'ok';
@@ -6924,7 +7005,7 @@ function App() {
   // Admin-Abfrage: Wert lebt nur bis zur einen Anfrage (keine Speicherung im Browser, kein Sitzungs-Token)
   const [adminAsk, setAdminAsk] = useState(null);
   const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
-  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef };
+  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; SYNC.clearPending(localStorage); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
 
   // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
   const seedFromLive = async () => {
@@ -6934,6 +7015,7 @@ function App() {
     try {
       const d = await api.seedFromLive(admin, meta.current.etag || 'none');
       pending.current = false; SYNC.clearPending(localStorage); await load();
+      info({ backupsChanged: Date.now() }); // neue Sicherung „Vor Live-Kopie“ sofort in der Backup-Liste
       if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n'));
     } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); window.alert('Nicht kopiert, nichts überschrieben: ' + e.message); }
   };
