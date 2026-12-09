@@ -54,7 +54,7 @@ const lpRank = (ev) => (ev.valid ? 0 : 1000) + ev.hard.length * 10 + ev.flags.fi
 async function lpPipeline(p, state, save) {
   const rv = labRv(state), lr = state.labLibReview || {};
   const opt = lpOpt(p), fmtName = labFmtName(p.format), run = 'lp-' + uid();
-  const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
+  const rec = { id: run, created: new Date().toISOString(), ...LABI.testMark(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
   const push = () => save(JSON.parse(JSON.stringify(rec)));
   const stage = async (name, fn) => {
     const st = { name, status: 'läuft', usage: [] }; rec.stages.push(st); push();

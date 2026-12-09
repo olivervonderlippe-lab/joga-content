@@ -2,6 +2,12 @@ import asyncio, json, re, hashlib
 from playwright.async_api import async_playwright
 from pwsync import open_detail, edit, status, wait_status, title, ok, R
 B='http://localhost:8770'
+async def seedgo(pg):
+    # Schritt E: „Live-Daten kopieren …“ öffnet Auswahl und Vorschau; dann „Jetzt kopieren (Admin-PIN)“
+    if not await pg.locator('[data-seed-dialog]').count(): await pg.locator('[data-seed-live]').click()
+    await pg.wait_for_selector('[data-seed-go]', timeout=15000); await pg.locator('[data-seed-go]').click()
+async def seedclose(pg):
+    if await pg.locator('[data-seed-dialog]').count(): await pg.locator('[data-seed-dialog] button',has_text='schließen').click(); await pg.wait_for_timeout(300)
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(); c=await b.new_context(viewport={'width':400,'height':1300}, accept_downloads=True)
@@ -82,7 +88,7 @@ async def main():
         await A.request.post(B+'/__live', data=json.dumps({'reels':[], 'content':[{'id':'live1','title':'Live-Piece','status':'Idee'}]}))
         if await A.locator('[data-store-panel]').count()==0: await panel()
         n0=await A.locator('[data-bk-list] > div').filter(has_text='Vor Live-Kopie').count()
-        await A.locator('[data-seed-live]').click(); await admin(); await A.wait_for_timeout(3000)
+        await seedgo(A); await admin(); await A.wait_for_timeout(3000); await seedclose(A)
         still_open=await A.locator('[data-store-panel]').count()==1
         n1=await A.locator('[data-bk-list] > div').filter(has_text='Vor Live-Kopie').count()
         ok('11 Nach Live-Kopie erscheint „Vor Live-Kopie“ ohne manuelles Neuladen (Anzeige blieb offen)', still_open and n1==n0+1, (still_open,n0,n1))

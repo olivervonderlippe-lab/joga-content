@@ -76,7 +76,8 @@ await t('Kopie Live → Test: Live nur gelesen, Testinhalte ersetzt', async () =
   const s = memStores({ 'joga-content': { 'state.json': '{"live":1}' }, 'joga-content-test': { 'state.json': '{"alt":1}' } });
   const r = await seedReq(s, PREVIEW, ctx('deploy-preview', false));
   assert.equal(r.status, 200);
-  assert.deepEqual(JSON.parse(s.data['joga-content-test']['state.json']), { live: 1 });
+  const { labSeed, ...rest } = JSON.parse(s.data['joga-content-test']['state.json']);
+  assert.deepEqual(rest, { live: 1 }); assert.equal(labSeed.length, 1); assert.ok(labSeed[0].live && labSeed[0].options && labSeed[0].report, 'Herkunft vermerkt');
   assert.equal(s.data['joga-content']['state.json'], '{"live":1}');
   assert.ok(!s.writes.includes('joga-content'));
 });

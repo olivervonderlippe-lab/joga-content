@@ -53,8 +53,8 @@ function LiTimeline({ rs }) {
     {t.map(w => <div key={w.week} style={{ fontSize: 13, marginTop: 3 }}><b>ab {w.week.slice(8, 10)}.{w.week.slice(5, 7)}.</b> · {w.n} Läufe · gültig {liPct(w.technical)} · kreativ brauchbar {liPct(w.creativeUsable)} · {liCt(w.costPerRun)} je Lauf · Median {liSec(w.runtimeMedian)}{w.small ? ' · kleine Fallzahl' : ''}</div>)}
   </div>;
 }
-function LiWeek({ state }) {
-  const w = LABI.weekly(state), m = w.metrics, txt = LABI.weeklyText(w);
+function LiWeek({ state, src }) {
+  const w = LABI.weekly(state, null, { src }), m = w.metrics, txt = LABI.weeklyText(w);
   return <div data-li-week>
     <div className="sheet" style={{ padding: 10 }}>
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{w.range.from.slice(0, 10)} bis heute · {w.n} Läufe{w.small ? ' · kleine Fallzahl: keine Trends ableiten' : ''}. Nur Daten, keine automatischen Maßnahmen oder KI-Empfehlungen.</div>
@@ -92,7 +92,9 @@ function LabInsights({ state, update }) {
   const [per, setPer] = useState('30'); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [fl, setFl] = useState({}); const [view, setView] = useState('zahlen');
   const rg = LABI.range(per, null, from, to);
-  const rs = LABI.rows(state, rg, fl);
+  // Herkunft: In der Testumgebung zählen Testläufe und Testbewertungen standardmäßig nicht mit
+  const withTest = LABI.hasTest(state), src = fl.src || (withTest ? 'live' : 'alle');
+  const rs = LABI.rows(state, rg, { ...fl, src });
   const m = LABI.metrics(rs), opts = LABI.options(state);
   const sel = (k, label, list) => <label className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{label} <select value={fl[k] || ''} onChange={e => setFl({ ...fl, [k]: e.target.value || undefined })} style={{ width: 'auto' }}><option value="">alle</option>{list.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
@@ -108,6 +110,7 @@ function LabInsights({ state, update }) {
           {sel('mode', 'Modus', opts.modes.map(x => [x, LABI.MODES[x] || x]))}
           {sel('rating', 'Bewertung', LABI.CREATIVE.concat([['unbewertet', 'unbewertet']]))}
           {sel('status', 'Status', LABI.STATUS.map(x => [x, x]))}
+          {withTest && <label className="meta" data-li-src style={{ textTransform: 'none', letterSpacing: 0 }}>Herkunft <select value={src} onChange={e => setFl({ ...fl, src: e.target.value })} style={{ width: 'auto' }}><option value="live">nur Live-Läufe</option><option value="alle">auch Testläufe</option></select></label>}
         </div>
       </>}
       <div className="row wrap" style={{ marginTop: 6 }} data-li-export>
@@ -118,7 +121,8 @@ function LabInsights({ state, update }) {
       <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Erfasst sind Läufe der Movement Engine, auch nicht gespeicherte und verworfene. Der bisherige Generator ist nicht enthalten. Keine Gesamtnote: die vier Ebenen stehen getrennt.</div>
     </div>
     {view === 'zahlen' && <><LiMetrics m={m} /><LiTimeline rs={rs} /></>}
-    {view === 'woche' && <LiWeek state={state} />}
+    {view === 'woche' && <LiWeek state={state} src={src} />}
+    {view === 'woche' && withTest && <div className="meta" data-li-week-src style={{ textTransform: 'none', letterSpacing: 0 }}>{src === 'live' ? 'Nur Live-Läufe, ohne Testläufe und Testbewertungen.' : 'Einschließlich Testläufen und Testbewertungen.'}</div>}
     {view === 'laeufe' && <LiRuns rs={rs} state={state} update={update} />}
   </div>;
 }

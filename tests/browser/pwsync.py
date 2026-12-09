@@ -21,6 +21,12 @@ def ok(name, cond, extra=''): R.append((name, bool(cond))); print(('OK  ' if con
 PIN_INIT="localStorage.setItem('joga_pin','4711')"
 async def newctx(b, ip):
     c=await b.new_context(viewport={'width':400,'height':1300}); await c.add_init_script(PIN_INIT); await c.set_extra_http_headers({'x-test-ip': ip}); return c
+async def seedgo(pg):
+    # Schritt E: „Live-Daten kopieren …“ öffnet Auswahl und Vorschau; dann „Jetzt kopieren (Admin-PIN)“
+    if not await pg.locator('[data-seed-dialog]').count(): await pg.locator('[data-seed-live]').click()
+    await pg.wait_for_selector('[data-seed-go]', timeout=15000); await pg.locator('[data-seed-go]').click()
+async def seedclose(pg):
+    if await pg.locator('[data-seed-dialog]').count(): await pg.locator('[data-seed-dialog] button',has_text='schließen').click(); await pg.wait_for_timeout(300)
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch()
@@ -131,16 +137,16 @@ async def main():
         G=await (await newctx(b,'10.1.0.7')).new_page(); G.on('pageerror',lambda e: errs.append('G:'+str(e))); G.on('dialog', lambda dlg: asyncio.ensure_future(dlg.accept()))
         await G.goto(B); await G.wait_for_timeout(2500)
         d0=await doc(G)
-        await G.locator('[data-seed-live]').click(); await G.wait_for_timeout(400)
+        await seedgo(G); await G.wait_for_timeout(400)
         ok('15 Kopie aus Live fragt Admin-PIN als Passwortfeld ab', await G.locator('[data-admin-dialog] input[type=password]').count()==1)
         await G.locator('[data-admin-dialog] input').fill('falsch'); await G.locator('[data-admin-dialog] button[type=submit]').click(); await G.wait_for_timeout(1000)
         stored=await G.evaluate("()=>JSON.stringify(localStorage)+JSON.stringify(sessionStorage)+location.href")
         ok('   falsche Admin-PIN: nichts kopiert; Admin-PIN nirgends gespeichert', '"falsch"' not in stored and (await doc(G))['meta']['etag']==d0['meta']['etag'])
-        await G.locator('[data-seed-live]').click(); await G.wait_for_timeout(300)
+        await seedgo(G); await G.wait_for_timeout(300)
         ok('   erneute Aktion fragt erneut (kein vorbefülltes Feld)', await G.locator('[data-admin-dialog] input').input_value()=='')
         await srv(G,'/__bump'); await G.locator('[data-admin-dialog] input').fill('adm-geheim'); await G.locator('[data-admin-dialog] button[type=submit]').click(); await G.wait_for_timeout(1200)
         ok('   Teststand zwischenzeitlich geändert: Kopie abgelehnt, nichts überschrieben', (await doc(G))['other']>=1)
-        await G.reload(); await G.wait_for_timeout(2500); await G.locator('[data-seed-live]').click(); await G.wait_for_timeout(300)
+        await seedclose(G); await G.reload(); await G.wait_for_timeout(2500); await seedgo(G); await G.wait_for_timeout(300)
         await G.locator('[data-admin-dialog] input').fill('adm-geheim'); await G.locator('[data-admin-dialog] button[type=submit]').click(); await G.wait_for_timeout(2500)
         d=await doc(G); ok('   aktueller Basisstand + richtige Admin-PIN: kopiert, Revision erhöht', d['other']==0 and d['meta']['metadata'].get('client')=='Kopie aus Live')
         ok('   Admin-PIN auch danach nirgends gespeichert', 'adm-geheim' not in await G.evaluate("()=>JSON.stringify(localStorage)+JSON.stringify(sessionStorage)+location.href"))
