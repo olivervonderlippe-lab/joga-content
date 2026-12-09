@@ -141,6 +141,13 @@ await t('Live-Backup realer Größe: Prüfung und Wiederherstellung isoliert im 
   assert.equal(doc.content.length, v.head.counts.content); assert.equal(new Set(doc.content.map(c => c.id)).size, doc.content.length, 'IDs eindeutig');
   assert.equal(Object.keys(doc).length, v.head.counts.keys);
   assert.equal(s.data['joga-content']['state.json'], DOC('LIVE BLEIBT'), 'Live unverändert'); assert.equal(kinds(s, 'joga-backups', 'pre-restore').length, 0);
+  // Alle Datenbereiche einzeln gegen den ursprünglichen Payload und die Zähler im Backup-Kopf
+  const orig = JSON.parse(v.raw); assert.deepEqual(Object.keys(doc).sort(), Object.keys(orig).sort());
+  for (const k of Object.keys(orig)) assert.deepEqual(doc[k], orig[k], 'Bereich ' + k);
+  const len = (x) => Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : 0;
+  for (const [k, n] of Object.entries(v.head.counts || {})) if (k !== 'keys') assert.equal(len(doc[k]), n, 'Zähler ' + k);
+  assert.equal(sha256(s.data['joga-content-test']['state.json']), v.head.checksum); assert.equal(Buffer.byteLength(s.data['joga-content-test']['state.json'], 'utf8'), v.head.bytes);
+  console.log('   Kopf: env ' + v.head.env + ', erstellt ' + v.head.createdAt + ', Zähler ' + JSON.stringify(v.head.counts) + ', SHA-256 ' + v.head.checksum.slice(0, 16) + '…, ' + Object.keys(orig).length + ' Bereiche einzeln identisch');
   console.log('   ' + label + ': ' + doc.content.length + ' Pieces, ' + Object.keys(doc).length + ' Felder, ' + v.head.bytes + ' Bytes');
 });
 console.log(pass + ' Tests bestanden');
