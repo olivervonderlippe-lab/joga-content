@@ -13,6 +13,9 @@ export const KINDS = { daily: 'Tagessicherung', monthly: 'Monatssicherung', manu
 export const KEEP = { daily: 30, monthly: 12, 'pre-seed': 10 };
 export const DELETABLE = ['manual', 'pre-restore', 'pre-seed'];
 export const REQUIRED = ['content', 'reels'];
+export const DATA_VERSION = 1; // höchste Datenversion (Feld v im Dokument), die diese App-Version übernehmen kann
+export const LIVE_CONFIRM_WORD = 'LIVE WIEDERHERSTELLEN';
+const LOG_KEY = 'restore-log.json', LOG_KEEP = 200;
 const STRONG = { consistency: 'strong' };
 
 // Backup-Stores immer stark konsistent öffnen. Ursache des Abnahmefehlers (07.12.2026): Ohne Angabe nutzt @netlify/blobs
@@ -59,6 +62,8 @@ export function verifyBackup(text, opts = {}) {
     if (doc && (typeof doc !== 'object' || Array.isArray(doc))) { errors.push('Dokument hat keine gültige Struktur'); doc = null; }
     // Inhaltliche Mindestanforderungen nur für die Wiederherstellung; beim Sichern zählt, dass der Stand unverändert erhalten ist
     if (doc && opts.schema !== false) { REQUIRED.forEach(k => { if (!(k in doc)) errors.push('Pflichtbereich „' + k + '“ fehlt'); }); if (!Array.isArray(doc.content)) errors.push('Content-Pieces haben keine gültige Struktur'); }
+    // Datenversion: nur für die Wiederherstellung. Fehlt sie oder ist sie neuer als diese App, wird nicht übernommen.
+    if (doc && opts.dataVersion) { if (!Number.isInteger(doc.v) || doc.v < 1) errors.push('Datenversion fehlt oder ist ungültig'); else if (doc.v > opts.dataVersion) errors.push('Datenversion ' + doc.v + ' ist neuer als diese App (bis ' + opts.dataVersion + ')'); }
     if (opts.maxBytes && byteLen(f.data) > opts.maxBytes) errors.push('Dokument zu groß für die Übertragung');
   }
   const head = f ? { id: f.id, kind: f.kind, createdAt: f.createdAt, env: f.env, formatVersion: f.formatVersion, source: f.source, counts: f.counts, bytes: f.bytes, checksum: f.checksum } : null;
@@ -116,3 +121,10 @@ export async function dailyBeforeWrite(dstore, bstore, key, { env, now, app }) {
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 export async function setStatus(bstore, patch) { try { const cur = JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); await bstore.set('status.json', JSON.stringify({ ...cur, ...patch })); } catch (e) { /* Status ist nur Anzeige */ } }
+// Protokoll aller Wiederherstellungsversuche (auch abgelehnter), neueste zuerst, begrenzt. Fehler werden zurückgegeben, nie geworfen.
+export async function readLog(bstore) { try { const l = JSON.parse((await bstore.get(LOG_KEY, STRONG)) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+export async function appendLog(bstore, entry) {
+  try { const l = await readLog(bstore); l.unshift(entry); await bstore.set(LOG_KEY, JSON.stringify(l.slice(0, LOG_KEEP))); return { ok: true }; }
+  catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+}
+export async function readStatus(bstore) { try { return JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); } catch (e) { return {}; } }
