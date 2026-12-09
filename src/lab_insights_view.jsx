@@ -96,7 +96,7 @@ function LabInsights({ state, update }) {
   const withTest = LABI.hasTest(state), src = fl.src || (withTest ? 'live' : 'alle');
   const rs = LABI.rows(state, rg, { ...fl, src });
   const m = LABI.metrics(rs), opts = LABI.options(state);
-  const sel = (k, label, list) => <label className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{label} <select value={fl[k] || ''} onChange={e => setFl({ ...fl, [k]: e.target.value || undefined })} style={{ width: 'auto' }}><option value="">alle</option>{list.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+  const sel = (k, label, list) => <label className="field filter"><span>{label}</span><select value={fl[k] || ''} onChange={e => setFl({ ...fl, [k]: e.target.value || undefined })}><option value="">alle</option>{list.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   return <div data-li style={{ marginTop: 10 }}>
     <div className="sheet" style={{ padding: 10 }}>
@@ -104,13 +104,13 @@ function LabInsights({ state, update }) {
       {view !== 'woche' && <>
         <div className="row wrap" style={{ marginTop: 6 }} data-li-period>{[['7', 'LETZTE 7 TAGE'], ['30', 'LETZTE 30 TAGE'], ['all', 'GESAMT'], ['custom', 'INDIVIDUELL']].map(([k, l]) => <Tag key={k} on={per === k} onClick={() => setPer(k)}>{l}</Tag>)}</div>
         {per === 'custom' && <div className="row wrap" style={{ gap: 6 }}><input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ width: 'auto' }} /><input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ width: 'auto' }} /></div>}
-        <div className="row wrap" style={{ marginTop: 6, gap: 8 }} data-li-filters>
+        <div className="filter-grid" data-li-filters>
           {sel('format', 'Format', opts.formats.map(f => [f, LABI.FORMATS[f] || f]))}
           {sel('engine', 'Engine', opts.engines.map(e => [e, LABI.engineLabel(e)]))}
           {sel('mode', 'Modus', opts.modes.map(x => [x, LABI.MODES[x] || x]))}
           {sel('rating', 'Bewertung', LABI.CREATIVE.concat([['unbewertet', 'unbewertet']]))}
           {sel('status', 'Status', LABI.STATUS.map(x => [x, x]))}
-          {withTest && <label className="meta" data-li-src style={{ textTransform: 'none', letterSpacing: 0 }}>Herkunft <select value={src} onChange={e => setFl({ ...fl, src: e.target.value })} style={{ width: 'auto' }}><option value="live">nur Live-Läufe</option><option value="alle">auch Testläufe</option></select></label>}
+          {withTest && <label className="field filter" data-li-src><span>Herkunft</span><select value={src} onChange={e => setFl({ ...fl, src: e.target.value })}><option value="live">nur Live-Läufe</option><option value="alle">auch Testläufe</option></select></label>}
         </div>
       </>}
       <div className="row wrap" style={{ marginTop: 6 }} data-li-export>
