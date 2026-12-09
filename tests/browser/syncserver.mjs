@@ -19,6 +19,11 @@ const getStore = (name) => { data[name] = data[name] || {}; meta[name] = meta[na
     list: async ({ prefix = '' } = {}) => ({ blobs: Object.keys(data[name]).filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: meta[name][k].etag })), directories: [] }),
     delete: async k => { delete data[name][k]; delete meta[name][k]; },
     set: async (k, v, o) => put(k, v, o), setJSON: async (k, v, o) => put(k, JSON.stringify(v), o) }; };
+let ceMode = 'ok', ceDelay = 300, ceStarted = 0; const ceJobs = {};
+const ceStub = JSON.parse(fs.readFileSync(REPO + '/tests/fixtures/ce_explore_stub.json', 'utf8'));
+const ceDone = (p) => { const j = JSON.parse(JSON.stringify(ceStub)); const f = p.format || 'M';
+  j.ideas.forEach(i => { i.format = f; i.videoSec = f === 'F' ? 60 : 30; i.movementNeed = p.start === 'bewegung' ? null : { character: 'kontrolliert', start: 'Stand', end: 'Stand', regions: [], space: null, props: ['Glas'], hard: [{ text: 'kein Handstütz', type: 'ausschluss', excl: 'hand' }, { text: 'Beide Hände halten ein Glas', type: 'requisite', excl: null }], soft: ['Höhenwechsel'] }; });
+  return { status: 'done', json: j, usage: { input_tokens: 6000, output_tokens: 4500, cache_read_input_tokens: 0, cache_creation_input_tokens: 3000 }, usageParts: [{ note: '', usage: { input_tokens: 6000, output_tokens: 4500, cache_read_input_tokens: 0, cache_creation_input_tokens: 3000 } }], ms: 300 }; };
 const handler = makeHandler(getStore); const bkHandler = makeBackupHandler(getStore);
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
@@ -48,6 +53,18 @@ http.createServer(async (req, res) => {
   if (u.pathname === '/api/backup') { let b = ''; for await (const c of req) b += c;
     const r = await bkHandler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), ctxOf(req));
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
+  // Lokaler KI-Ersatz für die Content Engine (feste Antwort aus tests/fixtures, an Ausgangspunkt und Format angepasst).
+  // /__cestub?mode=ok|hold|error&delay=ms steuert das Verhalten; /__cestub/count liefert die Zahl gestarteter Aufträge.
+  if (u.pathname === '/__cestub') { ceMode = u.searchParams.get('mode') || 'ok'; ceDelay = +(u.searchParams.get('delay') || 300);
+    if (ceMode === 'ok') Object.keys(ceJobs).forEach(k => { if (ceJobs[k].status === 'running') ceJobs[k] = ceDone(ceJobs[k].params); }); res.end('ok'); return; }
+  if (u.pathname === '/__cestub/count') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ started: ceStarted, jobs: Object.keys(ceJobs).length })); return; }
+  if (u.pathname === '/.netlify/functions/lab-background' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; const { jobId, type, params } = JSON.parse(b || '{}');
+    if (!String(type).startsWith('ce')) { res.statusCode = 404; res.end('{}'); return; }
+    ceStarted++; ceJobs[jobId] = { status: 'running', params };
+    if (ceMode === 'ok') setTimeout(() => { ceJobs[jobId] = ceDone(params); }, ceDelay);
+    if (ceMode === 'error') setTimeout(() => { ceJobs[jobId] = { status: 'error', stage: 'api', error: 'Testfehler', usage: { input_tokens: 100, output_tokens: 0 } }; }, ceDelay);
+    res.statusCode = 202; res.end(''); return; }
+  if (u.pathname === '/api/lab-job') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ceJobs[u.searchParams.get('id')] || { status: 'pending' })); return; }
   if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }
   // Statische Markendateien wie auf Netlify (publish = Repository-Wurzel)
   if (u.pathname.startsWith('/brand/') && /^[\w./-]+$/.test(u.pathname) && !u.pathname.includes('..') && fs.existsSync(REPO + u.pathname)) { res.setHeader('content-type', u.pathname.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream'); res.end(fs.readFileSync(REPO + u.pathname)); return; }

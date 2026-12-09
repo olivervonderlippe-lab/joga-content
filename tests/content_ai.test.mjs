@@ -1,0 +1,49 @@
+// Content Engine: Prompt, Schema und KI-Aufruf (ohne echte API; fetch wird ersetzt)
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildBackup, verifyBackup, DATA_VERSION } from '../netlify/lib/backup.mjs';
+import { cePrompt, CE_SCHEMAS, ceCheckSchema, runContent, CE_BRAND, CE_RULES, CE_MODEL } from '../netlify/lib/content-ai.mjs';
+
+let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
+const stub = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_explore_stub.json', import.meta.url), 'utf8'));
+const reply = (input, extra = {}) => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input }], usage: { input_tokens: 4000, output_tokens: 3000, cache_read_input_tokens: 0, cache_creation_input_tokens: 2500 }, stop_reason: 'tool_use', ...extra }) });
+
+await t('Eigenes Markenmodul, kein Import der Movement-Prompts; Modell vorläufig Sonnet 4.6', async () => {
+  const src = fs.readFileSync(new URL('../netlify/lib/content-ai.mjs', import.meta.url), 'utf8');
+  assert.ok(!/from '\.\/brain\.mjs'|from '\.\/lab-ai\.mjs'/.test(src), 'unabhängig von brain.mjs und lab-ai.mjs');
+  assert.equal(CE_MODEL, 'claude-sonnet-4-6');
+  assert.match(CE_BRAND, /Bewegende Momente/); assert.match(CE_BRAND, /Keine Emojis in Captions/); assert.match(CE_RULES, /keine Vorlagen|KEINE Vorlagen/);
+});
+await t('Prompt Weg A: Sequenz, Trainings- und Videodauer, Vorgaben getrennt, Gedächtnis inkl. derselben Sequenz', async () => {
+  const p = cePrompt('ceExplore', { start: 'bewegung', format: 'M', level: 'mittel', sequence: '1. Squat – 10 Wdh.', trainLabel: '5 Min.', fullVideoLabel: '5 Min.', hard: [['Primäres Ziel', 'DO – ausprobieren']], soft: [['Tonalität', 'Ruhig']], profile: 'Kamera: iPhone Duo', memory: ['Alte Idee'], sameSeq: ['Schon gemacht'], pieces: ['Titel'] });
+  assert.match(p, /1\. Squat – 10 Wdh\./); assert.match(p, /Trainingsdauer der Routine: 5 Min\./); assert.match(p, /Verbindliche Vorgaben[\s\S]*Primäres Ziel: DO/); assert.match(p, /Präferenzen[\s\S]*Tonalität: Ruhig/);
+  assert.match(p, /GENAU DIESER Sequenz[\s\S]*Schon gemacht/); assert.match(p, /movementNeed = null/);
+});
+await t('Prompt Weg B (Idee, visuell, frei): Bewegungsanforderung verlangt, keine Gültigkeitsbehauptung', async () => {
+  ['idee', 'visuell', 'frei'].forEach(start => { const p = cePrompt('ceExplore', { start, text: 'Wasserglas', format: null, profile: '', memory: [], pieces: [] });
+    assert.match(p, /movementNeed/); assert.match(p, /Behaupte nie, dass eine Bewegung die Anforderung erfüllt/); });
+});
+await t('Schema: Stub-Antwort ist gültig; fehlende Erzählebene und falsches Ziel werden erkannt', async () => {
+  assert.deepEqual(ceCheckSchema(stub, CE_SCHEMAS.ceExplore, 'e'), []);
+  const bad = JSON.parse(JSON.stringify(stub)); bad.ideas[0].layers.pop(); bad.ideas[1].goal = 'LIKE';
+  const errs = ceCheckSchema(bad, CE_SCHEMAS.ceExplore, 'e'); assert.ok(errs.some(e => /layers: mindestens 9/.test(e))); assert.ok(errs.some(e => /goal: nicht erlaubt/.test(e)));
+});
+await t('Aufruf: Systemprompt zwischengespeichert, Werkzeugzwang, Ergebnis und Kosten', async () => {
+  let body; const r = await runContent('ceExplore', { start: 'frei', profile: '', memory: [], pieces: [] }, { key: 'k', fetchImpl: async (u, o) => { body = JSON.parse(o.body); return reply(stub); } });
+  assert.equal(r.status, 'done'); assert.equal(r.json.ideas.length, 4); assert.equal(r.usage.output_tokens, 3000); assert.equal(r.usageParts.length, 1);
+  assert.equal(body.system[0].cache_control.type, 'ephemeral'); assert.equal(body.tool_choice.name, 'ergebnis'); assert.equal(body.model, 'claude-sonnet-4-6');
+});
+await t('Abgeschnitten → genau ein zweiter Versuch, beide Anfragen getrennt ausgewiesen; Schemafehler und fehlender Schlüssel', async () => {
+  let n = 0; const r = await runContent('ceExplore', {}, { key: 'k', fetchImpl: async (u, o) => { n++; return n === 1 ? reply({}, { stop_reason: 'max_tokens' }) : reply(stub); } });
+  assert.equal(n, 2); assert.equal(r.status, 'done'); assert.equal(r.truncRetry, true); assert.equal(r.usageParts.length, 2); assert.equal(r.usage.output_tokens, 6000);
+  const s = await runContent('ceExplore', {}, { key: 'k', fetchImpl: async () => reply({ ideas: [] }) }); assert.equal(s.stage, 'schema');
+  const k = await runContent('ceExplore', {}, { key: '' }); assert.equal(k.stage, 'konfiguration');
+  const u = await runContent('ceUnbekannt', {}, { key: 'k' }); assert.equal(u.stage, 'anfrage');
+});
+await t('Backup und Restore enthalten Konzepte, Konzeptindex und Bewegungs-Snapshots unverändert', async () => {
+  const doc = { v: 1, content: [], reels: [], labConcepts: [{ id: 'ce-1', ideas: stub.ideas }], labConceptIndex: [{ id: 'ce-1', premise: 'x' }], labMoveSnaps: { 'r:s': { key: 'r:s', items: [{ id: 'a', n: 'A', d: '5 Sek.' }] } } };
+  const raw = JSON.stringify(doc); const b = buildBackup({ raw, entry: { etag: 'e', metadata: { rev: 3 } }, env: 'test', kind: 'manual', now: new Date('2026-12-09T20:00:00Z'), app: {} });
+  const v = verifyBackup(b.body, { dataVersion: DATA_VERSION }); assert.equal(v.ok, true, v.errors.join('; ')); assert.equal(v.raw, raw);
+  assert.deepEqual(v.doc.labConcepts, doc.labConcepts); assert.deepEqual(v.doc.labConceptIndex, doc.labConceptIndex); assert.deepEqual(v.doc.labMoveSnaps, doc.labMoveSnaps);
+});
+console.log(pass + ' Content-KI-Tests bestanden');

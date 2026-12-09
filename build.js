@@ -4,19 +4,21 @@ execSync('npx tailwindcss -i src/input.css -o build/app.css --minify', { stdio: 
 // Stundenwerkstatt: gemeinsamer Kern + Ansicht vor die App; zur Laufzeit werden sie erst beim Rendern benutzt.
 // Engine-Version: Phase + Prüfsumme der engine-relevanten Quellen (Bibliothek, Kern, Engine, Pipeline-Ablauf, KI-Prompts).
 // UI-Teile von lab_pipeline.jsx (ab „Export der gespeicherten Läufe“) zählen nicht. Gleicher Code = gleiche Version, jede Änderung = neue Version.
-const ENGINE_PHASE = 'P1-d';
-const engSrc = ['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'netlify/lib/lab-ai.mjs'].map(f => fs.readFileSync(f, 'utf8'))
-  .concat([fs.readFileSync('src/lab_pipeline.jsx', 'utf8').split('// Export der gespeicherten Läufe')[0]]).join('\n').replace(/\r\n/g, '\n');
-const engHash = require('crypto').createHash('sha256').update(engSrc).digest('hex').slice(0, 8);
+const V = require('./scripts/versions.js');
+const ENGINE_PHASE = V.MOVEMENT_PHASE;
+const engHash = V.movementHash((f) => fs.readFileSync(f, 'utf8'));
+// Content Engine: eigene Kennung aus ihren eigenen Quellen; ändert die Movement-Version nie
+const ceHash = V.contentHash((f) => fs.readFileSync(f, 'utf8'));
 const commit = process.env.COMMIT_REF || ''; // nur im Netlify-Build gesetzt; lokal leer, damit der Build reproduzierbar bleibt
 const engBuild = 'const LAB_ENGINE_BUILD = ' + JSON.stringify({ phase: ENGINE_PHASE, hash: engHash, commit: commit.slice(0, 7) }) + ';\n';
-console.log('Engine-Version', ENGINE_PHASE + '+' + engHash);
+const ceBuild = 'const CE_BUILD = ' + JSON.stringify({ phase: V.CONTENT_PHASE, hash: ceHash }) + ';\n';
+console.log('Engine-Version', ENGINE_PHASE + '+' + engHash, '· Content-Engine-Version', V.CONTENT_PHASE + '+' + ceHash);
 // Versionskennung für die Functions: Netlify stellt COMMIT_REF nur beim Build bereit, nicht zur Laufzeit.
 // Deshalb hier fest in netlify/lib/build-info.mjs schreiben (wird danach von Netlify mit den Functions gebündelt).
 // Ohne COMMIT_REF (lokal) bleibt die Datei unverändert.
 if (commit) require('./scripts/build-info.js').writeBuildInfo('netlify/lib/build-info.mjs', { commit, engineVersion: ENGINE_PHASE + '+' + engHash, builtAt: new Date().toISOString() });
 const brandJs = 'const BRAND_SVG = ' + JSON.stringify({ wmDark: fs.readFileSync('src/brand/JOGA_Wortmarke_typografisch_auf-anthrazit.svg', 'utf8'), wmLight: fs.readFileSync('src/brand/JOGA_Wortmarke_typografisch_auf-hell.svg', 'utf8') }) + ';\n';
-fs.writeFileSync('build/all.jsx', engBuild + brandJs + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/lab_view.jsx', 'src/store_sync.js', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
+fs.writeFileSync('build/all.jsx', engBuild + ceBuild + brandJs + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/content_engine.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/content_view.jsx', 'src/lab_view.jsx', 'src/store_sync.js', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
 execSync('npx babel build/all.jsx -o build/app.js', { stdio: 'inherit' });
 const tpl = fs.readFileSync('src/template.html', 'utf8');
 // Corporate Design: Archivo (SIL OFL) und Original-SVGs aus dem Brand-Paket v1.0, unverändert eingebettet

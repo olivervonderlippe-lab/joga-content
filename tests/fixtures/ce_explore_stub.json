@@ -1,0 +1,382 @@
+{
+ "obvious": [
+  "Morgenroutine für mehr Energie",
+  "Flow mit Motivationsspruch"
+ ],
+ "ideas": [
+  {
+   "goal2": null,
+   "hybrid": null,
+   "movementNeed": null,
+   "doseCommunication": null,
+   "props": [],
+   "equipment": [
+    "iPhone Duo"
+   ],
+   "effortNote": "ein Setup",
+   "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
+   "key": "A",
+   "format": "F",
+   "title": "Fold / Unfold, aber im Flur",
+   "premise": "Die Sequenz wird im schmalen Flur gefilmt, die Wände rahmen jede Bewegung. Was sich faltet und entfaltet, sieht man nur, weil der Raum so eng ist.",
+   "whyWatch": "Der enge Rahmen macht sichtbar, wie viel Raum der Körper eigentlich braucht.",
+   "goal": "WATCH",
+   "mechanics": [
+    "Reduktion",
+    "Kontrast"
+   ],
+   "narrative": "Pure Performance",
+   "tone": "Ästhetisch",
+   "filmic": [
+    {
+     "device": "One Take",
+     "function": "Der Raum bleibt als fester Rahmen erhalten."
+    }
+   ],
+   "expression": "REDUCED",
+   "integration": "Enger Raum, statische Kamera und One Take verstärken das Falten und Entfalten.",
+   "movementUse": "Die ganze Sequenz in Echtzeit, ohne Schnitt.",
+   "opening": {
+    "kind": "visuell",
+    "description": "Leerer Flur, dann tritt Oliver ins Bild."
+   },
+   "promise": "Der leere Flur verspricht eine Bewegung, die ihn ausfüllt; die Sequenz löst das ein.",
+   "dramaturgy": "Kontinuierlicher Aufbau von klein nach groß, Ende im Stand.",
+   "visual": "Flur zu Hause, Kamera am Ende des Flurs auf Hüfthöhe, ein Licht von vorn.",
+   "layers": [
+    {
+     "layer": "Bewegung",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Bildkomposition",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Gesprochene Sprache",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Text-Overlay",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Musik",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Originalton",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Sounddesign",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Schnitt",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Stille",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    }
+   ],
+   "textHook": null,
+   "videoSec": 60,
+   "effort": "CREATIVE",
+   "relevance": "Zeigt Bewegung als Qualität, nicht als Leistung."
+  },
+  {
+   "goal2": "DO",
+   "hybrid": null,
+   "movementNeed": null,
+   "doseCommunication": null,
+   "props": [
+    "Wackeldackel"
+   ],
+   "equipment": [
+    "iPhone Duo"
+   ],
+   "effortNote": "ein Setup",
+   "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
+   "key": "B",
+   "format": "F",
+   "title": "Der Wackeldackel schaut zu",
+   "premise": "Auf dem Regal nickt ein Wackeldackel im Takt jeder Bewegung mit. Er ist das stille Publikum, das alles gut findet.",
+   "whyWatch": "Der Dackel bringt eine trockene Pointe, ohne dass jemand etwas sagt.",
+   "goal": "WATCH",
+   "mechanics": [
+    "Selbstironie"
+   ],
+   "narrative": "Mini-Sketch",
+   "tone": "Trocken-humorvoll",
+   "filmic": [
+    {
+     "device": "Match Cut",
+     "function": "Verbindet Kopfnicken und Bewegung."
+    }
+   ],
+   "expression": "PLAYFUL",
+   "integration": "Der Gegenstand trägt den Humor, der Schnitt verbindet ihn mit der Bewegung.",
+   "movementUse": "Ausschnitte der Sequenz im Wechsel mit dem Dackel.",
+   "opening": {
+    "kind": "Text",
+    "description": "Text über dem Dackel."
+   },
+   "promise": "Der Dackel-Einstieg verspricht Humor; er nickt bis zum Schluss.",
+   "dramaturgy": "Rhythmische Welle zwischen Dackel und Oliver.",
+   "visual": "Wohnzimmer, Dackel im Vordergrund unscharf, Oliver im Hintergrund.",
+   "layers": [
+    {
+     "layer": "Bewegung",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Bildkomposition",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Gesprochene Sprache",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Text-Overlay",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Musik",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Originalton",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Sounddesign",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Schnitt",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Stille",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    }
+   ],
+   "textHook": "Mein strengster Kritiker.",
+   "videoSec": 45,
+   "effort": "QUICK",
+   "relevance": "Humor ohne Anti-Yoga-Pointe."
+  },
+  {
+   "goal2": null,
+   "hybrid": null,
+   "movementNeed": null,
+   "doseCommunication": null,
+   "props": [],
+   "equipment": [
+    "iPhone Duo"
+   ],
+   "effortNote": "ein Setup",
+   "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
+   "key": "C",
+   "format": "F",
+   "title": "Drei Ebenen, ein Atem",
+   "premise": "Die Kamera liegt am Boden und zeigt nur die Hände. Man sieht, wie der Körper über die Ebenen wandert, ohne ihn ganz zu sehen.",
+   "whyWatch": "Die Perspektive macht die Struktur der Bewegung sichtbar.",
+   "goal": "THINK",
+   "mechanics": [
+    "Perspektivwechsel"
+   ],
+   "narrative": "Visuelle Geschichte",
+   "tone": "Ruhig",
+   "filmic": [
+    {
+     "device": "Subjektive Kamera",
+     "function": "Zeigt die Bewegung aus Sicht der Hände."
+    }
+   ],
+   "expression": "ARTISTIC",
+   "integration": "Bodenperspektive und Ruhe machen die Ebenenwechsel lesbar.",
+   "movementUse": "Ausschnitte mit Boden-Kontakt, Reihenfolge unverändert.",
+   "opening": {
+    "kind": "Bewegung",
+    "description": "Hände setzen auf."
+   },
+   "promise": "Die Hände kündigen eine Wanderung an; sie endet im Stand.",
+   "dramaturgy": "Entschleunigung zum Ende.",
+   "visual": "Kamera flach am Boden, Seitenlicht.",
+   "layers": [
+    {
+     "layer": "Bewegung",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Bildkomposition",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Gesprochene Sprache",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Text-Overlay",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Musik",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Originalton",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Sounddesign",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Schnitt",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Stille",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    }
+   ],
+   "textHook": null,
+   "videoSec": 30,
+   "effort": "CREATIVE",
+   "relevance": "Bewegung als Beobachtung."
+  },
+  {
+   "goal2": null,
+   "hybrid": null,
+   "movementNeed": null,
+   "doseCommunication": "Dosis als Overlay je Bewegung, Trainingsdauer am Anfang.",
+   "props": [],
+   "equipment": [
+    "iPhone Duo"
+   ],
+   "effortNote": "ein Setup",
+   "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
+   "key": "D",
+   "format": "F",
+   "title": "Mitmachen in 60 Sekunden",
+   "premise": "Eine klare Mitmach-Version mit eingeblendeter Dosis.",
+   "whyWatch": "Man kann sofort mitmachen.",
+   "goal": "DO",
+   "mechanics": [
+    "Alltagsbezug"
+   ],
+   "narrative": "Anleitung",
+   "tone": "Pragmatisch",
+   "filmic": [
+    {
+     "device": "Wechselnde Einstellungsgrößen",
+     "function": "Details der Ausführung zeigen."
+    }
+   ],
+   "expression": "REAL",
+   "integration": "Anleitung und klare Bilder dienen dem Mitmachen.",
+   "movementUse": "Ganze Sequenz.",
+   "opening": {
+    "kind": "sprachlich",
+    "description": "Direkte Ansprache."
+   },
+   "promise": "Verspricht eine Routine; liefert sie.",
+   "dramaturgy": "Frage und Auflösung.",
+   "visual": "Wohnzimmer, Totale frontal.",
+   "layers": [
+    {
+     "layer": "Bewegung",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Bildkomposition",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Gesprochene Sprache",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Text-Overlay",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Musik",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Originalton",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Sounddesign",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    },
+    {
+     "layer": "Schnitt",
+     "use": "verwendet",
+     "how": "trägt die Idee"
+    },
+    {
+     "layer": "Stille",
+     "use": "bewusst nicht verwendet",
+     "how": "würde die Idee überladen"
+    }
+   ],
+   "textHook": "Einmal mitmachen.",
+   "videoSec": 60,
+   "effort": "QUICK",
+   "relevance": "Nützlich."
+  }
+ ],
+ "selection": {
+  "key": "A",
+  "why": "Am eigenständigsten und mit dem Profil umsetzbar.",
+  "ranking": [
+   "A",
+   "C",
+   "B",
+   "D"
+  ],
+  "distinctness": "Raum, Humor, Perspektive, Nutzen."
+ }
+}

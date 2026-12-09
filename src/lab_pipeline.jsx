@@ -179,7 +179,7 @@ async function lpPipeline(p, state, save) {
 
 // Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
 const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
-function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarted, openIdea }) {
+function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarted, openIdea, onContent }) {
   const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
   const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
   const [wishOk, setWishOk] = useState(false); // Nutzer hat einen unpassenden oder widersprüchlichen Wunsch ausdrücklich bestätigt
@@ -238,7 +238,7 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
         <Btn onClick={() => go('komplett')}>Vollständig überraschen</Btn></div>
       <div className="hint" style={{ marginTop: 4 }}>Generieren: „frei“ entwickelt die KI selbst. Überraschen – Vorgaben bleiben: gesetzte Felder gelten, freie Felder werden zufällig gewählt. Vollständig überraschen: alle Einstellungen und der Wunsch werden ignoriert.</div>
     </div>
-    {cur && <LpRun r={cur} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} />}
+    {cur && <LpRun r={cur} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} onContent={onContent} />}
     {runs.length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-lp-runs open={!main}><summary><b>Bisherige Läufe ({runs.length}{main ? ', volle Details der letzten 40' : ''})</b></summary>
       <div className="row wrap" style={{ marginTop: 4 }}><Btn small onClick={() => labDownload(lpExport(runs), 'joga-lab-pipeline-laeufe-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json')}>Läufe exportieren</Btn>
         <Btn small onClick={() => { try { navigator.clipboard.writeText(JSON.stringify(lpExport(runs))).then(() => alert('Kopiert'), () => alert('Kopieren nicht möglich')); } catch (e) { alert('Kopieren nicht möglich'); } }}>Kopieren</Btn></div>
@@ -247,7 +247,7 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
   </div>;
 }
 
-function LpRun({ r, state, update, gotoContent, openIdea }) {
+function LpRun({ r, state, update, gotoContent, openIdea, onContent }) {
   const rv = labRv(state);
   const res = r.result, L0 = r.leit;
   const col = r.status === 'gültig' ? 'var(--ok)' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
@@ -259,7 +259,7 @@ function LpRun({ r, state, update, gotoContent, openIdea }) {
     {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} compact /></div>}
     {r.finalDescription && <div data-lp-final style={{ fontSize: 13, marginTop: 6 }}><b>Beschreibung:</b> {r.finalDescription}
       {(r.finalReview.descLanguage || []).length > 0 && <div style={{ color: LAB_PROV_COL.offen }}>Sprachhinweis: {r.finalReview.descLanguage.join('; ')}</div>}</div>}
-    {r.status !== 'läuft' && res && (res.items || []).length > 0 && update && <LpActions r={r} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} />}
+    {r.status !== 'läuft' && res && (res.items || []).length > 0 && update && <LpActions r={r} state={state} update={update} gotoContent={gotoContent} openIdea={openIdea} onContent={onContent} />}
     <details style={{ marginTop: 10 }} data-lp-tech><summary className="meta">Technische Details: Briefing, Stufen, Kosten {lpCt(r.totalCost || 0)}, Laufzeit {lpSec(r.totalMs)}, Leitidee, Review, Revision</summary>
     <div className="meta" data-lp-brief style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>{lpModeName[r.params.mode] || (r.params.surprise ? 'Surprise Me (alt)' : 'Gezielt')} · {labFmtName(r.params.format)} · Thema {r.params.theme || 'frei'} · Situation {r.params.situation || 'frei'} · Körperbereich {r.params.focus || 'frei'} · Level {r.params.level} · Ziel {labMin(lpTarget(r.params))}{r.params.format !== 'F' ? ' · Video ' + r.params.videoSec + ' Sek.' : ''}{r.params.wish ? ' · Wunsch: ' + r.params.wish + (r.params.wishFormat && r.params.wishFormat !== r.params.format ? ' (geschrieben für ' + labFmtName(r.params.wishFormat) + ')' : '') + (r.params.wishConfirmed ? ' – ausdrücklich bestätigt' : '') : ''}
       {r.params.fixed && <><br />Vorgegeben: {r.params.fixed.map(lpFieldName).join(', ') || '–'} · frei: {r.params.free.map(lpFieldName).join(', ') || '–'}{(r.params.notes || []).length ? ' · ' + r.params.notes.join(', ') : ''}</>}
@@ -316,7 +316,7 @@ function lpToProduction(s, r) {
   return { ...s1, content: [...(s1.content || []), n], labIdeas: s1.labIdeas.map(i => i.id === idea.id ? { ...i, pieceId: n.id } : i) };
 }
 
-function LpActions({ r, state, update, gotoContent, openIdea }) {
+function LpActions({ r, state, update, gotoContent, openIdea, onContent }) {
   const st = LABI.statusOf(state, r.id), idea = st.idea;
   const piece = st.pieces.find(c => !c.variantOf) || st.pieces[0];
   const disc = st.status === 'Verworfen';
@@ -332,6 +332,7 @@ function LpActions({ r, state, update, gotoContent, openIdea }) {
         : <Btn small data-lp-prod onClick={() => update(s => lpToProduction(s, r))}>In Produktion übernehmen</Btn>}
       {disc ? <Btn small onClick={() => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, r.id, { id: uid(), at: new Date().toISOString(), level: 'status', value: 'aktiv' }) }))}>Verwerfen aufheben</Btn>
         : <Btn small data-lp-discard onClick={() => update(s => ({ ...s, labFeedback: LABI.addEvent(s.labFeedback, r.id, { id: uid(), at: new Date().toISOString(), level: 'status', value: 'verworfen' }) }))}>Verwerfen</Btn>}
+      {onContent && CE.validRun(r) && <span data-lp-content><Btn small onClick={() => onContent(r.id)}>Content-Konzept entwickeln</Btn></span>}
     </div>
     {piece && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Produktionsstatus wird aus dem Content-Plan abgeleitet ({piece.status}). Texte (Hook, Caption) folgen mit dem Text-Schritt.</div>}
     <LpFeedback runId={r.id} format={r.params.format} versions={versions} idea={idea} state={state} update={update} />

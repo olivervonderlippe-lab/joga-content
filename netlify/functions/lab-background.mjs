@@ -2,6 +2,7 @@
 // Antwortet sofort mit 202, ruft Claude auf und legt das Ergebnis unter lab-jobs/<id> in Netlify Blobs ab.
 import { getStore } from '@netlify/blobs';
 import { runLab } from '../lib/lab-ai.mjs';
+import { runContent, CE_SCHEMAS } from '../lib/content-ai.mjs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { authOk } from '../lib/auth.mjs';
 
@@ -15,7 +16,8 @@ export default async (req, context) => {
   const store = getStore(storeName('joga-lab', dataEnv(req, context)));
   await store.setJSON('job/' + jobId, { status: 'running', type, startedAt: new Date().toISOString() });
   let rec;
-  try { rec = await runLab(type, params, { key: process.env.ANTHROPIC_API_KEY }); }
+  // Content Engine (Auftragsarten ce…) über ihr eigenes Modul, alles andere unverändert über die Movement Engine
+  try { rec = CE_SCHEMAS[type] ? await runContent(type, params, { key: process.env.ANTHROPIC_API_KEY }) : await runLab(type, params, { key: process.env.ANTHROPIC_API_KEY }); }
   catch (e) { rec = { status: 'error', stage: 'intern', error: String(e && e.message || e), type }; }
   await store.setJSON('job/' + jobId, rec);
 };
