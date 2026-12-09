@@ -106,7 +106,7 @@ function LabInsights({ state, update }) {
         {per === 'custom' && <div className="row wrap" style={{ gap: 6 }}><input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ width: 'auto' }} /><input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ width: 'auto' }} /></div>}
         <div className="row wrap" style={{ marginTop: 6, gap: 8 }} data-li-filters>
           {sel('format', 'Format', opts.formats.map(f => [f, LABI.FORMATS[f] || f]))}
-          {sel('engine', 'Engine', opts.engines.map(e => [e, e]))}
+          {sel('engine', 'Engine', opts.engines.map(e => [e, LABI.engineLabel(e)]))}
           {sel('mode', 'Modus', opts.modes.map(x => [x, LABI.MODES[x] || x]))}
           {sel('rating', 'Bewertung', LABI.CREATIVE.concat([['unbewertet', 'unbewertet']]))}
           {sel('status', 'Status', LABI.STATUS.map(x => [x, x]))}

@@ -13,6 +13,11 @@ const LABI = (() => {
   // beim Build berechnet (build.js → LAB_ENGINE_BUILD). Jede Änderung an diesen Dateien ergibt automatisch eine neue Version.
   const BUILD = typeof LAB_ENGINE_BUILD !== 'undefined' ? LAB_ENGINE_BUILD : { phase: 'P1-d', hash: 'dev', commit: '' };
   const ENGINE_VERSION = BUILD.phase + '+' + BUILD.hash;
+  // Technisch gleichwertige Kennungen: gleiche Generierungslogik, Kennung nur durch Infrastruktur verschoben.
+  // P1-d+fe52401f entstand mit PR #41 (Herkunftsmarkierung im engine-relevanten Teil), korrigiert mit PR #44.
+  // Gespeicherte Läufe behalten ihre ursprüngliche Kennung; INSIGHTS zeigt die Gleichwertigkeit nur an.
+  const ENGINE_EQUIV = { 'P1-d+fe52401f': 'P1-d+876be5ec' };
+  const engineLabel = (v) => ENGINE_EQUIV[v] ? v + ' (technisch gleich ' + ENGINE_EQUIV[v] + ')' : v;
   const UNKNOWN = 'unbekannt';
   // Herkunft: Läufe und Bewertungen aus der Testumgebung tragen env: 'test'. Live-INSIGHTS enthält nie Testdaten
   // (Testdaten gelangen nicht nach Live); in der Testumgebung blendet der Filter „nur Live-Läufe“ sie aus.
@@ -236,7 +241,7 @@ const LABI = (() => {
     return L.join('\n');
   }
 
-  return { BUILD, ENGINE_VERSION, UNKNOWN, storage, CREATIVE, CRITIQUE, PRACTICAL, STATUS, SEQ_KIND, MODES, FORMATS, label, critiqueFor, practicalFieldsFor,
+  return { BUILD, ENGINE_VERSION, ENGINE_EQUIV, engineLabel, UNKNOWN, storage, CREATIVE, CRITIQUE, PRACTICAL, STATUS, SEQ_KIND, MODES, FORMATS, label, critiqueFor, practicalFieldsFor,
     seqKey, compactItems, summarize, isTest, hasTest, testMark, syncIndex, upsert, allRuns, events, addEvent, latest, creativeOf, practicalOf, discarded, linkOf, statusOf,
     range, rows, metrics, timeline, options, weekly, exportData, weeklyText, pctTxt, weekStart, SMALL };
 })();
