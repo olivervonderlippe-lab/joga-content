@@ -27,3 +27,10 @@ Zu klären in der Content Engine:
 - eine verbindliche Videozeit für Idee und Piece, inklusive Einstieg
 - Clips mit 0 Sek. als gemeinsamen Shot übernehmen
 - Zuordnung LAB-Bewegung → Move der Content-App, sonst ausdrücklich als „nicht zugeordnet“ kennzeichnen
+
+## Technischer Backlog: Backup & Restore (offen, 09.12.2026)
+**Wiederherstellung auf Live aus externen, authentifizierten Backup-Dateien bei vollständigem Verlust des Backup-Speichers.**
+- **Heute:** Auf Live werden nur Backups wiederhergestellt, die auf dem Server liegen (D2). Hochgeladene Dateien lehnt der Server ab. Die SHA-256-Prüfsumme belegt den unveränderten Inhalt, aber nicht die Herkunft aus Live.
+- **Lücke:** Gehen die Live-Backups im Netlify-Speicher selbst verloren, gibt es keinen freigegebenen Weg zurück, obwohl heruntergeladene Backup-Dateien vorhanden sind.
+- **Zu klären:** wie eine Datei ihre Herkunft belegt, etwa durch eine serverseitige Signatur (HMAC mit eigenem Geheimnis) im Backup-Kopf. Außerdem: Umgang mit älteren Backups ohne Signatur, Ablauf im Notfall und Freigabe durch den Admin.
+- Keine Umsetzung in D2 oder E.
