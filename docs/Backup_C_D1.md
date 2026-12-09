@@ -53,7 +53,7 @@
 
 ## Abschluss PR #38 (08.12.2026)
 - Gemergt als Merge-Commit `50e0ef6` nach ausdrücklicher Freigabe.
-- Produktion geprüft: Backup-Liste lädt, die erste Live-Sicherung vom 08.12. ist vorhanden und geprüft.
+- Produktion geprüft: Backup-Liste lädt. Live-Sicherung vom 08.12., 10:07 Uhr, unabhängig bestätigt: Format, Datenversion, SHA-256, acht Datenzähler, 658.805 Bytes, 326 Content-Pieces mit eindeutigen IDs, 31 Datenfelder, Commit `50e0ef6`, Engine `P1-d+876be5ec`, Umgebung LIVE. Ein Restore dieser Datei wurde nicht durchgeführt.
 - Wiederherstellung auf Live bleibt serverseitig gesperrt (403 `live-restore-blocked`). D2 ist ein eigener Schritt.
 - **Deploy-ID-Zuordnung nicht bestätigt:** Die Sicherung trägt die Deploy-ID `6b17bf98104a4a1ac55ada34`. Ohne Zugriff auf das Netlify-Konto und ohne GitHub-Deployment-Status lässt sich nicht nachweisen, dass diese ID der Production-Deploy von `50e0ef6` ist.
 - Prüfweg in Netlify: Site → Deploys → Production-Deploy von `50e0ef6` öffnen; die ID steht in der Deploy-URL (`/deploys/<id>`). Stimmt sie mit der ID im Backup überein, ist die Zuordnung belegt.
