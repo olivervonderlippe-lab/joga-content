@@ -187,4 +187,10 @@ t('Herkunft (Schritt E): Testläufe und Testbewertungen fließen mit „nur Live
   // Ohne App-Umgebung (Live oder Test unbekannt): keine Markierung
   assert.deepEqual(I.testMark(), {}); assert.equal(I.addEvent({}, 'r', { id: 'x' }).r[0].env, undefined);
 });
+t('Engine-Version: technisch gleichwertige Kennung wird angezeigt, gespeicherte Kennung bleibt', () => {
+  assert.equal(I.engineLabel('P1-d+fe52401f'), 'P1-d+fe52401f (technisch gleich P1-d+876be5ec)');
+  assert.equal(I.engineLabel('P1-d+876be5ec'), 'P1-d+876be5ec');
+  const r = I.summarize({ id: 'x', created: '2026-12-09T10:00:00Z', engineVersion: 'P1-d+fe52401f', status: 'fertig', params: {}, stages: [] });
+  assert.equal(r.engineVersion, 'P1-d+fe52401f', 'ursprüngliche Kennung unverändert');
+});
 console.log(n + ' Tests bestanden');

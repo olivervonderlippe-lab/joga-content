@@ -57,3 +57,9 @@
 - Wiederherstellung auf Live bleibt serverseitig gesperrt (403 `live-restore-blocked`). D2 ist ein eigener Schritt.
 - **Deploy-ID-Zuordnung nicht bestätigt:** Die Sicherung trägt die Deploy-ID `6b17bf98104a4a1ac55ada34`. Ohne Zugriff auf das Netlify-Konto und ohne GitHub-Deployment-Status lässt sich nicht nachweisen, dass diese ID der Production-Deploy von `50e0ef6` ist.
 - Prüfweg in Netlify: Site → Deploys → Production-Deploy von `50e0ef6` öffnen; die ID steht in der Deploy-URL (`/deploys/<id>`). Stimmt sie mit der ID im Backup überein, ist die Zuordnung belegt.
+
+## Engine-Version: Korrektur nach PR #41 (09.12.2026)
+- **Regel:** Die Kennung `P1-d+<hash>` bildet nur generierungsrelevante Logik ab: `lab_lib`, `lab_core`, `lab_engine`, `lab-ai` und den Pipeline-Teil vor „Export der gespeicherten Läufe“. Herkunftsmarkierungen, Speicherfunktionen und Oberfläche gehören nicht dazu.
+- **Was passiert ist:** PR #41 (E) hat die Herkunftsmarkierung `env: 'test'` in den Laufdatensatz innerhalb dieses Teils geschrieben. Die Kennung wurde dadurch `P1-d+fe52401f`, obwohl sich an der Generierung nichts geändert hat.
+- **Korrektur (PR #44):** Die Markierung wird jetzt beim Speichern gesetzt, außerhalb des Engine-Teils. Der Engine-Teil ist wieder byte-gleich mit dem Stand von `50e0ef6`, die Kennung ist wieder `P1-d+876be5ec`.
+- **Gleichwertigkeit:** `P1-d+fe52401f` und `P1-d+876be5ec` erzeugen identische Sequenzen. Bereits gespeicherte Läufe behalten ihre ursprüngliche Kennung. INSIGHTS zeigt im Engine-Filter „P1-d+fe52401f (technisch gleich P1-d+876be5ec)“ (`LABI.ENGINE_EQUIV`).

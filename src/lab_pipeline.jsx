@@ -54,7 +54,7 @@ const lpRank = (ev) => (ev.valid ? 0 : 1000) + ev.hard.length * 10 + ev.flags.fi
 async function lpPipeline(p, state, save) {
   const rv = labRv(state), lr = state.labLibReview || {};
   const opt = lpOpt(p), fmtName = labFmtName(p.format), run = 'lp-' + uid();
-  const rec = { id: run, created: new Date().toISOString(), ...LABI.testMark(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
+  const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
   const push = () => save(JSON.parse(JSON.stringify(rec)));
   const stage = async (name, fn) => {
     const st = { name, status: 'läuft', usage: [] }; rec.stages.push(st); push();
@@ -186,7 +186,8 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
   const runs = state.labEngineRuns || [];
   // Volle Details: letzte 40 Läufe. Abgeschlossene Läufe zusätzlich dauerhaft kompakt im Laufindex (INSIGHTS, Kosten, Bewertung).
-  const save = (r) => update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40), ...(r.status !== 'läuft' ? { labRunIndex: LABI.upsert(s.labRunIndex, r) } : {}) }));
+  // Herkunft (env: 'test') wird beim Speichern gesetzt, nicht in der Generierung: sie ist Infrastruktur und gehört nicht in die Engine-Version
+  const save = (r0) => { const r = r0 && !r0.env && LABI.testMark().env ? { ...r0, ...LABI.testMark() } : r0; update(s => ({ ...s, labEngineRuns: [r, ...(s.labEngineRuns || []).filter(x => x.id !== r.id)].slice(0, 40), ...(r.status !== 'läuft' ? { labRunIndex: LABI.upsert(s.labRunIndex, r) } : {}) })); };
   const go = async (mode) => {
     if (busy) return;
     if (mode !== 'komplett' && wishBlocked) return;
