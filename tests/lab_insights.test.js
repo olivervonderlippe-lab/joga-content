@@ -172,4 +172,19 @@ t('Surprise Me: Startauftrag wird beim ersten Start verbraucht', () => {
   assert.ok(/onAutoStarted=\{\(\) => setPendingStart\(null\)\}/.test(v)); assert.ok(/if \(autoStart\) \{ if \(onAutoStarted\) onAutoStarted\(\); go\(autoStart\); \}/.test(p));
   assert.ok(/<LabGenerate state=\{state\} update=\{update\} gotoContent=\{gotoContent\} start=\{null\}/.test(v), 'Rückfallgenerator startet nie automatisch');
 });
+t('Herkunft (Schritt E): Testläufe und Testbewertungen fließen mit „nur Live-Läufe“ nicht in INSIGHTS ein', () => {
+  const s = base(); s.labRunIndex = I.syncIndex([], s.labEngineRuns); const [a, b] = s.labRunIndex; b.env = 'test';
+  s.labFeedback = { [a.id]: [ev('creative', 'ueberzeugend', a.seq)], [b.id]: [ev('creative', 'unbrauchbar', b.seq)] };
+  s.labFeedback[a.id].push(ev('creative', 'unbrauchbar', a.seq, { env: 'test', at: '2026-12-06T11:00:00Z' }));
+  assert.ok(I.hasTest(s));
+  const all = I.rows(s, null, {}), live = I.rows(s, null, { src: 'live' });
+  assert.equal(all.length - live.length, 1, 'Testlauf ausgeblendet');
+  assert.equal(live.find(r => r.run.id === a.id).creative.value, 'ueberzeugend', 'Testbewertung eines Live-Laufs zählt nicht');
+  assert.equal(all.find(r => r.run.id === a.id).creative.value, 'unbrauchbar', 'mit Testläufen: letzte Bewertung gilt');
+  assert.equal(I.weekly(s, NOW, { src: 'live' }).n <= I.weekly(s, NOW).n, true);
+  // Markierung bleibt beim Abgleich mit den vollen Läufen erhalten
+  const r0 = J(s.labEngineRuns.find(r => r.id === b.id)); r0.env = 'test'; assert.equal(I.summarize(r0).env, 'test');
+  // Ohne App-Umgebung (Live oder Test unbekannt): keine Markierung
+  assert.deepEqual(I.testMark(), {}); assert.equal(I.addEvent({}, 'r', { id: 'x' }).r[0].env, undefined);
+});
 console.log(n + ' Tests bestanden');

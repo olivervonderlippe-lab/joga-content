@@ -14,6 +14,11 @@ const LABI = (() => {
   const BUILD = typeof LAB_ENGINE_BUILD !== 'undefined' ? LAB_ENGINE_BUILD : { phase: 'P1-d', hash: 'dev', commit: '' };
   const ENGINE_VERSION = BUILD.phase + '+' + BUILD.hash;
   const UNKNOWN = 'unbekannt';
+  // Herkunft: Läufe und Bewertungen aus der Testumgebung tragen env: 'test'. Live-INSIGHTS enthält nie Testdaten
+  // (Testdaten gelangen nicht nach Live); in der Testumgebung blendet der Filter „nur Live-Läufe“ sie aus.
+  const envNow = () => (typeof api !== 'undefined' && api && api.env) || null;
+  const testMark = () => envNow() === 'test' ? { env: 'test' } : {};
+  const isTest = (x) => !!(x && x.env === 'test');
   // Keine Obergrenze: der Laufindex wird nie automatisch gekürzt (ca. 1 KB je Lauf). Ab dieser Größe nur ein Hinweis auf den Export.
   const INDEX_WARN_BYTES = 3 * 1024 * 1024;
   const CREATIVE = [['ueberzeugend', 'Überzeugend – möchte ich produzieren'], ['gut', 'Gut – mit kleinen Anpassungen'], ['bausteine', 'Einzelne Bausteine interessant'], ['unbrauchbar', 'Nicht brauchbar']];
@@ -44,7 +49,7 @@ const LABI = (() => {
     const s1 = (r.review || {}).score, s2 = (r.review2 || {}).score;
     const other = r.revision ? ((r.selection || {}).pick === 'revision' ? r.draft : r.revision) : null;
     return {
-      id: r.id, created: r.created || null, finishedAt: r.finishedAt || null,
+      id: r.id, created: r.created || null, finishedAt: r.finishedAt || null, ...(r.env ? { env: r.env } : {}),
       engineVersion: r.engineVersion || UNKNOWN,
       format: p.format || null, mode: p.mode || (p.surprise ? 'komplett' : 'gezielt'), theme: p.theme || null, level: p.level || null,
       target: p.format === 'F' ? p.videoSec : p.exerciseSec,
@@ -67,7 +72,7 @@ const LABI = (() => {
   function syncIndex(index, runs) {
     const idx = index || [], have = new Set(idx.map(x => x.id));
     const add = (runs || []).filter(r => finished(r) && !have.has(r.id)).map(summarize);
-    const upd = idx.map(x => { const r = (runs || []).find(y => y.id === x.id && finished(y)); if (!r) return x; const s = summarize(r); return JSON.stringify(s) === JSON.stringify(x) ? x : s; });
+    const upd = idx.map(x => { const r = (runs || []).find(y => y.id === x.id && finished(y)); if (!r) return x; const s = summarize(r); if (x.env && !s.env) s.env = x.env; return JSON.stringify(s) === JSON.stringify(x) ? x : s; });
     const changed = add.length > 0 || upd.some((x, i) => x !== idx[i]);
     if (!changed) return null;
     return add.concat(upd).sort((a, b) => String(b.created).localeCompare(String(a.created)));
@@ -78,8 +83,10 @@ const LABI = (() => {
   const allRuns = (state) => syncIndex(state.labRunIndex, state.labEngineRuns) || state.labRunIndex || [];
 
   // Feedback: nur anhängen
-  const events = (state, runId) => ((state.labFeedback || {})[runId]) || [];
-  const addEvent = (fb, runId, ev) => ({ ...(fb || {}), [runId]: [...((fb || {})[runId] || []), ev] });
+  const events = (state, runId, liveOnly) => { const e = ((state.labFeedback || {})[runId]) || []; return liveOnly ? e.filter(x => !isTest(x)) : e; };
+  const addEvent = (fb, runId, ev) => ({ ...(fb || {}), [runId]: [...((fb || {})[runId] || []), { ...testMark(), ...ev }] });
+  // Gibt es Testläufe oder Testbewertungen? Dann bietet INSIGHTS den Herkunftsfilter an.
+  const hasTest = (state) => (state.labRunIndex || []).some(isTest) || (state.labEngineRuns || []).some(isTest) || Object.values(state.labFeedback || {}).some(a => (a || []).some(isTest));
   const latest = (evs, level, pred) => { for (let i = evs.length - 1; i >= 0; i--) { const e = evs[i]; if (e.level === level && (!pred || pred(e))) return e; } return null; };
   // Kreative Bewertung der generierten Sequenz (nicht einer angepassten Fassung)
   const creativeOf = (evs, seq) => latest(evs, 'creative', e => e.seqKind === 'original' && (!seq || e.seq === seq));
@@ -96,8 +103,8 @@ const LABI = (() => {
     return { idea, pieces: direct.concat(variants) };
   }
   const PIECE_RANK = { 'Idee': 1, 'Skript fertig': 1, 'Drehbereit': 1, 'Gedreht': 2, 'Geschnitten': 2, 'Gepostet': 3 };
-  function statusOf(state, runId) {
-    const evs = events(state, runId); const { idea, pieces } = linkOf(state, runId);
+  function statusOf(state, runId, liveOnly) {
+    const evs = events(state, runId, liveOnly); const { idea, pieces } = linkOf(state, runId);
     const rank = pieces.reduce((m, c) => Math.max(m, PIECE_RANK[c.status] || 1), 0);
     const base = rank === 3 ? 'Veröffentlicht' : rank === 2 ? 'Produziert' : rank === 1 ? 'Zur Produktion ausgewählt' : idea ? 'Als Idee gespeichert' : 'Generiert';
     return { status: discarded(evs) ? 'Verworfen' : base, reached: base, idea, pieces };
@@ -116,9 +123,9 @@ const LABI = (() => {
 
   // Zeilen für INSIGHTS: Lauf + Bewertungen + Status
   function rows(state, rg, filters, now) {
-    const f = filters || {};
-    return allRuns(state).filter(x => !rg || inRange(x, rg)).map(x => {
-      const evs = events(state, x.id), cr = creativeOf(evs, x.seq), pr = practicalOf(evs), st = statusOf(state, x.id);
+    const f = filters || {}, liveOnly = f.src === 'live';
+    return allRuns(state).filter(x => (!rg || inRange(x, rg)) && (!liveOnly || !isTest(x))).map(x => {
+      const evs = events(state, x.id, liveOnly), cr = creativeOf(evs, x.seq), pr = practicalOf(evs), st = statusOf(state, x.id, liveOnly);
       return { run: x, creative: cr, practical: pr, status: st.status, reached: st.reached, idea: st.idea, pieces: st.pieces, events: evs, ageDays: ((now || Date.now()) - Date.parse(x.created || 0)) / DAY };
     }).filter(r => (!f.format || r.run.format === f.format) && (!f.engine || r.run.engineVersion === f.engine) && (!f.mode || r.run.mode === f.mode)
       && (!f.rating || (f.rating === 'unbewertet' ? !r.creative : r.creative && r.creative.value === f.rating)) && (!f.status || r.status === f.status));
@@ -185,9 +192,9 @@ const LABI = (() => {
   const options = (state) => { const runs = allRuns(state); const u = (k) => [...new Set(runs.map(x => x[k]).filter(Boolean))]; return { formats: u('format'), engines: u('engineVersion'), modes: u('mode') }; };
 
   // Wochenansicht: Daten zu den sechs Fragen. Keine Empfehlungen, keine KI.
-  function weekly(state, now) {
+  function weekly(state, now, f) {
     const n = now || Date.now(), rg = { from: new Date(n - 7 * DAY).toISOString(), to: new Date(n + DAY).toISOString() }, prevRg = { from: new Date(n - 14 * DAY).toISOString(), to: rg.from };
-    const rs = rows(state, rg, {}, n), prev = rows(state, prevRg, {}, n), m = metrics(rs), mp = metrics(prev);
+    const rs = rows(state, rg, f || {}, n), prev = rows(state, prevRg, f || {}, n), m = metrics(rs), mp = metrics(prev);
     const byFormat = {}; rs.forEach(r => { (byFormat[r.run.format || '?'] = byFormat[r.run.format || '?'] || []).push(r); });
     const formats = Object.keys(byFormat).map(f => { const x = metrics(byFormat[f]); return { format: f, name: FORMATS[f] || f, n: x.n, rated: x.ratedCreative.n, usable: x.creativeUsable, practical: x.practicalWorks }; }).sort((a, b) => (b.usable.pct || 0) - (a.usable.pct || 0));
     const tech = []; rs.forEach(r => { const x = r.run, d = (x.created || '').slice(0, 10) + ' · ' + (FORMATS[x.format] || x.format);
@@ -230,6 +237,6 @@ const LABI = (() => {
   }
 
   return { BUILD, ENGINE_VERSION, UNKNOWN, storage, CREATIVE, CRITIQUE, PRACTICAL, STATUS, SEQ_KIND, MODES, FORMATS, label, critiqueFor, practicalFieldsFor,
-    seqKey, compactItems, summarize, syncIndex, upsert, allRuns, events, addEvent, latest, creativeOf, practicalOf, discarded, linkOf, statusOf,
+    seqKey, compactItems, summarize, isTest, hasTest, testMark, syncIndex, upsert, allRuns, events, addEvent, latest, creativeOf, practicalOf, discarded, linkOf, statusOf,
     range, rows, metrics, timeline, options, weekly, exportData, weeklyText, pctTxt, weekStart, SMALL };
 })();

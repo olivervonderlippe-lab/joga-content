@@ -5,6 +5,7 @@
 // Die Testumgebung kann mit einer Kopie der Live-Daten neu gestartet werden. Der Live-Speicher wird
 // dabei nur gelesen. Eine Übertragung von Test nach Live gibt es nicht.
 import { getStore as blobStore } from '@netlify/blobs';
+import { seedMerge } from '../lib/seed.mjs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
 import { BUILD_INFO } from '../lib/build-info.mjs';
@@ -47,9 +48,21 @@ export function makeHandler(getStore, opts = {}) {
         'x-joga-etag': m.etag || 'none', 'x-joga-rev': String(m.rev), 'x-joga-saved-at': m.savedAt || '', 'x-joga-bytes': String(e ? byteLen(e.data) : 0) } });
     }
 
+    // Vorschau der Neubefüllung: was aus Live kommt, was aus dem Teststand bleibt, was entfällt. Nur lesen.
+    if (req.method === 'POST' && action === 'seed-preview') {
+      if (env !== 'test') return json({ error: 'Nur in der Testumgebung möglich' }, 403, env);
+      const raw = await getStore(BASE).get(KEY); if (!raw) return json({ error: 'Keine Live-Daten gefunden' }, 404, env);
+      const prev = await store.getWithMetadata(KEY, STRONG);
+      let o = {}; try { o = JSON.parse((await req.text()) || '{}'); } catch (e) { o = {}; }
+      const { report, conflicts, options } = seedMerge(JSON.parse(raw), prev ? parseOr(prev.data) : null, o);
+      return json({ ok: true, report, conflicts, options, base: prev ? prev.etag : 'none' }, 200, env);
+    }
+
     if (req.method === 'POST' && action === 'seed-from-live') {
       if (env !== 'test') return json({ error: 'Nur in der Testumgebung möglich' }, 403, env);
-      const raw = await getStore(BASE).get(KEY); // Live nur lesen
+      let opts = {}; try { opts = JSON.parse((await req.text()) || '{}'); } catch (e) { opts = {}; }
+      const liveEntry = await getStore(BASE).getWithMetadata(KEY, STRONG); // Live nur lesen
+      const raw = liveEntry ? liveEntry.data : null;
       if (!raw) return json({ error: 'Keine Live-Daten gefunden' }, 404, env);
       // Fachliche Prüfstände der Testumgebung bleiben erhalten (03.12.). Bei abweichenden Einträgen gilt der Teststand;
       // die Abweichungen werden gemeldet, nicht still überschrieben.
@@ -61,16 +74,20 @@ export function makeHandler(getStore, opts = {}) {
       if (!base) return json({ error: 'Basisstand fehlt. Bitte App neu laden.', code: 'base-missing' }, 428, env);
       if (base !== prevTag) return json({ error: 'Der Teststand wurde inzwischen geändert. Bitte erst neu laden, dann erneut kopieren.', code: 'conflict', server: prev ? metaOf(prev) : null }, 409, env);
       // Pflicht: Sicherung des bisherigen Teststands, geprüft. Scheitert sie, wird nicht kopiert.
+      let preSeed = null;
       if (prev) {
-        const bk = await backupEntry(getStore(storeName(BK_BASE, env)), prev, { env, kind: 'pre-seed', now: clock(), app: appInfo(context), note: 'vor Kopie aus Live' }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
-        if (!bk.ok) return json({ error: 'Sicherung des Teststands fehlgeschlagen, deshalb nicht kopiert: ' + bk.error, code: 'backup-failed' }, 500, env);
+        preSeed = await backupEntry(getStore(storeName(BK_BASE, env)), prev, { env, kind: 'pre-seed', now: clock(), app: appInfo(context), note: 'vor Kopie aus Live' }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
+        if (!preSeed.ok) return json({ error: 'Sicherung des Teststands fehlgeschlagen, deshalb nicht kopiert: ' + preSeed.error, code: 'backup-failed' }, 500, env);
       }
-      const { data, kept, conflicts } = mergeKeepReview(JSON.parse(raw), prev ? parseOr(prev.data) : null);
+      const { data, kept, conflicts, report, options } = seedMerge(JSON.parse(raw), prev ? parseOr(prev.data) : null, opts);
+      // Herkunft des Teststands: Zeitpunkt, Live-Stand, Auswahl, Ergebnis (die letzten 10 Neubefüllungen)
+      const liveMeta = liveEntry;
+      data.labSeed = [{ at: clock().toISOString(), live: liveMeta ? { etag: liveMeta.etag || '', rev: +((liveMeta.metadata || {}).rev) || 0, savedAt: (liveMeta.metadata || {}).savedAt || null } : null, app: appInfo(context), options, report, conflicts: conflicts.length, preSeed: preSeed ? preSeed.key : null }, ...((prev && (parseOr(prev.data) || {}).labSeed) || [])].slice(0, 10);
       const out = JSON.stringify(data);
       const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
       if (!w || !w.modified) { const cur = await store.getWithMetadata(KEY, STRONG); return json({ error: 'Der Teststand wurde während des Kopierens geändert. Nichts überschrieben.', code: 'conflict', server: cur ? metaOf(cur) : null }, 409, env); }
-      await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts });
-      return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts }, 200, env);
+      await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts, report, options });
+      return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts, report, options, preSeed: preSeed ? preSeed.key : null }, 200, env);
     }
 
     if (req.method === 'PUT') {
@@ -104,23 +121,9 @@ export function makeHandler(getStore, opts = {}) {
 }
 
 const parseOr = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-const REVIEW_KEYS = ['labReview', 'labLibReview', 'labEdgeReview'];
-const KEEP_KEYS = ['labReviewBackups', 'labImportLog'];
-const norm = (e) => JSON.stringify(Object.keys(e || {}).filter(k => k !== 'at' && k !== 'via').sort().map(k => [k, e[k]]));
 // Live-Daten übernehmen, Prüfstände und Protokolle der Testumgebung behalten
-export function mergeKeepReview(live, test) {
-  const data = { ...live }; let kept = 0; const conflicts = [];
-  if (!test) return { data, kept, conflicts };
-  REVIEW_KEYS.forEach(box => {
-    if (!test[box] && !live[box]) return;
-    const t = test[box] || {}, l = live[box] || {}; const merged = { ...l };
-    Object.entries(t).forEach(([k, e]) => { if (l[k] && norm(l[k]) !== norm(e)) conflicts.push(box + ':' + k); merged[k] = e; kept++; });
-    data[box] = merged;
-  });
-  const tb = (test.labSettings || {}).breath; if (tb && Object.keys(tb).length) { const lb = (live.labSettings || {}).breath; if (lb && JSON.stringify(lb) !== JSON.stringify(tb)) conflicts.push('labSettings:breath'); data.labSettings = { ...(live.labSettings || {}), breath: tb }; kept++; }
-  KEEP_KEYS.forEach(k => { if (test[k]) data[k] = test[k]; });
-  return { data, kept, conflicts };
-}
+// Bisherige Regel (nur Freigaben und Prüfstände), für bestehende Aufrufer und Tests
+export function mergeKeepReview(live, test) { const r = seedMerge(live, test, { review: true, runs: false, feedback: false, engineRuns: false, ideas: false, pieces: false }); return { data: r.data, kept: r.kept, conflicts: r.conflicts }; }
 
 export default makeHandler(storeFactory(blobStore));
 

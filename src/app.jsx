@@ -109,7 +109,8 @@ const api = {
   restoreLock(locked, admin) { return this.bkJson('action=restore-lock', { method: 'POST', body: JSON.stringify({ locked }), headers: { 'x-joga-admin': admin } }); },
   restoreLog() { return this.bkJson('action=restore-log'); },
   // Admin-Aktion: Admin-PIN nur für diese eine Anfrage (Header), nie gespeichert, nie in der URL. Basisstand macht die Kopie atomar.
-  async seedFromLive(admin, base) { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: { ...this.headers(), 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Kopieren fehlgeschlagen (' + r.status + ')'); return d; },
+  async seedPreview(opts) { const r = await fetch('/api/data?action=seed-preview', { method: 'POST', body: JSON.stringify(opts || {}), headers: { ...this.headers(), 'content-type': 'application/json' }, cache: 'no-store' }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Vorschau fehlgeschlagen (' + r.status + ')'); return d; },
+  async seedFromLive(admin, base, opts) { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', body: JSON.stringify(opts || {}), headers: { ...this.headers(), 'content-type': 'application/json', 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Kopieren fehlgeschlagen (' + r.status + ')'); return d; },
   // Speichern nur auf bekanntem Stand (ETag). 409 = Konflikt: der Server wurde inzwischen von anderer Stelle geändert.
   async save(body, base, rev) { let r; try { r = await fetch('/api/data', { method: 'PUT', headers: { ...this.headers(), 'x-joga-base-etag': base || 'none', 'x-joga-rev': String(rev), 'x-joga-client': syncClient() }, body }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
     if (r.status === 401) throw new Error('PIN'); const d = await r.json().catch(() => ({}));
@@ -6871,10 +6872,42 @@ function RestoreDialog({ s, src, rule, onClose, onUndo }) {
     {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
   </div></div>;
 }
+// Schritt E: Neubefüllung der Testumgebung aus Live. Auswahl (Standard wie vereinbart), Vorschau je Bereich, Admin-PIN.
+// Vorher sichert der Server den bisherigen Teststand („Vor Live-Kopie“); Rückkehr über diese Sicherung.
+const SEED_OPTS = [['review', 'Freigaben und Prüfstände behalten', true], ['runs', 'Testläufe behalten (Laufindex)', true], ['feedback', 'Testbewertungen behalten', true], ['engineRuns', 'Volle Laufdetails behalten (neueste 40)', true], ['ideas', 'Testideen übernehmen', false], ['pieces', 'Test-Pieces übernehmen', false]];
+function SeedDialog({ s, run, onClose }) {
+  const [o, setO] = useState(() => Object.fromEntries(SEED_OPTS.map(x => [x[0], x[2]])));
+  const [pv, setPv] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [done, setDone] = useState(null), [undo, setUndo] = useState(null);
+  useEffect(() => { let live = true; setPv(null); setErr(null); api.seedPreview(o).then(d => live && setPv(d), e => live && setErr('Vorschau fehlgeschlagen: ' + e.message)); return () => { live = false; }; }, [JSON.stringify(o)]);
+  const go = async () => { setBusy(true); setErr(null); try { const d = await run(o); if (d) setDone(d); } catch (e) { setErr('Nicht kopiert, nichts überschrieben: ' + e.message); } setBusy(false); };
+  const rows = (rep) => Object.keys(rep || {}).map(k => { const r = rep[k]; const name = (SEED_OPTS.find(x => x[0] === k) || [k, k])[1].replace(/ behalten.*| übernehmen/, '');
+    return <tr key={k} data-seed-row={k}><td>{name}</td><td>{r.fromLive}</td><td>{r.kept}{r.duplicates ? ' (' + r.duplicates + ' schon in Live)' : ''}</td><td style={{ color: r.dropped ? 'var(--bad, #e07050)' : undefined }}>{r.dropped}</td></tr>; });
+  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
+  if (undo) return <RestoreDialog s={s} src={{ key: undo, label: 'Vor Live-Kopie (Rückkehr)' }} onClose={onClose} />;
+  return <div data-seed-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 560, margin: '20px auto', fontSize: 13 }}>
+    <div className="row between" style={{ margin: 0 }}><b>Live-Daten in die Testumgebung kopieren</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
+    <div style={{ opacity: 0.85 }}>Live wird nur gelesen. Der bisherige Teststand wird vorher automatisch gesichert („Vor Live-Kopie“). Aus dem Teststand übernommene Einträge werden als Test markiert und zählen in INSIGHTS standardmäßig nicht mit.</div>
+    {!done && <>
+      <div style={{ marginTop: 8 }}>{SEED_OPTS.map(([k, l]) => <label key={k} style={{ display: 'flex', gap: 6, marginTop: 3 }}><input type="checkbox" data-seed-opt={k} checked={!!o[k]} onChange={e => setO({ ...o, [k]: e.target.checked })} style={{ width: 18, height: 18 }} /> {l}</label>)}</div>
+      {!pv && !err && <div style={{ marginTop: 8 }}>Vorschau wird berechnet …</div>}
+      {pv && <div data-seed-preview style={{ marginTop: 8 }}><b>Vorschau</b>
+        <table style={{ width: '100%', fontSize: 12, marginTop: 4 }}><thead><tr><th style={{ textAlign: 'left' }}>Bereich</th><th>aus Live</th><th>aus Test behalten</th><th>aus Test entfällt</th></tr></thead><tbody>{rows(pv.report)}</tbody></table>
+        <div style={{ opacity: 0.85, marginTop: 4 }}>Alle übrigen Bereiche kommen vollständig aus Live.</div>
+        {(pv.conflicts || []).length > 0 && <div data-seed-conflicts style={{ marginTop: 4 }}>Bei {pv.conflicts.length} Freigaben weicht Live ab; behalten wird der Teststand: {pv.conflicts.slice(0, 12).join(', ')}{pv.conflicts.length > 12 ? ' …' : ''}</div>}
+        {s.pending && <div style={{ color: 'var(--bad, #e07050)', marginTop: 4 }}>Hier gibt es noch nicht gespeicherte Änderungen; sie gehen verloren. <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
+        <button className="btn btn-sm primary" data-seed-go disabled={busy} onClick={go} style={{ marginTop: 8 }}>Jetzt kopieren (Admin-PIN)</button></div>}
+    </>}
+    {done && <div data-seed-done style={{ marginTop: 8 }}><b>Kopiert.</b> Der bisherige Teststand ist gesichert{done.preSeed ? ' (' + done.preSeed.split('/').pop().replace('.json', '') + ')' : ''}.
+      <table style={{ width: '100%', fontSize: 12, marginTop: 4 }}><thead><tr><th style={{ textAlign: 'left' }}>Bereich</th><th>aus Live</th><th>aus Test behalten</th><th>aus Test entfällt</th></tr></thead><tbody>{rows(done.report)}</tbody></table>
+      {(done.conflicts || []).length > 0 && <div>Abweichende Freigaben (Teststand behalten): {done.conflicts.slice(0, 30).join(', ')}</div>}
+      {done.preSeed && <button className="btn btn-sm" data-seed-undo onClick={() => setUndo(done.preSeed)} style={{ marginTop: 6 }}>Rückgängig machen … (Sicherung wiederherstellen)</button>}</div>}
+    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+  </div></div>;
+}
 // Admin-PIN: Passwortfeld, Wert nur für die eine Aktion. Wird nicht gespeichert und nicht vorbefüllt.
 function AdminDialog({ ask }) {
   const [v, setV] = useState('');
-  return <div data-admin-dialog style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+  return <div data-admin-dialog style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
     <form onSubmit={(e) => { e.preventDefault(); const x = v; setV(''); ask.resolve(x); }} style={{ background: 'var(--bg, #111)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 16, maxWidth: 360, width: '100%' }}>
       <b>Admin-Berechtigung</b><div style={{ fontSize: 13, margin: '6px 0' }}>{ask.title}. Die Admin-PIN wird nur für diese eine Aktion gesendet und nicht gespeichert.</div>
       <input type="password" autoComplete="off" autoFocus value={v} onChange={e => setV(e.target.value)} placeholder="Admin-PIN" style={{ width: '100%' }} />
@@ -7055,18 +7088,19 @@ function App() {
   const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
   const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
 
-  // Testumgebung: Testdaten durch eine Kopie der Live-Daten ersetzen. Live wird dabei nur gelesen.
-  const seedFromLive = async () => {
-    if (!window.confirm('Testdaten durch eine Kopie der aktuellen Live-Daten ersetzen? Die Live-Daten bleiben unverändert. Erhalten bleiben deine fachlichen Prüfstände der Testumgebung (Freigaben, Korrekturen, Übergänge, Atemwerte); alle übrigen Testdaten werden ersetzt.' + (pending.current ? '\n\nAchtung: Es gibt noch nicht gespeicherte Änderungen in der Testumgebung; sie gehen dabei verloren.' : ''))) return;
-    const admin = await askAdmin('Live-Daten in die Testumgebung kopieren'); if (!admin) return;
+  // Testumgebung: Neubefüllung aus Live (Schritt E). Auswahl und Vorschau im Dialog; Live wird nur gelesen.
+  const [seedOpen, setSeedOpen] = useState(false);
+  const seedFromLive = async (opts) => {
+    const admin = await askAdmin('Live-Daten in die Testumgebung kopieren'); if (!admin) return null;
     const before = sync; clearTimeout(timer.current); setSync('kopiert');
     try {
-      const d = await api.seedFromLive(admin, meta.current.etag || 'none');
+      const d = await api.seedFromLive(admin, meta.current.etag || 'none', opts);
       pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load();
       info({ backupsChanged: Date.now() }); // neue Sicherung „Vor Live-Kopie“ sofort in der Backup-Liste
-      if (d && (d.conflicts || []).length) window.alert('Kopiert. ' + d.kept + ' Prüfstände behalten. Bei ' + d.conflicts.length + ' Einträgen hatte Live einen anderen Stand; behalten wurde der Teststand:\n\n' + d.conflicts.slice(0, 30).join('\n'));
-    } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); window.alert('Nicht kopiert, nichts überschrieben: ' + e.message); }
+      return d;
+    } catch (e) { setSync(before); if (pending.current && !blocked.current) timer.current = setTimeout(saveNow, 1200); throw e; }
   };
+
 
 
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;
@@ -7088,8 +7122,9 @@ function App() {
       {adminAsk && <AdminDialog ask={adminAsk} />}
       {api.env === 'test' && <div data-test-env style={{ background: '#2a6f9e', color: '#fff', fontSize: 12, padding: '6px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span><b>TESTUMGEBUNG</b> · eigene Testdaten, Live bleibt unberührt</span>
-        <button className="btn btn-sm" data-seed-live onClick={seedFromLive} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren</button>
+        <button className="btn btn-sm" data-seed-live onClick={() => setSeedOpen(true)} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren …</button>
       </div>}
+      {seedOpen && api.env === 'test' && <SeedDialog s={syncApi} run={seedFromLive} onClose={() => setSeedOpen(false)} />}
       <main>
         {lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
           : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
