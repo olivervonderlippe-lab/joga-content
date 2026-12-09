@@ -5106,7 +5106,7 @@ function ShotList({ shots, onChange, defaultAudio }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '8px 0' }}>
         {shots.map((s, i) => (
           <div key={s.id} data-shot={i + 1} ref={el => { refs.current[s.id] = el; }}
-            style={{ background: 'var(--panel2)', border: '1px solid var(--line)', borderRadius: 10, padding: '8px 10px', position: 'relative', transform: drag && drag.id === s.id ? `translateY(${drag.dy}px)` : 'none', zIndex: drag && drag.id === s.id ? 3 : 1, boxShadow: drag && drag.id === s.id ? '0 6px 18px rgba(0,0,0,.5)' : 'none' }}>
+            style={{ background: 'var(--panel2)', border: '1px solid var(--line)', borderRadius: 4, padding: '8px 10px', position: 'relative', transform: drag && drag.id === s.id ? `translateY(${drag.dy}px)` : 'none', zIndex: drag && drag.id === s.id ? 3 : 1, boxShadow: drag && drag.id === s.id ? '0 0 0 2px var(--text)' : 'none' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span data-handle onPointerDown={ev => startDrag(ev, i)} title="Ziehen zum Sortieren" style={{ touchAction: 'none', cursor: 'grab', padding: '6px 8px', color: 'var(--muted)', fontSize: 18, lineHeight: 1, userSelect: 'none' }}>⠿</span>
               <div style={{ flex: 1, minWidth: 0 }} onClick={() => setOpen(open === s.id ? null : s.id)}>
@@ -5208,7 +5208,7 @@ function TileStudio({ p, set }) {
     if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     download(b1, base + '-1.png'); setTimeout(() => download(b2, base + '-2.png'), 400);
   };
-  const cv = { width: '100%', display: 'block', borderRadius: 8, border: '1px solid var(--line)', background: '#222' };
+  const cv = { width: '100%', display: 'block', borderRadius: 4, border: '1px solid var(--line)', background: 'var(--sunk)' };
   return (
     <div data-tile-studio className="sheet" style={{ background: 'var(--panel2)', marginBottom: 12 }}>
       <h2 style={{ marginBottom: 4 }}>Kachel erzeugen</h2>
@@ -5216,9 +5216,9 @@ function TileStudio({ p, set }) {
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 6, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 52, height: 92, objectFit: 'cover', borderRadius: 4 }} />
-            {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: '#1a1408', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
+            {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
@@ -5297,9 +5297,9 @@ function SpruchCard({ p, set, edit }) {
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 6, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 44, height: 78, objectFit: 'cover', borderRadius: 4 }} />
-            {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: '#1a1408', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
+            {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
@@ -5311,7 +5311,7 @@ function SpruchCard({ p, set, edit }) {
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       {err && <div className="warn" data-spruch-err>{err}</div>}
       {over && <div className="warn" data-spruch-over>Der Spruch ist für dieses Bild zu lang. Kürzen.</div>}
-      <canvas ref={cv} style={{ width: '100%', maxWidth: fmt === 'story' ? 260 : 340, display: 'block', margin: '8px auto', borderRadius: 8, border: '1px solid var(--line)', background: '#222' }} />
+      <canvas ref={cv} style={{ width: '100%', maxWidth: fmt === 'story' ? 260 : 340, display: 'block', margin: '8px auto', borderRadius: 4, border: '1px solid var(--line)', background: 'var(--sunk)' }} />
       <div className="row wrap">
         <Btn kind="primary" onClick={() => share([fmt])}>{fmt === 'story' ? 'Story teilen / speichern' : 'Feed teilen / speichern'}</Btn>
         <Btn small onClick={() => share(['feed', 'story'])}>Beide Größen</Btn>
@@ -5500,12 +5500,12 @@ function ampel(p, today) {
   if (left < 0) return { c: 'red', t: 'überfällig' };
   return left < 2 ? { c: 'red', t: left === 0 ? 'heute' : 'morgen' } : { c: 'yellow', t: 'in ' + left + ' Tagen' };
 }
-const AMPEL_COL = { green: '#7fbf6a', yellow: '#e0b04a', red: '#d9534f' };
+const AMPEL_COL = { green: 'var(--ok)', yellow: 'var(--warn)', red: 'var(--bad)' };
 const Dot = ({ c }) => <span data-ampel={c} style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: AMPEL_COL[c], marginRight: 6, flex: 'none' }} />;
 // Vorproduktion (Urlaubsabsicherung): `preproductionRequired` ist nur die Planungsabsicht.
 // VORPRODUZIEREN = muss noch produziert werden · VORPRODUZIERT = Piece ist mindestens „Geschnitten“.
 const preState = (p) => !p.preproductionRequired ? '' : isDone(p) ? 'VORPRODUZIERT' : 'VORPRODUZIEREN';
-const PreBadge = ({ s }) => !s ? null : <span data-pre={s} style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.06em', padding: '3px 8px', borderRadius: 4, whiteSpace: 'nowrap', background: s === 'VORPRODUZIERT' ? '#7fbf6a' : 'var(--accent)', color: '#1a1408' }}>{s}</span>;
+const PreBadge = ({ s }) => !s ? null : <span data-pre={s} style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.06em', padding: '3px 8px', borderRadius: 4, whiteSpace: 'nowrap', background: s === 'VORPRODUZIERT' ? 'var(--ok)' : 'var(--accent)', color: 'var(--on-primary)' }}>{s}</span>;
 const preCount = (list) => { const req = list.filter(p => p.preproductionRequired); return { n: req.length, done: req.filter(isDone).length }; };
 const readinessLabel = (p) => { if (p.status === 'Gepostet') return 'veröffentlicht'; if (isDone(p)) return 'fertig'; const m = readinessMissing(p); return m.length ? '⚠ ' + m.length + ' fehlt' : '✓ vollständig'; };
 
@@ -5537,7 +5537,7 @@ function ProdCard({ p, idx, gotoContent, onStatus }) {
       {p.material && <L k={neu ? 'Material / Setup' : 'Material (Quelle)'}>{p.material}</L>}
       {p.scriptText && <p className="meta" style={{ textTransform: 'none', letterSpacing: 0, margin: '8px 0 10px' }}><b>Produktionsnotiz: </b>{p.scriptText}</p>}
       {p.shots.map((sh, i) => (
-        <div key={sh.id} data-shot-card style={{ borderLeft: '3px solid var(--accent)', background: 'var(--panel2)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+        <div key={sh.id} data-shot-card style={{ borderLeft: '3px solid var(--accent)', background: 'var(--panel2)', borderRadius: 4, padding: '8px 10px', marginBottom: 8 }}>
           <div className="row between" style={{ margin: 0 }}><b>{neu ? 'SHOT' : 'AUSSCHNITT'} {i + 1}</b><span className="meta">{fmtDur(sh.dur)} · {AUDIO_SHORT[sh.audio] || sh.audio}</span></div>
           {sh.camera && <div className="meta" style={{ marginTop: 4, textTransform: 'none', letterSpacing: 0 }}>Kamera: {sh.camera}</div>}
           <div style={{ marginTop: 4 }}>{sh.action}</div>
@@ -5759,7 +5759,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
   return (
     <section>
       <header className="head"><h1>Heute</h1><span className="meta" data-today>{wdName(today)} {fmtD(today)}{today.slice(0, 4)}</span></header>
-      <div className="sheet" data-heute-lab style={{ padding: 12, marginBottom: 10, borderColor: 'var(--accent)' }}>
+      <div className="sheet" data-heute-lab style={{ padding: 12, marginBottom: 10, borderColor: 'var(--border)' }}>
         <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: '.02em' }}>JOGA. LAB.</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Was drehen wir heute?</div>
         {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => LAB.eff(m.id, rv).review === 'frei').length;
@@ -5934,7 +5934,7 @@ function PlanView({ state, gotoContent, ui, setUi }) {
             <div key={i} data-cal-week={w.n} style={{ display: 'grid', gridTemplateColumns: '30px repeat(7, 1fr)', gap: 4, marginBottom: 4 }}>
               <span className="meta" style={{ alignSelf: 'center', lineHeight: 1.1 }}>W{w.n}{(() => { const c = preCount(weekPieces(w)); return c.n ? <small data-cal-pre style={{ display: 'block', fontSize: 9 }}>{c.done}/{c.n}</small> : null; })()}</span>
               {days(w).map(d => { const ps = piecesOn(d); return (
-                <div key={d} data-cal-day={d} style={{ background: 'var(--panel)', border: '1px solid ' + (d === today ? 'var(--accent)' : 'var(--line)'), borderRadius: 6, minHeight: 46, padding: 3 }}>
+                <div key={d} data-cal-day={d} style={{ background: 'var(--panel)', border: '1px solid ' + (d === today ? 'var(--accent)' : 'var(--line)'), borderRadius: 4, minHeight: 46, padding: 3 }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)' }}>{d.slice(8)}</div>
                   {ps.map(p => <div key={p.id} data-cal-piece onClick={() => gotoContent(p.id)} style={{ fontSize: 10, fontWeight: 800, textAlign: 'center', borderRadius: 3, marginTop: 2, padding: '1px 0', cursor: 'pointer', background: p.world === 'OLI' ? 'var(--accent)' : 'var(--panel2)', color: p.world === 'OLI' ? 'var(--accent-ink)' : 'var(--text)', outline: isDone(p) ? '2px solid ' + AMPEL_COL.green : 'none' }}>{p.series ? 'S' : p.world === 'OLI' ? 'O' : 'J'}</div>)}
                 </div>); })}
@@ -6137,7 +6137,7 @@ function ProdDay({ state, update, gotoContent, d, items, compact }) {
           </span>
         </div>))}</>}
       {t.dreh.length + t.schnitt.length + tasks.length === 0 && compact && <div className="meta" style={{ marginTop: 6 }}>Heute nichts zu drehen oder zu schneiden.</div>}
-      <select value="" onChange={e => e.target.value && scheduleExtra(update, e.target.value, d)} style={{ marginTop: 8, width: '100%', background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 6, fontSize: 12, padding: '5px' }}>
+      <select value="" onChange={e => e.target.value && scheduleExtra(update, e.target.value, d)} style={{ marginTop: 8, width: '100%', background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, fontSize: 12, padding: '5px' }}>
         <option value="">+ Extra für {d === today ? 'heute' : wdName(d) + ' ' + fmtD(d)} einplanen …</option>
         {EXTRA_GROUPS.map(([g, f]) => <optgroup key={g} label={g}>{extraOptions.filter(c => f.includes(c.format)).map(c => <option key={c.id} value={c.id}>{c.title || '(ohne Titel)'}</option>)}</optgroup>)}
       </select>
@@ -6216,14 +6216,14 @@ function ContentView({ state, update, gotoContent }) {
       <div data-cp-edit className="card slim" style={{ marginTop: 6, borderColor: 'var(--accent)' }} onClick={e => e.stopPropagation()}>
         <div className="meta" style={{ marginBottom: 4 }}>{kind === 'm' ? '12-Uhr-Slot' : '19:30-Slot'} ändern</div>
         <div className="row wrap" style={{ gap: 6, margin: 0 }}>
-          <select defaultValue="" onChange={e => e.target.value && swapWith(iso, kind, e.target.value)} style={{ background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 6, fontSize: 12, padding: '4px' }}>
+          <select defaultValue="" onChange={e => e.target.value && swapWith(iso, kind, e.target.value)} style={{ background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, fontSize: 12, padding: '4px' }}>
             <option value="">Mit anderem Tag tauschen …</option>
             {dates.filter(d => d !== iso).map(d => <option key={d} value={d}>Tag {dates.indexOf(d) + 1} · {wdName(d)} {fmtD(d)}</option>)}
           </select>
           <button className="btn btn-sm" onClick={() => createFor(iso, kind)}>+ Neu erstellen</button>
           <button className="btn btn-sm" onClick={() => { setEdit(null); setQ(''); }}>Abbrechen</button>
         </div>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Anderen Beitrag suchen (Titel oder Format) …" style={{ width: '100%', marginTop: 6, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 6, fontSize: 13, padding: '6px' }} />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Anderen Beitrag suchen (Titel oder Format) …" style={{ width: '100%', marginTop: 6, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, fontSize: 13, padding: '6px' }} />
         {list.map(c => <div key={c.id} className="row" style={{ margin: '4px 0 0', cursor: 'pointer' }} onClick={() => chooseFor(iso, kind, c.id)}><span className="meta" style={{ flex: 1 }}><b style={{ color: 'var(--text)' }}>{c.title || '(ohne Titel)'}</b> · {c.format} · {c.status}</span></div>)}
         {ql.length >= 2 && list.length === 0 && <div className="meta" style={{ marginTop: 4 }}>Nichts gefunden.</div>}
       </div>
@@ -6278,7 +6278,7 @@ function ContentView({ state, update, gotoContent }) {
               <div className="hook" onClick={() => gotoContent(p.id)} style={{ cursor: 'pointer' }}>{p.title || '(ohne Titel)'} ›</div>
               <div className="row between" style={{ margin: '4px 0 0', alignItems: 'center' }}>
                 <span className="meta">{p.format} · {p.status}</span>
-                <select value={on} onChange={(e) => schedule(p.id, e.target.value)} style={{ background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 6, fontSize: 12, padding: '3px 4px' }}>
+                <select value={on} onChange={(e) => schedule(p.id, e.target.value)} style={{ background: 'var(--panel2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, fontSize: 12, padding: '3px 4px' }}>
                   <option value="">Einplanen …</option>
                   {dates.map((d, i) => <option key={d} value={d}>Tag {i + 1} · {wdName(d)} {fmtD(d)}</option>)}
                 </select>
@@ -6749,13 +6749,13 @@ function SyncBanner({ s, open, setOpen }) {
   const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false), [ow, setOw] = useState(false);
   const measure = async () => { setRep(SYNC.sizeReport(s.stateRef.current)); setBusy(true); try { setSrv(await s.measure()); } catch (e) { setSrv({ error: e.message }); } setBusy(false); };
   useEffect(() => { if (open) measure(); }, [open]);
-  const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line, #333)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok, #3a9d5d)' : lv === 'warnung' ? 'var(--warn, #d9a400)' : 'var(--bad, #d0502f)' }} /></span>; };
+  const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok)' : lv === 'warnung' ? 'var(--warn)' : 'var(--bad)' }} /></span>; };
   const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
   const warnSize = sz && sz.level && sz.level !== 'ok';
   const show = open || ow || info.backupError || sync === 'veraltet' || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
   if (!show) return null;
-  const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
-  return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
+  const tone = sync === 'konflikt' || sync === 'veraltet' ? 'tone-conflict' : sync === 'zugroß' || (loc && !loc.ok) || sync === 'fehler' || sync === 'PIN' ? 'tone-bad' : warnSize || info.backupError ? 'tone-warn' : '';
+  return <div data-sync-banner className={'syncbar ' + tone}>
     {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}{cf && cf.server && /^Wiederherstellung/.test(cf.server.client || '') ? <span data-sync-restored>Auf dem Server wurde ein Backup wiederhergestellt. Für die Weiterarbeit gilt in der Regel der wiederhergestellte Serverstand. </span> : null}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
       <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={() => setOw(true)}>Meinen Stand trotzdem speichern …</Bt></div></div>}
     {ow && <OverwriteDialog s={s} onClose={() => setOw(false)} />}
@@ -6769,9 +6769,9 @@ function SyncBanner({ s, open, setOpen }) {
     {warnSize && <div data-sync-size><b>Datenbestand {sz.level === 'kritisch' ? 'kritisch groß' : 'groß'}:</b> {SYNC.mb(sz.bytes)} von höchstens {SYNC.mb(SYNC.LIMITS.transfer.max)} je Speicherung. Gelöscht wird nichts. {sz.level === 'kritisch' ? 'Bitte bald Arbeitsstand sichern; die Auslagerung der LAB-Daten (Schritt B) schafft dauerhaft Platz.' : ''}</div>}
     {info.backupError && <div data-backup-error><b>Automatische Tagessicherung fehlgeschlagen:</b> {info.backupError}. Deine Änderung ist trotzdem gespeichert. Bitte unter „Speicher anzeigen“ ein Backup manuell erstellen.</div>}
     {info.loadNote && sync !== 'konflikt' && <div style={{ opacity: 0.9 }}>{info.loadNote}</div>}
-    {!open && <button className="btn btn-sm" onClick={() => setOpen(true)} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Speicher anzeigen</button>}
-    {open && <div data-store-panel style={{ marginTop: 8, background: 'rgba(0,0,0,0.25)', padding: 8, borderRadius: 6 }}>
-      <div className="row between" style={{ margin: 0 }}><b>Speicher · {api.env === 'live' ? 'LIVE' : api.env === 'test' ? 'TEST' : (api.env || 'unbekannt')}</b><button className="btn btn-sm" onClick={() => setOpen(false)} style={{ color: '#fff', borderColor: '#fff' }}>schließen</button></div>
+    {!open && <button className="btn btn-sm" onClick={() => setOpen(true)} style={{ marginTop: 6 }}>Speicher anzeigen</button>}
+    {open && <div data-store-panel className="store-panel">
+      <div className="row between" style={{ margin: 0 }}><b>Speicher · {api.env === 'live' ? 'LIVE' : api.env === 'test' ? 'TEST' : (api.env || 'unbekannt')}</b><button className="btn btn-sm" onClick={() => setOpen(false)}>schließen</button></div>
       <div>Status: <b>{SYNC_LABEL[sync] || sync}</b> · Revision {s.meta.rev || 0} · zuletzt auf dem Server gespeichert {syncTime(info.savedAt)}</div>
       <div style={{ marginTop: 6 }}><b>Server (gemessen):</b> {busy ? 'misst …' : srv ? (srv.error ? 'nicht messbar – ' + srv.error : srv.exists ? SYNC.mb(srv.bytes) + ' gespeichert, Revision ' + srv.rev + ', ' + syncTime(srv.savedAt) + (srv.client ? ' (' + srv.client + ')' : '') : 'noch kein Dokument') : '–'}{srv && srv.exists ? bar(srv.bytes, SYNC.LIMITS.transfer) : null}</div>
       {rep && <>
@@ -6809,25 +6809,25 @@ function BackupsPanel({ s }) {
   const lock = async (locked) => { if (!locked && !window.confirm('Sperre der Live-Wiederherstellung aufheben? Sie ist danach nur möglich, wenn auch der Schalter LIVE_RESTORE_ENABLED an ist.')) return; const a = await s.askAdmin(locked ? 'Live-Wiederherstellung sperren' : 'Sperre aufheben'); if (!a) return;
     try { await api.restoreLock(locked, a); setMsg(locked ? 'Live-Wiederherstellung gesperrt.' : 'Sperre aufgehoben.'); await refresh(); } catch (e) { setMsg('Nicht geändert: ' + e.message); } };
   const showLog = async () => { try { setRlog((await api.restoreLog()).log); } catch (e) { setMsg('Protokoll nicht abrufbar: ' + e.message); } };
-  return <div data-backups style={{ marginTop: 10, borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: 8 }}>
+  return <div data-backups className="sep">
     <b>Backups · {api.env === 'live' ? 'LIVE' : 'TEST'}</b>
-    {st.lastAutoError && <div data-backup-status style={{ color: '#ffb4a0' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
+    {st.lastAutoError && <div data-backup-status style={{ color: 'var(--bad)' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
     <div style={{ opacity: 0.85 }}>Tagessicherung: Stand vor der ersten Änderung des Tages, angelegt beim ersten Speichern (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
-    <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Backup jetzt erstellen</button>
-      {list && list.restoreAllowed && rr.fileAllowed !== false && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
+    <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ marginTop: 6 }}>Backup jetzt erstellen</button>
+      {list && list.restoreAllowed && rr.fileAllowed !== false && <label className="btn btn-sm" style={{ marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
     {list && live && <div data-bk-live-restore style={{ marginTop: 6 }}>Live-Wiederherstellung: <b data-bk-live-state>{rr.allowed ? 'freigeschaltet' : rr.lock ? 'gesperrt' : 'aus'}</b>{!rr.allowed && rr.reason ? ' · ' + rr.reason : ''}
-      <div>{rr.lock ? <button className="btn btn-sm" data-bk-unlock onClick={() => lock(false)} style={{ color: '#fff', borderColor: '#fff' }}>Sperre aufheben …</button> : <button className="btn btn-sm" data-bk-lock onClick={() => lock(true)} style={{ color: '#fff', borderColor: '#fff' }}>Sofort sperren</button>}
-        <button className="btn btn-sm" data-bk-log onClick={showLog} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Protokoll</button></div></div>}
-    {!live && list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" data-bk-log onClick={showLog} style={{ color: '#fff', borderColor: '#fff' }}>Protokoll</button></div>}
+      <div>{rr.lock ? <button className="btn btn-sm" data-bk-unlock onClick={() => lock(false)}>Sperre aufheben …</button> : <button className="btn btn-sm" data-bk-lock onClick={() => lock(true)}>Sofort sperren</button>}
+        <button className="btn btn-sm" data-bk-log onClick={showLog} style={{ marginLeft: 6 }}>Protokoll</button></div></div>}
+    {!live && list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" data-bk-log onClick={showLog}>Protokoll</button></div>}
     {rlog && <div data-bk-logview style={{ fontSize: 12, marginTop: 4 }}>{rlog.length === 0 ? 'Noch keine Einträge.' : rlog.slice(0, 20).map((e, i) => <div key={i}>{bkTime(e.at)} · {e.action} · {e.result}{e.restored ? ' · ' + e.restored : ''}{e.after ? ' · Revision ' + e.after.rev : ''}{e.error ? ' · ' + e.error : ''}</div>)}</div>}
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
-    {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Liste neu laden</button></div>}
-    {listErr && <div data-bk-listerr style={{ color: '#ffb4a0', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Erneut versuchen</button></div>}
-    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid rgba(255,255,255,0.15)', padding: '4px 0' }}>
+    {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh}>Liste neu laden</button></div>}
+    {listErr && <div data-bk-listerr style={{ color: 'var(--bad)', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh}>Erneut versuchen</button></div>}
+    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid var(--line)', padding: '4px 0' }}>
       <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces'}
-      <div><button className="btn btn-sm" onClick={() => download(it)} style={{ color: '#fff', borderColor: '#fff' }}>Herunterladen</button>
-        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Wiederherstellen …</button>}
-        {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>
+      <div><button className="btn btn-sm" onClick={() => download(it)}>Herunterladen</button>
+        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ marginLeft: 6 }}>Wiederherstellen …</button>}
+        {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>
     {rs && <RestoreDialog key={rs.key || rs.label} s={s} src={rs} rule={rr} onUndo={(k) => setRs({ key: k, label: 'Vor Wiederherstellung (Rückkehr)' })} onClose={() => { setRs(null); refresh(); }} />}
   </div>;
 }
@@ -6851,25 +6851,24 @@ function RestoreDialog({ s, src, rule, onClose, onUndo }) {
     try { const r = await api.restore(src, a, s.meta.etag, live ? word.trim() : undefined); setDone(r); await s.afterRestore(); }
     catch (e) { setErr(e.code === 'conflict' ? 'Der aktuelle Stand wurde inzwischen geändert. Nichts überschrieben. Bitte den Dialog schließen und neu prüfen.' : 'Nicht wiederhergestellt: ' + e.message); }
     setBusy(false); };
-  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
-  return <div data-restore-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 540, margin: '20px auto', fontSize: 13 }}>
-    <div className="row between" style={{ margin: 0 }}><b>Wiederherstellung · {live ? 'LIVE' : 'TEST'}</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
+  return <div data-restore-dialog className="scrim"><div className={'dialog' + (live ? ' live' : '')}>
+    <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 16 }}>Wiederherstellung{live ? <span className="live-badge">LIVE</span> : ' · TEST'}</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
     <div>Quelle: {src.label}</div>
     {!chk && !err && <div>prüft …</div>}
     {chk && <div data-rs-check style={{ marginTop: 6 }}><b>1. Prüfung:</b> {chk.valid ? 'Format, Version, Prüfsumme und Pflichtbereiche in Ordnung.' : 'abgelehnt'}
-      {(chk.errors || []).map((x, i) => <div key={i} style={{ color: 'var(--bad, #e07050)' }}>· {x}</div>)}
-      {chk.valid && chk.restore === 'gesperrt' && <div data-rs-blocked style={{ color: 'var(--bad, #e07050)' }}>Nicht wiederherstellbar: {chk.reason}</div>}
+      {(chk.errors || []).map((x, i) => <div key={i} style={{ color: 'var(--bad)' }}>· {x}</div>)}
+      {chk.valid && chk.restore === 'gesperrt' && <div data-rs-blocked style={{ color: 'var(--bad)' }}>Nicht wiederherstellbar: {chk.reason}</div>}
       {chk.head && <div style={{ opacity: 0.85 }}>{chk.head.env === 'live' ? 'Live-Backup' : 'Test-Backup'} vom {bkTime(chk.head.createdAt)}, Revision {(chk.head.source || {}).rev || 0}, {chk.head.counts ? chk.head.counts.content + ' Pieces, ' + chk.head.counts.labIdeas + ' Ideen, ' + chk.head.counts.labReview + ' Freigaben, ' + chk.head.counts.labRunIndex + ' Läufe' : ''}</div>}</div>}
-    {cmp && !done && chk && chk.restore !== 'gesperrt' && <div data-rs-diff style={{ marginTop: 6 }}><b>2. Auswirkungen auf den aktuellen {live ? 'Live-Stand' : 'Teststand'}:</b>{cmp.diff.length === 0 ? <div>Keine Unterschiede.</div> : cmp.diff.map(d => <div key={d.key}>{AREA_NAMES[d.key] || d.key}: {d.onlyLocal ? <span style={{ color: 'var(--bad, #e07050)' }}>{d.onlyLocal} entfallen{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span> : null}{d.onlyLocal && (d.changed || d.onlyServer) ? ' · ' : ''}{d.changed ? d.changed + ' werden auf den Backup-Stand gesetzt' : ''}{d.changed && d.onlyServer ? ' · ' : ''}{d.onlyServer ? d.onlyServer + ' kommen hinzu' : ''}</div>)}
-      {s.pending && <div style={{ color: 'var(--bad, #e07050)' }}>Hier gibt es noch nicht gespeicherte Änderungen; {live ? 'Live-Wiederherstellung erst nach dem Speichern.' : 'sie gehen verloren.'} <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
-      {notClean && !s.pending && <div data-rs-notclean style={{ color: 'var(--bad, #e07050)' }}>Live-Wiederherstellung nur, wenn der Status „gespeichert“ zeigt (aktuell: {s.sync}).</div>}
+    {cmp && !done && chk && chk.restore !== 'gesperrt' && <div data-rs-diff style={{ marginTop: 6 }}><b>2. Auswirkungen auf den aktuellen {live ? 'Live-Stand' : 'Teststand'}:</b>{cmp.diff.length === 0 ? <div>Keine Unterschiede.</div> : cmp.diff.map(d => <div key={d.key}>{AREA_NAMES[d.key] || d.key}: {d.onlyLocal ? <span style={{ color: 'var(--bad)' }}>{d.onlyLocal} entfallen{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span> : null}{d.onlyLocal && (d.changed || d.onlyServer) ? ' · ' : ''}{d.changed ? d.changed + ' werden auf den Backup-Stand gesetzt' : ''}{d.changed && d.onlyServer ? ' · ' : ''}{d.onlyServer ? d.onlyServer + ' kommen hinzu' : ''}</div>)}
+      {s.pending && <div style={{ color: 'var(--bad)' }}>Hier gibt es noch nicht gespeicherte Änderungen; {live ? 'Live-Wiederherstellung erst nach dem Speichern.' : 'sie gehen verloren.'} <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
+      {notClean && !s.pending && <div data-rs-notclean style={{ color: 'var(--bad)' }}>Live-Wiederherstellung nur, wenn der Status „gespeichert“ zeigt (aktuell: {s.sync}).</div>}
       {live && <div data-rs-live-note style={{ marginTop: 6 }}>Andere geöffnete Browser und Geräte arbeiten danach auf einem veralteten Stand. Ihre nächste Speicherung wird als Konflikt abgelehnt; dort bitte „Serverstand laden“ wählen.</div>}
       <div style={{ marginTop: 8 }}><b>3. Bestätigen</b><label style={{ display: 'flex', gap: 6, marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Der aktuelle {live ? 'Live-Stand' : 'Teststand'} wird vorher automatisch gesichert und dann vollständig ersetzt.</label>
         <input data-rs-word value={word} onChange={e => setWord(e.target.value)} placeholder={'zur Bestätigung ' + word0 + ' eingeben'} style={{ width: '100%', marginTop: 4 }} />
-        <button className="btn btn-sm primary" data-rs-go disabled={!ok || word.trim() !== word0 || busy || notClean} onClick={go} style={{ marginTop: 6 }}>Wiederherstellen (Admin-PIN)</button></div></div>}
+        <button className={'btn btn-sm ' + (live ? 'danger' : 'primary')} data-rs-go disabled={!ok || word.trim() !== word0 || busy || notClean} onClick={go} style={{ marginTop: 6 }}>Wiederherstellen (Admin-PIN)</button></div></div>}
     {done && <div data-rs-done style={{ marginTop: 8 }}><b>Wiederhergestellt.</b> Revision {done.rev}, Prüfsumme {String(done.checksum).slice(0, 12)}…{done.logged === false ? ' (Protokolleintrag fehlgeschlagen, im Status vermerkt)' : ''}<br />Vorheriger Stand gesichert als „Vor Wiederherstellung“{done.preRestore ? ' (' + done.preRestore.split('/').pop().replace('.json', '') + ')' : ''}.
       {done.preRestore && onUndo && <div><button className="btn btn-sm" data-rs-undo onClick={() => onUndo(done.preRestore)} style={{ marginTop: 6 }}>Rückgängig machen … (gleiche Prüfung und Bestätigung)</button></div>}</div>}
-    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+    {err && <div style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
   </div></div>;
 }
 // Schritt E: Neubefüllung der Testumgebung aus Live. Auswahl (Standard wie vereinbart), Vorschau je Bereich, Admin-PIN.
@@ -6881,10 +6880,9 @@ function SeedDialog({ s, run, onClose }) {
   useEffect(() => { let live = true; setPv(null); setErr(null); api.seedPreview(o).then(d => live && setPv(d), e => live && setErr('Vorschau fehlgeschlagen: ' + e.message)); return () => { live = false; }; }, [JSON.stringify(o)]);
   const go = async () => { setBusy(true); setErr(null); try { const d = await run(o); if (d) setDone(d); } catch (e) { setErr('Nicht kopiert, nichts überschrieben: ' + e.message); } setBusy(false); };
   const rows = (rep) => Object.keys(rep || {}).map(k => { const r = rep[k]; const name = (SEED_OPTS.find(x => x[0] === k) || [k, k])[1].replace(/ behalten.*| übernehmen/, '');
-    return <tr key={k} data-seed-row={k}><td>{name}</td><td>{r.fromLive}</td><td>{r.kept}{r.duplicates ? ' (' + r.duplicates + ' schon in Live)' : ''}</td><td style={{ color: r.dropped ? 'var(--bad, #e07050)' : undefined }}>{r.dropped}</td></tr>; });
-  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
+    return <tr key={k} data-seed-row={k}><td>{name}</td><td>{r.fromLive}</td><td>{r.kept}{r.duplicates ? ' (' + r.duplicates + ' schon in Live)' : ''}</td><td style={{ color: r.dropped ? 'var(--bad)' : undefined }}>{r.dropped}</td></tr>; });
   if (undo) return <RestoreDialog s={s} src={{ key: undo, label: 'Vor Live-Kopie (Rückkehr)' }} onClose={onClose} />;
-  return <div data-seed-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 560, margin: '20px auto', fontSize: 13 }}>
+  return <div data-seed-dialog className="scrim"><div className="dialog">
     <div className="row between" style={{ margin: 0 }}><b>Live-Daten in die Testumgebung kopieren</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
     <div style={{ opacity: 0.85 }}>Live wird nur gelesen. Der bisherige Teststand wird vorher automatisch gesichert („Vor Live-Kopie“). Aus dem Teststand übernommene Einträge werden als Test markiert und zählen in INSIGHTS standardmäßig nicht mit.</div>
     {!done && <>
@@ -6894,21 +6892,21 @@ function SeedDialog({ s, run, onClose }) {
         <table style={{ width: '100%', fontSize: 12, marginTop: 4 }}><thead><tr><th style={{ textAlign: 'left' }}>Bereich</th><th>aus Live</th><th>aus Test behalten</th><th>aus Test entfällt</th></tr></thead><tbody>{rows(pv.report)}</tbody></table>
         <div style={{ opacity: 0.85, marginTop: 4 }}>Alle übrigen Bereiche kommen vollständig aus Live.</div>
         {(pv.conflicts || []).length > 0 && <div data-seed-conflicts style={{ marginTop: 4 }}>Bei {pv.conflicts.length} Freigaben weicht Live ab; behalten wird der Teststand: {pv.conflicts.slice(0, 12).join(', ')}{pv.conflicts.length > 12 ? ' …' : ''}</div>}
-        {s.pending && <div style={{ color: 'var(--bad, #e07050)', marginTop: 4 }}>Hier gibt es noch nicht gespeicherte Änderungen; sie gehen verloren. <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
+        {s.pending && <div style={{ color: 'var(--bad)', marginTop: 4 }}>Hier gibt es noch nicht gespeicherte Änderungen; sie gehen verloren. <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
         <button className="btn btn-sm primary" data-seed-go disabled={busy} onClick={go} style={{ marginTop: 8 }}>Jetzt kopieren (Admin-PIN)</button></div>}
     </>}
     {done && <div data-seed-done style={{ marginTop: 8 }}><b>Kopiert.</b> Der bisherige Teststand ist gesichert{done.preSeed ? ' (' + done.preSeed.split('/').pop().replace('.json', '') + ')' : ''}.
       <table style={{ width: '100%', fontSize: 12, marginTop: 4 }}><thead><tr><th style={{ textAlign: 'left' }}>Bereich</th><th>aus Live</th><th>aus Test behalten</th><th>aus Test entfällt</th></tr></thead><tbody>{rows(done.report)}</tbody></table>
       {(done.conflicts || []).length > 0 && <div>Abweichende Freigaben (Teststand behalten): {done.conflicts.slice(0, 30).join(', ')}</div>}
       {done.preSeed && <button className="btn btn-sm" data-seed-undo onClick={() => setUndo(done.preSeed)} style={{ marginTop: 6 }}>Rückgängig machen … (Sicherung wiederherstellen)</button>}</div>}
-    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+    {err && <div style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
   </div></div>;
 }
 // Admin-PIN: Passwortfeld, Wert nur für die eine Aktion. Wird nicht gespeichert und nicht vorbefüllt.
 function AdminDialog({ ask }) {
   const [v, setV] = useState('');
-  return <div data-admin-dialog style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-    <form onSubmit={(e) => { e.preventDefault(); const x = v; setV(''); ask.resolve(x); }} style={{ background: 'var(--bg, #111)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 16, maxWidth: 360, width: '100%' }}>
+  return <div data-admin-dialog className="scrim center" style={{ zIndex: 1100 }}>
+    <form className="dialog" onSubmit={(e) => { e.preventDefault(); const x = v; setV(''); ask.resolve(x); }} style={{ maxWidth: 380, width: '100%', minHeight: 0, margin: 0, border: '1px solid var(--border)' }}>
       <b>Admin-Berechtigung</b><div style={{ fontSize: 13, margin: '6px 0' }}>{ask.title}. Die Admin-PIN wird nur für diese eine Aktion gesendet und nicht gespeichert.</div>
       <input type="password" autoComplete="off" autoFocus value={v} onChange={e => setV(e.target.value)} placeholder="Admin-PIN" style={{ width: '100%' }} />
       <div style={{ marginTop: 8 }}><button className="btn btn-sm primary" type="submit" disabled={!v}>Bestätigen</button> <button className="btn btn-sm" type="button" onClick={() => { setV(''); ask.resolve(null); }}>Abbrechen</button></div>
@@ -6920,32 +6918,57 @@ function OverwriteDialog({ s, onClose }) {
   const compare = async (keepErr) => { setBusy(true); if (!keepErr) setErr(null); setOk(false); setWord(''); try { const r = await s.loadServerForCompare(); setCmp({ etag: r.etag, rev: r.rev, savedAt: r.savedAt, diff: SYNC.diffStates(s.stateRef.current, r.data) }); } catch (e) { setErr('Serverstand nicht abrufbar: ' + e.message); } setBusy(false); };
   const go = async () => { setBusy(true); const r = await s.overwriteWith(cmp.etag, cmp.rev); setBusy(false); if (r === 'ok') onClose(); else if (r === 'conflict') { setErr('Der Server wurde inzwischen erneut geändert. Nichts überschrieben. Die Gegenüberstellung wurde neu geladen.'); compare(true); } else setErr('Nicht gespeichert (' + r + '). Nichts überschrieben.'); };
   const lost = cmp ? cmp.diff.reduce((t, d) => t + d.onlyServer + d.changed, 0) : 0;
-  const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
-  return <div data-overwrite-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 520, margin: '20px auto', fontSize: 13 }}>
+  return <div data-overwrite-dialog className="scrim"><div className="dialog live">
     <div className="row between" style={{ margin: 0 }}><b>Meinen Stand bewusst speichern</b><button className="btn btn-sm" onClick={onClose}>abbrechen</button></div>
     <div style={{ marginTop: 8 }}><b>1. Eigenen Arbeitsstand sichern</b> <button className="btn btn-sm" data-ow-save onClick={() => { s.downloadWork(); setSaved(true); }}>{saved ? 'gesichert ✓' : 'Arbeitsstand herunterladen'}</button></div>
     <div style={{ marginTop: 8, opacity: saved ? 1 : 0.4 }}><b>2. Serverstand gegenüberstellen</b> <button className="btn btn-sm" data-ow-compare disabled={!saved || busy} onClick={() => compare()}>{cmp ? 'neu laden' : 'Serverstand laden'}</button>
       {cmp && <div data-ow-diff style={{ marginTop: 6 }}>
-        <div style={{ color: 'var(--bad, #e07050)' }}>Serverstand: Revision {cmp.rev}, gespeichert {syncTime(cmp.savedAt)}. Seit deinem Stand geändert.</div>
+        <div style={{ color: 'var(--bad)' }}>Serverstand: Revision {cmp.rev}, gespeichert {syncTime(cmp.savedAt)}. Seit deinem Stand geändert.</div>
         {cmp.diff.length === 0 && <div>Keine inhaltlichen Unterschiede.</div>}
-        {cmp.diff.map(d => <div key={d.key} style={{ marginTop: 4, borderTop: '1px solid var(--line, #333)', paddingTop: 4 }}><b>{AREA_NAMES[d.key] || d.key}</b>:{' '}
-          {d.onlyServer + d.changed > 0 && <span style={{ color: 'var(--bad, #e07050)' }}>geht verloren: {d.onlyServer ? d.onlyServer + ' nur auf dem Server' : ''}{d.onlyServer && d.changed ? ', ' : ''}{d.changed ? d.changed + ' dort anders' : ''}{d.lostExamples.length ? ' (' + d.lostExamples.join(', ') + ')' : ''}</span>}
+        {cmp.diff.map(d => <div key={d.key} style={{ marginTop: 4, borderTop: '1px solid var(--line)', paddingTop: 4 }}><b>{AREA_NAMES[d.key] || d.key}</b>:{' '}
+          {d.onlyServer + d.changed > 0 && <span style={{ color: 'var(--bad)' }}>geht verloren: {d.onlyServer ? d.onlyServer + ' nur auf dem Server' : ''}{d.onlyServer && d.changed ? ', ' : ''}{d.changed ? d.changed + ' dort anders' : ''}{d.lostExamples.length ? ' (' + d.lostExamples.join(', ') + ')' : ''}</span>}
           {d.onlyLocal > 0 && <span> · nur hier: {d.onlyLocal}{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span>}</div>)}
       </div>}</div>
     {cmp && <div style={{ marginTop: 10 }}><b>3. Verlust bestätigen</b>
       <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Mir ist klar, dass {lost ? 'die rot markierten ' + lost + ' Änderungen auf dem Server' : 'der Serverstand'} durch meinen Stand ersetzt werden.</label>
       <input data-ow-word value={word} onChange={e => setWord(e.target.value)} placeholder={'zur Bestätigung ' + SYNC.CONFIRM_WORD + ' eingeben'} style={{ width: '100%', marginTop: 4 }} />
-      <div style={{ marginTop: 8 }}><b>4. Schreiben</b> <button className="btn btn-sm primary" data-ow-go disabled={!ok || word.trim() !== SYNC.CONFIRM_WORD || busy} onClick={go}>Jetzt überschreiben</button>
+      <div style={{ marginTop: 8 }}><b>4. Schreiben</b> <button className="btn btn-sm danger" data-ow-go disabled={!ok || word.trim() !== SYNC.CONFIRM_WORD || busy} onClick={go}>Jetzt überschreiben</button>
         <div style={{ opacity: 0.8, marginTop: 4 }}>Geschrieben wird nur, wenn der Server noch genau auf dem gegenübergestellten Stand ist.</div></div></div>}
-    {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
+    {err && <div style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
   </div></div>;
+}
+
+// Corporate Design: Original-Wortmarke (SVG aus dem Brand-Paket, unverändert) je Hintergrund; der Modus blendet die passende ein
+function Wordmark({ className }) {
+  return <span className={'wm ' + (className || '')} role="img" aria-label="JOGA.">
+    <span className="on-dark" style={{ height: '100%', display: 'block' }} dangerouslySetInnerHTML={{ __html: BRAND_SVG.wmDark }} />
+    <span className="on-light" style={{ height: '100%', display: 'block' }} dangerouslySetInnerHTML={{ __html: BRAND_SVG.wmLight }} />
+  </span>;
+}
+// Darstellung (Dark/Light): nur im Browser gespeichert (joga_theme), unabhängig von den Content-Daten; Wechsel ohne Neuladen
+const THEME_KEY = 'joga_theme';
+const currentTheme = () => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+function setTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', t === 'light' ? '#F2F0EB' : '#242424');
+}
+function ThemeToggle() {
+  const [t, setT] = useState(currentTheme());
+  const next = t === 'dark' ? 'light' : 'dark';
+  return <button type="button" className="theme-toggle" data-theme-toggle onClick={() => { setTheme(next); setT(next); }} aria-label={next === 'light' ? 'Hellen Modus einschalten' : 'Dunklen Modus einschalten'} title={next === 'light' ? 'Hell' : 'Dunkel'}>
+    {t === 'dark'
+      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
+      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M20 14.6A8 8 0 0 1 9.4 4a8 8 0 1 0 10.6 10.6z" /></svg>}
+  </button>;
 }
 
 function PinGate({ onDone }) {
   const [pin, setPin] = useState('');
   return (
     <div className="gate">
-      <div className="logo">JOGA</div>
+      <img className="wm-photo on-dark" src="/brand/JOGA_Wortmarke_Foto-O_auf-anthrazit.svg" alt="JOGA." />
+      <img className="wm-photo on-light" src="/brand/JOGA_Wortmarke_Foto-O_auf-hell.svg" alt="JOGA." />
       <p>Content-Board. PIN oder Passphrase eingeben.</p>
       <input type="password" autoComplete="current-password" autoCapitalize="off" value={pin} onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === 'Enter' && onDone(pin)} autoFocus />
       <Btn kind="primary" onClick={() => onDone(pin)}>Öffnen</Btn>
@@ -7104,7 +7127,7 @@ function App() {
 
 
   if (needPin) return <PinGate onDone={(p) => { localStorage.setItem(PIN_KEY, p); load(); }} />;
-  if (!state) return <div className="gate"><div className="logo">JOGA</div><p>{sync}</p></div>;
+  if (!state) return <div className="gate"><Wordmark /><p className="txt-muted">{sync}</p></div>;
 
   // Fünf Hauptpunkte (STUNDEN = Stundenwerkstatt). Board, Review, Drehplan, Hooks, Moves und Oli sind eingeordnet, nicht gelöscht.
   const tabs = [['heute', 'HEUTE'], ['content', 'CONTENT'], ['produktion', 'PRODUKTION'], ['analyse', 'ANALYSE'], ['stunden', 'STUNDEN']];
@@ -7112,17 +7135,18 @@ function App() {
   return (
     <div className="app">
       <div className="topbar">
-        <span className="logo small">JOGA</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Wordmark />
+        <span className="topbar-actions">
           <button className={`sync ${sync}`} data-sync onClick={() => setStoreOpen(!storeOpen)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>{SYNC_LABEL[sync] || sync}{syncInfo.local && !syncInfo.local.ok ? ' · lokal ✗' : ''}</button>
-          <button className="btn btn-sm" data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }} style={{ borderColor: lib ? 'var(--accent)' : undefined, color: lib ? 'var(--accent)' : undefined }}>Bibliothek</button>
+          <button className={'btn btn-sm' + (lib ? ' primary' : '')} data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }}>Bibliothek</button>
+          <ThemeToggle />
         </span>
       </div>
       <SyncBanner s={syncApi} open={storeOpen} setOpen={setStoreOpen} />
       {adminAsk && <AdminDialog ask={adminAsk} />}
-      {api.env === 'test' && <div data-test-env style={{ background: '#2a6f9e', color: '#fff', fontSize: 12, padding: '6px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+      {api.env === 'test' && <div data-test-env className="testbar">
         <span><b>TESTUMGEBUNG</b> · eigene Testdaten, Live bleibt unberührt</span>
-        <button className="btn btn-sm" data-seed-live onClick={() => setSeedOpen(true)} style={{ color: '#fff', borderColor: '#fff' }}>Live-Daten kopieren …</button>
+        <button className="btn btn-sm" data-seed-live onClick={() => setSeedOpen(true)}>Live-Daten kopieren …</button>
       </div>}
       {seedOpen && api.env === 'test' && <SeedDialog s={syncApi} run={seedFromLive} onClose={() => setSeedOpen(false)} />}
       <main>
@@ -7138,7 +7162,7 @@ function App() {
             {tab === 'analyse' && <AnalyseView state={state} update={update} ui={ui} setUi={setUi} gotoContent={gotoContent} />}
           </>}
       </main>
-      <nav className="tabs" data-main-nav>{tabs.map(([k, l]) => <button key={k} data-nav={k} className={tab === k ? 'on' : ''} style={{ fontSize: 10.5, padding: '12px 2px 10px', letterSpacing: '.02em' }} onClick={() => { setTab(k); setLab(false); }}>{l}</button>)}</nav>
+      <nav className="tabs" data-main-nav>{tabs.map(([k, l]) => <button key={k} data-nav={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setLab(false); }}>{l}</button>)}</nav>
     </div>
   );
 }

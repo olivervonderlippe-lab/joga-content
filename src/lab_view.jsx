@@ -1,10 +1,10 @@
 // JOGA LAB – Ansicht. Schritt 1: Prüfliste der Bewegungsdaten und Übergangstest. Der Generator kommt im nächsten Schritt dazu.
-const LAB_PROV_COL = { bestätigt: '#3a9d5d', übernommen: '#3a9d5d', abgeleitet: '#c9a227', offen: '#d0502f' };
+const LAB_PROV_COL = { bestätigt: 'var(--ok)', übernommen: 'var(--ok)', abgeleitet: 'var(--warn)', offen: 'var(--bad)' };
 const LAB_ART = { dyn: 'Wiederholungen', hold: 'gehalten', flow: 'fließend (Zeit)' };
 const LAB_SIDE = { bi: 'beidseitig', js: 'je Seite', alt: 'abwechselnd' };
 const LAB_FMT = { F: 'Mini Flow', M: 'Daily Moves', S: 'Daily Stretch' };
 const LAB_AREA = { h: 'Hand', k: 'Knie', s: 'Schulter', r: 'Rücken' };
-const LAB_STATUS_COL = { erlaubt: '#3a9d5d', 'mit Zwischenschritt': '#3a9d5d', prüfbedürftig: '#c9a227', 'nicht zulässig': '#d0502f' };
+const LAB_STATUS_COL = { erlaubt: 'var(--ok)', 'mit Zwischenschritt': 'var(--ok)', prüfbedürftig: 'var(--warn)', 'nicht zulässig': 'var(--bad)' };
 
 const labDose = d => d ? (d.min === d.max ? d.min : d.min + '–' + d.max) + (d.t === 'w' ? ' Wdh.' : ' Sek.') : '–';
 function labFieldText(m, k) {
@@ -62,7 +62,7 @@ function LabVariants({ m, rv, setReview }) {
   return <div data-lab-variants style={{ marginTop: 6 }}>
     <div className="meta">Varianten{m.variantRequired ? ' · Variante muss im Ablauf festgelegt werden' : ''}</div>
     {m.variants.map(v => { const k = m.id + '#' + v.key, st = (LAB.reviewOf(k, rv) || {}).status || 'offen'; const diff = [v.pos && v.pos !== m.pos ? 'Position ' + LAB.POS[v.pos] : '', v.state && v.state !== (v.pos || m.pos) ? 'Zustand ' + LAB.stateName(v.state) : '', v.endState ? 'endet in ' + LAB.stateName(v.endState) : '', v.inp ? 'Einstieg aus ' + v.inp.map(x => LAB.POS[x]).join('/') : '', v.out ? 'weiter nach ' + v.out.map(x => LAB.POS[x]).join('/') : '', v.sideRef ? 'Seite = ' + v.sideRef : '', v.lvl ? 'Level ' + v.lvl : '', v.load ? 'Belastung ' + Object.keys(LAB_AREA).map(a => LAB_AREA[a] + ' ' + v.load[a]).join(' · ') : '', v.doses ? 'Dosis ' + Object.keys(LAB.FMT).filter(f => v.doses[f]).map(f => LAB.FMT[f].replace('Daily ', '') + ' ' + labDose(v.doses[f])).join(', ') : ''].filter(Boolean).join(' · ');
-      return <div key={v.key} data-lab-variant={k} className="card slim" style={{ marginTop: 4, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+      return <div key={v.key} data-lab-variant={k} className="card slim" style={{ marginTop: 4, borderColor: st === 'frei' ? 'var(--ok)' : st === 'abgelehnt' ? 'var(--bad)' : undefined }}>
         <div className="row between" style={{ margin: 0 }}><b style={{ fontSize: 14 }}>{v.name}</b><span className="meta">{st}</span></div>
         <div style={{ fontSize: 13 }}>{v.desc}</div>
         {v.next && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{v.next}</div>}
@@ -75,7 +75,7 @@ function LabVariants({ m, rv, setReview }) {
 }
 // Prüfkategorie für die gezielte Paketfreigabe (Korrektur 02.12.)
 const labCat = (m) => m.review === 'frei' ? 'frei' : m.review === 'korrektur' ? 'korrektur' : m.review === 'abgelehnt' ? 'abgelehnt' : (m.openQ || m.count === 'offen') ? 'fachlich offen' : 'ungeprüft';
-const LAB_CAT_COL = { frei: '#3a9d5d', korrektur: '#c9a227', abgelehnt: '#d0502f', 'fachlich offen': '#d0502f', 'ungeprüft': undefined };
+const LAB_CAT_COL = { frei: 'var(--ok)', korrektur: 'var(--warn)', abgelehnt: 'var(--bad)', 'fachlich offen': 'var(--bad)', 'ungeprüft': undefined };
 function LabMoveCard({ m, setReview, rv, picked, onPick }) {
   const [edit, setEdit] = useState(null);
   const [more, setMore] = useState(false);
@@ -87,9 +87,9 @@ function LabMoveCard({ m, setReview, rv, picked, onPick }) {
       <div className="row between" style={{ margin: 0, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
           <div className="row" style={{ margin: 0, gap: 6, alignItems: 'center' }}>{onPick && <input type="checkbox" data-lab-pick={m.id} disabled={cat === 'fachlich offen' || cat === 'frei' || LAB.isOpen(m)} checked={!!picked} onChange={() => onPick(m.id)} title={cat === 'fachlich offen' ? 'Fachlich offen: einzeln entscheiden' : LAB.isOpen(m) ? 'Offene Annahmen (rot) zuerst korrigieren' : 'Für die Paketfreigabe auswählen'} />}<div className="hook">{m.name}</div></div>
-          {(() => { const t = LABE.tierOf(m.id, rv); return <div className="meta" data-lab-tier={t.tier} style={{ textTransform: 'none', letterSpacing: 0, color: t.tier === 'A' ? '#3a9d5d' : t.tier === 'C' ? LAB_PROV_COL.offen : undefined }}>Verwendung: Stufe {t.tier} – {t.reasons.join('; ')}{t.flags.length ? ' · ' + t.flags.join('; ') : ''}</div>; })()}
+          {(() => { const t = LABE.tierOf(m.id, rv); return <div className="meta" data-lab-tier={t.tier} style={{ textTransform: 'none', letterSpacing: 0, color: t.tier === 'A' ? 'var(--ok)' : t.tier === 'C' ? LAB_PROV_COL.offen : undefined }}>Verwendung: Stufe {t.tier} – {t.reasons.join('; ')}{t.flags.length ? ' · ' + t.flags.join('; ') : ''}</div>; })()}
           <div className="meta" data-lab-cat={cat}>{m.fam} · {m.lib ? 'Bibliothek V3 · ' + m.pkg : srcLabel} · Prio {m.prio} · {cat}{m.changed ? ' · nach Freigabe geändert' : ''}</div>
-          {m.reviewVia && <div className="meta" data-lab-via style={{ textTransform: 'none', letterSpacing: 0, color: '#3a9d5d' }}>{m.reviewVia}. Bestätigt: {(m.reviewScope || []).map(k => ({ desc: 'Ausführung', cues: 'Cues', doses: 'Dosierung' }[k] || k)).join(', ')}. Übrige Angaben weiterhin abgeleitet.</div>}
+          {m.reviewVia && <div className="meta" data-lab-via style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--ok)' }}>{m.reviewVia}. Bestätigt: {(m.reviewScope || []).map(k => ({ desc: 'Ausführung', cues: 'Cues', doses: 'Dosierung' }[k] || k)).join(', ')}. Übrige Angaben weiterhin abgeleitet.</div>}
           {m.patch && <div className="meta" data-lab-patch style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Geändert {m.patch}: {m.patchWhy}</div>}
           {m.openQ && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.offen }}>Fachlich offen: {m.openQ}</div>}
           {rr.status === 'korrektur' && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>Korrekturbedarf: {rr.note || '–'}</div>}
@@ -100,7 +100,7 @@ function LabMoveCard({ m, setReview, rv, picked, onPick }) {
         </div>
       </div>
       <div className="row wrap" style={{ margin: '6px 0 0', gap: 5 }}>
-        {LAB_FIELDS.filter(([k]) => labFieldShown(m, k)).map(([k, l]) => <button key={k} data-lab-field={k} onClick={() => setEdit(edit === k ? null : k)} style={{ fontSize: 11.5, padding: '3px 7px', borderRadius: 6, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid ' + LAB_PROV_COL[(k === 'count' && m.count === 'offen') ? 'offen' : (m.prov[k] || 'abgeleitet')], cursor: 'pointer', textAlign: 'left' }}>
+        {LAB_FIELDS.filter(([k]) => labFieldShown(m, k)).map(([k, l]) => <button key={k} data-lab-field={k} onClick={() => setEdit(edit === k ? null : k)} style={{ fontSize: 11.5, padding: '3px 7px', borderRadius: 4, background: 'var(--panel2)', color: 'var(--text)', border: '1px solid ' + LAB_PROV_COL[(k === 'count' && m.count === 'offen') ? 'offen' : (m.prov[k] || 'abgeleitet')], cursor: 'pointer', textAlign: 'left' }}>
           <span style={{ color: 'var(--muted)' }}>{l}: </span>{labFieldText(m, k)}</button>)}
       </div>
       {edit && <LabFieldEdit m={m} k={edit} onCancel={() => setEdit(null)} onSave={v => { setReview(m.id, r => ({ ...r, fields: { ...(r.fields || {}), [edit]: v } })); setEdit(null); }} />}
@@ -124,7 +124,7 @@ const LAB_Q = { 1: 'organisch', 2: 'funktionell', 3: 'umständlich' };
 function LabEdgeCard({ e, setEdge, pick, picked }) {
   const [edit, setEdit] = useState(false);
   const [txt, setTxt] = useState(e.text), [q, setQ] = useState(e.q), [sec, setSec] = useState(e.sec);
-  const col = e.review === 'frei' ? '#5a9e5a' : e.review === 'abgelehnt' ? '#d0502f' : undefined;
+  const col = e.review === 'frei' ? 'var(--ok)' : e.review === 'abgelehnt' ? 'var(--bad)' : undefined;
   return <div className="card slim" data-lab-edge={e.key} style={{ marginTop: 6, borderColor: col }}>
     <div className="row between" style={{ margin: 0, alignItems: 'center' }}>
       <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{e.review === 'offen' && <input type="checkbox" checked={picked} onChange={() => pick(e.key)} style={{ width: 18, height: 18 }} />}<b>{LAB.POS[e.from]} → {LAB.POS[e.to]}</b></label>
@@ -203,7 +203,7 @@ function LabAliasList({ state, setLib }) {
       {clear.length > 0 && <Btn small kind="primary" onClick={bulk}>Alle {clear.length} Glossar-Zuordnungen bestätigen</Btn>}
     </div>
     {list.map(a => { const m = LAB.eff(a.id, rv), st = (lr['alias:' + a.id] || {}).status || 'offen';
-      return <div key={a.id} data-lab-alias={a.id} className="card slim" style={{ marginTop: 6, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+      return <div key={a.id} data-lab-alias={a.id} className="card slim" style={{ marginTop: 6, borderColor: st === 'frei' ? 'var(--ok)' : st === 'abgelehnt' ? 'var(--bad)' : undefined }}>
         <div className="row between" style={{ margin: 0 }}><b>{m.name} = {a.jogaName}</b><span className="meta">{st}</span></div>
         {(a.aliases || []).length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>weitere Namen: {a.aliases.join(', ')}</div>}
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: /Glossar/.test(a.basis) ? LAB_PROV_COL.übernommen : LAB_PROV_COL.abgeleitet }}>{a.basis}{a.note ? ' · ' + a.note : ''}</div>
@@ -223,7 +223,7 @@ function LabComboCard({ c, state, setLib }) {
       <b>{i + 1}. {m ? m.name : it.id}</b>{it.side ? ' · ' + LAB.SIDE_NAME[it.side] : ''}{it.fromCombo ? <span className="meta"> (aus {LAB.BY_COMBO[it.fromCombo].name})</span> : null}{it.breaths ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {it.breaths} Atemzüge ({it.rhythm || 'normal'}) = {z ? z.move : ''} Sek.</span> : null}{it.phase ? <span className="meta" data-lab-phase style={{ textTransform: 'none', letterSpacing: 0 }}> · {[].concat(it.phase).map(ph => ph === 'ein' ? 'Einatmen' : 'Ausatmen').join(' + ')} = {z ? String(z.move).replace('.', ',') : ''} Sek.{it.phaseSrc === 'abgeleitet' ? ' (abgeleitet)' : ''}</span> : null}{m && m.variantKey ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {LAB.stateName(m.endState || m.state)}</span> : null}{it.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> – {it.note}</span> : null}
     </div>; });
   const probs = v.issues.filter(x => x.cat !== 'daten');
-  return <div data-lab-combo={c.id} className="card slim" style={{ marginTop: 8, borderColor: st === 'frei' ? '#3a9d5d' : st === 'abgelehnt' ? '#d0502f' : undefined }}>
+  return <div data-lab-combo={c.id} className="card slim" style={{ marginTop: 8, borderColor: st === 'frei' ? 'var(--ok)' : st === 'abgelehnt' ? 'var(--bad)' : undefined }}>
     <div className="hook">{c.name}</div>
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Ebene D{(c.roles || []).includes('C') ? ' (auch Verbindungselement ' + LAB.POS[c.conn.from] + ' → ' + LAB.POS[c.conn.to] + ')' : ''} · {c.family} · {c.pkg}{c.parent ? ' · Variante von ' + LAB.BY_COMBO[c.parent].name : ''} · {st}</div>
     <div className="meta" data-lab-combostates style={{ textTransform: 'none', letterSpacing: 0 }}>Einstieg: {LAB.stateName(v.startState)} · Ausstieg: {LAB.stateName(v.endState)} ({LAB.POS[v.end]}) · Seitenlogik: {c.sideLogic} · Runden laut Quelle: {c.rounds || 1} · Prinzipien: {(c.principles || []).join(', ')} · Formate: {(c.formats || []).map(f => LAB_FMT[f]).join(', ')} · teilbar: {c.excerptable ? 'ja' : 'nein'}</div>
@@ -290,8 +290,8 @@ function LabCompact({ moves, rv, setReview }) {
   const doseLine = (d) => Object.keys(LAB.FMT).filter(f => d && d[f]).map(f => LAB.FMT[f].replace('Daily ', '') + ' ' + labDose(d[f])).join(' · ') || '–';
   const states = (x) => LAB.stateName(x.state || x.pos) + (x.endState && x.endState !== x.state ? ' → ' + LAB.stateName(x.endState) : '');
   const flags = (m) => [m.reviewVia ? m.reviewVia + ' – Positionen, Belastung und Level weiterhin abgeleitet' : '', m.genLock, m.repLock, m.practical && !m.practicalOk ? m.practical : m.practicalOk ? 'praktisch geprüft' : '', m.cycleDerived ? 'Rückweg (abgeleitet): ' + m.cycleDerived.back + ' Offen: ' + m.cycleDerived.open : '', m.cycle ? 'Rückweg: ' + m.cycle.back : '', m.countDef, m.note, m.variantRequired ? 'Ausführbar nur über eine Variante' : ''].filter(Boolean);
-  const Row = ({ k, name, desc, doses, x, fl, st }) => <div data-lab-row={k} style={{ borderTop: '1px solid var(--line, #ddd)', padding: '6px 0' }}>
-    <div className="row" style={{ margin: 0, justifyContent: 'space-between', gap: 6 }}><b style={{ fontSize: 14 }}>{name}</b><span className="meta" style={{ color: st === 'frei' ? '#3a9d5d' : st === 'korrektur' ? '#c9a227' : undefined }}>{st}</span></div>
+  const Row = ({ k, name, desc, doses, x, fl, st }) => <div data-lab-row={k} style={{ borderTop: '1px solid var(--line)', padding: '6px 0' }}>
+    <div className="row" style={{ margin: 0, justifyContent: 'space-between', gap: 6 }}><b style={{ fontSize: 14 }}>{name}</b><span className="meta" style={{ color: st === 'frei' ? 'var(--ok)' : st === 'korrektur' ? 'var(--warn)' : undefined }}>{st}</span></div>
     <div style={{ fontSize: 13 }}>{desc}</div>
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Dosierung ({st === 'frei' ? 'bestätigt' : 'abgeleitet'}): {doseLine(doses)} · Zustand: {states(x)}{x.sideRef ? ' · Seite = ' + x.sideRef : ''}{x.count ? ' · Zählweise: ' + x.count : ''}</div>
     {fl.length > 0 && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, color: LAB_PROV_COL.abgeleitet }}>{fl.join(' · ')}</div>}
@@ -304,7 +304,7 @@ function LabCompact({ moves, rv, setReview }) {
     <div className="hint">Kompakte Übersicht: nur Ausführung, abgeleitete Dosierung, Zustände und Besonderheiten. Varianten einzeln freigeben; die Freigabe einer Bewegung gibt keine Variante frei.</div>
     {moves.map(m => <div key={m.id}>
       {!m.variantRequired && <Row k={m.id} name={m.name} desc={m.desc} doses={m.doses} x={m} fl={flags(m)} st={m.review} />}
-      {m.variantRequired && <div style={{ borderTop: '1px solid var(--line, #ddd)', paddingTop: 6 }}><b style={{ fontSize: 14 }}>{m.name}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{flags(m).join(' · ')}</div></div>}
+      {m.variantRequired && <div style={{ borderTop: '1px solid var(--line)', paddingTop: 6 }}><b style={{ fontSize: 14 }}>{m.name}</b><div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{flags(m).join(' · ')}</div></div>}
       {(m.variants || []).map(v => { const k = m.id + '#' + v.key, x = { ...m, ...v }; return <div key={k} style={{ paddingLeft: 10 }}><Row k={k} name={v.name + (v.src ? ' (' + v.src + ')' : '')} desc={v.desc} doses={v.doses || m.doses} x={x} fl={(LAB.reviewOf(k, rv) || {}).data ? ['Schriftlich freigegeben 03.12. (Ausführung, Dosierung)'] : []} st={(LAB.reviewOf(k, rv) || {}).status || 'offen'} /></div>; })}
     </div>)}
   </div>;
@@ -333,7 +333,7 @@ function LabEngineView({ state, update, gotoContent }) {
       <div className="row wrap" style={{ marginTop: 4 }}><select data-lab-evalsrc value={pick} onChange={e => setPick(e.target.value)} style={{ maxWidth: '100%' }}>{sources.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
         <label className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Ziel <input type="number" value={target} onChange={e => setTarget(e.target.value)} style={{ width: 60 }} /> Sek.</label></div>
       {ev && <div style={{ fontSize: 13, marginTop: 6 }}>
-        <div data-lab-valid style={{ color: ev.valid ? '#3a9d5d' : LAB_PROV_COL.offen }}><b>{ev.valid ? 'Technisch gültig' : 'Nicht gültig (harte Regel verletzt)'}</b></div>
+        <div data-lab-valid style={{ color: ev.valid ? 'var(--ok)' : LAB_PROV_COL.offen }}><b>{ev.valid ? 'Technisch gültig' : 'Nicht gültig (harte Regel verletzt)'}</b></div>
         {ev.hard.map((h, i) => <div key={i} style={{ color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
         {ev.flags.map((f, i) => <div key={i} style={{ color: LAB_PROV_COL.abgeleitet }}>Richtwert · {f.text}{f.justified ? ' (begründet: ' + f.justified + ')' : ''}</div>)}
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Dynamisch {pct(ev.quality.dynShare)} · statische Haltungen {ev.quality.holds} (max. {ev.quality.maxHoldRun} am Stück) · Durchgangspositionen {ev.quality.passages} · Motive {ev.quality.motifs.join(', ') || '–'} · Familien {ev.quality.families} · Positionsschritte {ev.quality.posChanges} · Ebenen {ev.quality.planes.join(' → ')} · Trainingsdauer {Math.round(ev.quality.trainSec)} Sek. · Nähe zur Referenz: {pct(ev.quality.originality.share)} „{ev.quality.originality.name || '–'}“ · Stufen {ev.tiers.join('')}</div>
