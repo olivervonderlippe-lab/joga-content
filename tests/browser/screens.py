@@ -5,7 +5,7 @@ import asyncio, json, os, sys
 from playwright.async_api import async_playwright
 B='http://localhost:8770'; OUT=sys.argv[1]; ALT=len(sys.argv)>2 and sys.argv[2]=='alt'
 os.makedirs(OUT, exist_ok=True)
-VIEWS=['heute','content','produktion','lab-generator','generierungsergebnis','bewegungsbibliothek','insights','speicher-backups']
+VIEWS=['heute','content','produktion','analyse','lab-generator','generierungsergebnis','bewegungsbibliothek','insights','speicher-backups']
 async def main():
     f=json.load(open(os.environ['JOGA_LIVE_BACKUP'])); doc=json.loads(f['data'])
     runs=json.load(open(os.path.join(os.path.dirname(__file__),'..','fixtures','pipeline_runs_2026-12-06.json')))['runs']
@@ -29,6 +29,7 @@ async def main():
                 await home(); await shot('heute')
                 await nav('content'); await shot('content')
                 await nav('produktion'); await shot('produktion')
+                await nav('analyse'); await shot('analyse')
                 await nav('heute'); await pg.locator('button',has_text='Gezielt generieren').first.click(); await pg.wait_for_timeout(1200); await shot('lab-generator')
                 if not await pg.locator('[data-lp-run]').count():
                     d=pg.locator('[data-lp-runs]')

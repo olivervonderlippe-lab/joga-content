@@ -414,9 +414,10 @@ function LpReview({ rv1, title }) {
 function LpSeq({ res, r, rv, compact }) {
   const pct = (x) => Math.round(x * 100) + ' %';
   if (compact) return <div data-lp-seqc>
-    <div style={{ fontSize: 14, marginTop: 4 }}>{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
-      return <div key={i} style={{ marginTop: 4 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
-        <b>{i + 1}. {m ? m.name : x.id}{labSideName(x, m)}</b> – {m ? lpDose(m, r.params, x) : ''}{x.restAfter && res.restPer ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · danach {res.restPer} Sek. Pause</span> : null}</div>; })}</div>
+    {/* Gestaltung: je Bewegung ein Block (Nummer, Name, Dosierung); der Übergang steht als eigene Zeile zwischen den Blöcken und führt in die folgende Bewegung */}
+    <div className="seq">{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
+      return <React.Fragment key={i}>{t && t.text ? <div className="seq-trans"><span className="seq-trans-l">Übergang</span>{t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
+        <div className="seq-move"><span className="seq-n">{i + 1}</span><span className="seq-name">{m ? m.name : x.id}{labSideName(x, m)}</span><span className="seq-dose">{m ? lpDose(m, r.params, x) : ''}</span>{x.restAfter && res.restPer ? <span className="seq-rest">danach {res.restPer} Sek. Pause</span> : null}</div></React.Fragment>; })}</div>
     {!res.valid && res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{res.valid ? 'Technisch gültig' : 'Nicht gültig'} · Trainingsdauer {labMin(res.quality.trainSec)} (Ziel {labMin(lpTarget(r.params))}){r.params.format === 'F' ? '' : ' · Video geplant ' + labMin(res.videoSec)}{(res.repairs.length + (res.doseChanges || []).length) ? ' · ' + res.repairs.length + ' Reparaturen, ' + (res.doseChanges || []).length + ' Dosisanpassungen (Details unten)' : ''}</div>
   </div>;

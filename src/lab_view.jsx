@@ -399,11 +399,11 @@ function LabView({ state, update, onClose, gotoContent, start }) {
   const check = LAB.libCheck();
   const [f1, n1] = count(1), [f2, n2] = count(2), [fa, na] = count(0);
   return (
-    <section data-lab>
+    <section data-lab data-lab-sub={sub}>
       <header className="head"><Btn small onClick={onClose}>← Zurück</Btn><span className="meta">{fa} von {na} freigegeben</span></header>
       <h1 style={{ fontSize: 26, marginBottom: 0 }}>JOGA. LAB.</h1>
       <div className="hint" style={{ marginTop: 2 }}>Was drehen wir heute?</div>
-      <div className="row wrap" style={{ marginTop: 8 }}>
+      <div className="row wrap lab-nav" style={{ marginTop: 8 }}>
         <Tag on={sub === 'gen'} onClick={() => setSub('gen')}>GENERIEREN</Tag>
         <Tag on={sub === 'ideen'} onClick={() => setSub('ideen')}>MEINE IDEEN ({(state.labIdeas || []).length})</Tag>
         <Tag on={sub === 'pruefen'} onClick={() => setSub('pruefen')}>BEWEGUNGEN PRÜFEN</Tag>

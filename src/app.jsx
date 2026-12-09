@@ -387,7 +387,7 @@ function Library({ state, update }) {
   const importJSON = (f) => { const rd = new FileReader(); rd.onload = () => { try { const arr = JSON.parse(rd.result); if (!Array.isArray(arr)) throw 0; update(s => { const ids = new Set(s.moves.map(m => m.id)); const add = arr.filter(m => m && m.title).map(m => ({ id: m.id && !ids.has(m.id) ? m.id : uid(), title: m.title, area: AREAS.includes(m.area) ? m.area : 'Ganzkörper', skill: SKILLS.includes(m.skill) ? m.skill : '', benefit: m.benefit || '', len: m.len || '', hookIdea: m.hookIdea || '', steps: m.steps || [], src: m.src || 'Import' })); return { ...s, moves: [...s.moves, ...add] }; }); } catch { alert('Datei ist kein JSON-Array mit Moves.'); } }; rd.readAsText(f); };
   return (
     <section>
-      <header className="head"><h1>Bibliothek</h1><Btn kind="primary" onClick={() => setEdit({ id: uid(), title: '', area: 'Ganzkörper', benefit: '', len: '', hookIdea: '', steps: [], src: 'eigen' })}>+ Move</Btn></header>
+      <header className="head"><h1>Moves</h1><Btn kind="primary" onClick={() => setEdit({ id: uid(), title: '', area: 'Ganzkörper', benefit: '', len: '', hookIdea: '', steps: [], src: 'eigen' })}>+ Move</Btn></header>
       {edit && <MoveEditor initial={edit} onSave={save} onCancel={() => setEdit(null)} onDelete={state.moves.some(x => x.id === edit.id) ? () => del(edit.id) : null} />}
       <input className="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Suchen" />
       <div className="row wrap">{['Alle', ...SKILLS].map(k => <Tag key={k} on={skill === k} onClick={() => setSkill(k)}>{k}</Tag>)}</div>
@@ -6783,7 +6783,7 @@ function SyncBanner({ s, open, setOpen }) {
       </>}
       <div style={{ marginTop: 4, opacity: 0.85 }}>Nichts wird automatisch gelöscht oder gekürzt. „gespeichert“ heißt: vom Server bestätigt.</div>
       <BackupsPanel s={s} />
-      <div><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
+      <div className="btn-row sep"><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
     </div>}
   </div>;
 }
@@ -6813,21 +6813,21 @@ function BackupsPanel({ s }) {
     <b>Backups · {api.env === 'live' ? 'LIVE' : 'TEST'}</b>
     {st.lastAutoError && <div data-backup-status style={{ color: 'var(--bad)' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
     <div style={{ opacity: 0.85 }}>Tagessicherung: Stand vor der ersten Änderung des Tages, angelegt beim ersten Speichern (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
-    <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ marginTop: 6 }}>Backup jetzt erstellen</button>
-      {list && list.restoreAllowed && rr.fileAllowed !== false && <label className="btn btn-sm" style={{ marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
+    <div className="btn-row"><button className="btn btn-sm primary" data-bk-create disabled={busy} onClick={create}>Backup jetzt erstellen</button>
+      {list && list.restoreAllowed && rr.fileAllowed !== false && <label className="btn btn-sm" style={{ cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}
+      {!live && list && <button className="btn btn-sm" data-bk-log onClick={showLog}>Protokoll</button>}
+      {list && <button className="btn btn-sm" onClick={refresh}>Liste neu laden</button>}</div>
     {list && live && <div data-bk-live-restore style={{ marginTop: 6 }}>Live-Wiederherstellung: <b data-bk-live-state>{rr.allowed ? 'freigeschaltet' : rr.lock ? 'gesperrt' : 'aus'}</b>{!rr.allowed && rr.reason ? ' · ' + rr.reason : ''}
-      <div>{rr.lock ? <button className="btn btn-sm" data-bk-unlock onClick={() => lock(false)}>Sperre aufheben …</button> : <button className="btn btn-sm" data-bk-lock onClick={() => lock(true)}>Sofort sperren</button>}
-        <button className="btn btn-sm" data-bk-log onClick={showLog} style={{ marginLeft: 6 }}>Protokoll</button></div></div>}
-    {!live && list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" data-bk-log onClick={showLog}>Protokoll</button></div>}
+      <div className="btn-row">{rr.lock ? <button className="btn btn-sm" data-bk-unlock onClick={() => lock(false)}>Sperre aufheben …</button> : <button className="btn btn-sm" data-bk-lock onClick={() => lock(true)}>Sofort sperren</button>}
+        <button className="btn btn-sm" data-bk-log onClick={showLog}>Protokoll</button></div></div>}
     {rlog && <div data-bk-logview style={{ fontSize: 12, marginTop: 4 }}>{rlog.length === 0 ? 'Noch keine Einträge.' : rlog.slice(0, 20).map((e, i) => <div key={i}>{bkTime(e.at)} · {e.action} · {e.result}{e.restored ? ' · ' + e.restored : ''}{e.after ? ' · Revision ' + e.after.rev : ''}{e.error ? ' · ' + e.error : ''}</div>)}</div>}
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
-    {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh}>Liste neu laden</button></div>}
     {listErr && <div data-bk-listerr style={{ color: 'var(--bad)', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh}>Erneut versuchen</button></div>}
-    <div data-bk-list style={{ fontSize: 12, marginTop: 6 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid var(--line)', padding: '4px 0' }}>
+    <div data-bk-list style={{ fontSize: 12.5, marginTop: 8 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
       <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces'}
-      <div><button className="btn btn-sm" onClick={() => download(it)}>Herunterladen</button>
-        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ marginLeft: 6 }}>Wiederherstellen …</button>}
-        {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>
+      <div className="btn-row"><button className="btn btn-sm" onClick={() => download(it)}>Herunterladen</button>
+        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })}>Wiederherstellen …</button>}
+        {it.deletable && <button className="btn btn-sm" onClick={() => del(it)}>Löschen</button>}</div></div>)}</div>
     {rs && <RestoreDialog key={rs.key || rs.label} s={s} src={rs} rule={rr} onUndo={(k) => setRs({ key: k, label: 'Vor Wiederherstellung (Rückkehr)' })} onClose={() => { setRs(null); refresh(); }} />}
   </div>;
 }
@@ -7149,7 +7149,7 @@ function App() {
         <button className="btn btn-sm" data-seed-live onClick={() => setSeedOpen(true)}>Live-Daten kopieren …</button>
       </div>}
       {seedOpen && api.env === 'test' && <SeedDialog s={syncApi} run={seedFromLive} onClose={() => setSeedOpen(false)} />}
-      <main>
+      <main className={'w-' + (lab ? 'lab' : lib ? 'lib' : detailOpen ? 'detail' : tab)}>
         {lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
           : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
           : detailOpen ? <ContentDetail key={openContent} id={openContent} state={state} update={update} onClose={() => setOpenContent(null)} gotoContent={gotoContent} />

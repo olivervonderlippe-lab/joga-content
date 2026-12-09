@@ -69,6 +69,16 @@ Archivo ist die einzige Schriftfamilie. Ziffern sind gleich breit (Tabellen, Zä
 - Eine Rundung: `--r` = 4 px. Kreise nur für Zähler.
 - Touch-Ziele: `--touch` 40 px, auf dem Smartphone 44 px. Kleine Buttons (`.btn-sm`) 32 px.
 
+## Arbeitsbreiten (Desktop)
+Gesetzt über die Klasse an `<main>` (`w-<bereich>`), auf dem Smartphone immer volle Breite. Fließtext (`main p`, `.hint`) bleibt auf etwa 78 Zeichen begrenzt.
+
+| Bereich | max. Breite |
+|---|---|
+| Heute, LAB-Generator, Generierungsergebnis, Ideen, Kosten, Content-Detail | 900 px |
+| Content, Planung, Bibliotheken (Hooks, Moves), Stundenwerkstatt, LAB Bewegungen prüfen / Übergänge | 1100 px |
+| Produktion, Analyse, LAB INSIGHTS | 1200 px |
+| Speicherstatus und Backups (`.syncbar`) | Inhalt höchstens 1200 px |
+
 ## Komponenten
 | Klasse | Verwendung |
 |---|---|
@@ -88,6 +98,10 @@ Archivo ist die einzige Schriftfamilie. Ziffern sind gleich breit (Tabellen, Zä
 | `.warn`, `.hint`, `.empty`, `.meta` | Hinweise, Leerzustände, Metazeilen |
 | `.txt-ok`, `.txt-warn`, `.txt-bad`, `.txt-muted` | Statustext |
 | `.wm`, `.theme-toggle` | Wortmarke, Modus-Schalter |
+| `.btn-row` | Button-Gruppe; auf dem Smartphone ein zweispaltiges Raster mit gleich breiten Buttons |
+| `.filter-grid` | Filterfelder mit Beschriftung über dem Feld, gleiche Breiten; auf dem Smartphone zwei Spalten |
+| `.lab-nav` | LAB-Reiter, ab 900 px in einer Zeile |
+| `.seq`, `.seq-move`, `.seq-trans` | LAB-Sequenz: Bewegungsblock (Nummer, Name, Dosierung) mit Trennlinie; Übergang als eigene Zeile zur folgenden Bewegung |
 
 ## Regeln für neue Entwicklungen
 1. **Keine festen Farbwerte im Code.** Immer `var(--…)`. Neue Rollen zuerst hier und in `input.css` für beide Modi festlegen, mit Kontrastprüfung.
