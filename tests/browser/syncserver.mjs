@@ -4,7 +4,10 @@ const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 process.env.APP_PIN = '4711'; process.env.ADMIN_PIN = 'adm-geheim';
 const { makeHandler } = await import(REPO + '/netlify/functions/data.mjs');
 const { makeBackupHandler } = await import(REPO + '/netlify/functions/backup.mjs');
-let bkFail = false;
+let bkFail = false, liveMode = false;
+// Live-Simulation: Anfragen laufen über die Hauptadresse mit Production-Kontext, wie auf Netlify
+const reqUrl = (req) => (liveMode ? 'https://joga-content.netlify.app' : 'http://localhost') + req.url;
+const ctxOf = (req) => ({ ip: req.headers['x-test-ip'] || '127.0.0.1', ...(liveMode ? { deploy: { context: 'production', published: true, id: 'dep-test' } } : {}) });
 const data = {}, meta = {}; let n = 0, fail = null, delay = 0;
 const getStore = (name) => { data[name] = data[name] || {}; meta[name] = meta[name] || {};
   const put = (k, v, o = {}) => { if (bkFail && name.startsWith('joga-backups')) throw new Error('Backup-Speicher nicht erreichbar (Test)'); const has = k in data[name];
@@ -20,6 +23,9 @@ const handler = makeHandler(getStore); const bkHandler = makeBackupHandler(getSt
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (u.pathname === '/__env') { const p = u.searchParams.get('pin'), a = u.searchParams.get('admin'); if (p === 'off') delete process.env.APP_PIN; if (p === 'on') process.env.APP_PIN = '4711'; if (a === 'off') delete process.env.ADMIN_PIN; if (a === 'on') process.env.ADMIN_PIN = 'adm-geheim'; res.end('ok'); return; }
+  if (u.pathname === '/__mode') { liveMode = u.searchParams.get('live') === '1'; res.end('ok'); return; }
+  if (u.pathname === '/__liveflag') { const v = u.searchParams.get('v'); if (v == null) delete process.env.LIVE_RESTORE_ENABLED; else process.env.LIVE_RESTORE_ENABLED = v; res.end('ok'); return; }
+  if (u.pathname === '/__ldoc') { const st = data['joga-content'] || {}; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ meta: (meta['joga-content'] || {})['state.json'] || null, titles: st['state.json'] ? JSON.parse(st['state.json']).content.map(c => c.title) : [], backups: Object.keys(data['joga-backups'] || {}), test: Object.keys(data['joga-content-test'] || {}).length })); return; }
   if (u.pathname === '/__live') { let b = ''; for await (const c of req) b += c; data['joga-content'] = { 'state.json': b }; meta['joga-content'] = { 'state.json': { etag: '"live' + (++n) + '"', metadata: {} } }; res.end('ok'); return; }
   if (u.pathname === '/__corrupt') { const st = data['joga-backups-test']; const k = Object.keys(st).filter(x => x.startsWith('backups/manual/')).sort().pop(); const f = JSON.parse(st[k]); f.data = f.data.replace('Stand', 'Xtand'); st[k] = JSON.stringify(f); res.end(k); return; }
   if (u.pathname === '/__bkfail') { bkFail = u.searchParams.get('on') === '1'; res.end('ok'); return; }
@@ -37,10 +43,10 @@ http.createServer(async (req, res) => {
     if (fail === '500' && req.method === 'PUT') { res.statusCode = 502; res.end('{}'); return; }
     if (fail === 'all') { res.statusCode = 502; res.end('{}'); return; }
     let b = ''; for await (const c of req) b += c;
-    const r = await handler(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : b }), { ip: req.headers['x-test-ip'] || '127.0.0.1' });
+    const r = await handler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : b }), ctxOf(req));
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(await r.text()); return; }
   if (u.pathname === '/api/backup') { let b = ''; for await (const c of req) b += c;
-    const r = await bkHandler(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), { ip: req.headers['x-test-ip'] || '127.0.0.1' });
+    const r = await bkHandler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), ctxOf(req));
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
   if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }
   // ?alt=1 liefert eine andere App-Version (z. B. den Stand vor dem Deploy), Pfad über ALT_HTML

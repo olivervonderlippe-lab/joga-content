@@ -104,7 +104,10 @@ const api = {
     const text = await r.text(); if (r.headers.get('x-joga-backup-ok') !== '1') throw apiErr('corrupt', 'Backup nicht bestätigt geprüft'); return { text, ok: true }; },
   backupDelete(key, admin) { return this.bkJson('key=' + encodeURIComponent(key), { method: 'DELETE', headers: { 'x-joga-admin': admin } }); },
   backupCheck(src) { return this.bkJson('action=check' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text }); },
-  restore(src, admin, base) { return this.bkJson('action=restore' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text, headers: { 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); },
+  // Live: zusätzlich das Bestätigungswort als Header (serverseitig geprüft)
+  restore(src, admin, base, confirm) { return this.bkJson('action=restore' + (src.key ? '&key=' + encodeURIComponent(src.key) : ''), { method: 'POST', body: src.key ? undefined : src.text, headers: { 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none', ...(confirm ? { 'x-joga-confirm': confirm } : {}) } }); },
+  restoreLock(locked, admin) { return this.bkJson('action=restore-lock', { method: 'POST', body: JSON.stringify({ locked }), headers: { 'x-joga-admin': admin } }); },
+  restoreLog() { return this.bkJson('action=restore-log'); },
   // Admin-Aktion: Admin-PIN nur für diese eine Anfrage (Header), nie gespeichert, nie in der URL. Basisstand macht die Kopie atomar.
   async seedFromLive(admin, base) { const r = await fetch('/api/data?action=seed-from-live', { method: 'POST', headers: { ...this.headers(), 'x-joga-admin': admin, 'x-joga-base-etag': base || 'none' } }); const d = await r.json().catch(() => ({})); if (!r.ok) throw apiErr(d.code || 'server', d.error || 'Kopieren fehlgeschlagen (' + r.status + ')'); return d; },
   // Speichern nur auf bekanntem Stand (ETag). 409 = Konflikt: der Server wurde inzwischen von anderer Stelle geändert.
@@ -6752,7 +6755,7 @@ function SyncBanner({ s, open, setOpen }) {
   if (!show) return null;
   const tone = sync === 'konflikt' || sync === 'zugroß' || (loc && !loc.ok) ? '#7a2a1a' : sync === 'fehler' || sync === 'PIN' || warnSize ? '#6b4a00' : '#24384a';
   return <div data-sync-banner style={{ background: tone, color: '#fff', fontSize: 13, padding: '8px 12px' }}>
-    {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
+    {sync === 'konflikt' && <div data-sync-conflict><b>Konflikt – nichts überschrieben.</b> {cf && cf.server ? 'Auf dem Server liegt inzwischen ein anderer Stand (Revision ' + cf.server.rev + ', ' + syncTime(cf.server.savedAt) + (cf.server.client ? ', ' + cf.server.client : '') + '). ' : (cf && cf.msg ? cf.msg + ' ' : '')}{cf && cf.server && /^Wiederherstellung/.test(cf.server.client || '') ? <span data-sync-restored>Auf dem Server wurde ein Backup wiederhergestellt. Für die Weiterarbeit gilt in der Regel der wiederhergestellte Serverstand. </span> : null}Deine Änderungen hier sind noch nicht gespeichert und bleiben erhalten, auch nach Neuladen. Bitte zuerst den Arbeitsstand sichern, dann entscheiden.
       <div><Bt primary onClick={s.downloadWork}>Arbeitsstand herunterladen{info.downloadedAt ? ' ✓' : ''}</Bt><Bt onClick={s.takeServer}>Serverstand laden (meine Änderungen verwerfen)</Bt><Bt onClick={() => setOw(true)}>Meinen Stand trotzdem speichern …</Bt></div></div>}
     {ow && <OverwriteDialog s={s} onClose={() => setOw(false)} />}
     {sync === 'veraltet' && <div data-sync-stale><b>Dieser Tab ist veraltet – hier wird nichts mehr gespeichert.</b> {(info.stale || {}).why} Der neuere Stand bleibt unverändert.{s.pending ? ' Änderungen aus diesem Tab sind nicht gespeichert; bitte zuerst herunterladen.' : ''}
@@ -6788,7 +6791,7 @@ function SyncBanner({ s, open, setOpen }) {
 const bkTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
 const saveText = (text, name) => { const b = new Blob([text], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
 function BackupsPanel({ s }) {
-  const [list, setList] = useState(null), [listErr, setListErr] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null);
+  const [list, setList] = useState(null), [listErr, setListErr] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rs, setRs] = useState(null), [rlog, setRlog] = useState(null);
   // Ein Fehler beim Abrufen wird als Fehler angezeigt, nie als „Noch keine Backups“
   const refresh = async () => { try { const l = await api.backupList(); setList(l); setListErr(null); return l; } catch (e) { setListErr(e.message); return null; } };
   // Neu laden beim Öffnen und immer, wenn eine Sicherung entstanden ist (Live-Kopie, Wiederherstellung, Tagessicherung)
@@ -6800,13 +6803,22 @@ function BackupsPanel({ s }) {
   const download = async (it) => { setMsg(null); try { const r = await api.backupText(it.key); saveText(r.text, 'joga-backup-' + (it.env || api.env) + '-' + it.id.replace(/\//g, '-') + '.json'); setMsg('Heruntergeladen und geprüft: ' + it.kindLabel + ' ' + bkTime(it.createdAt)); } catch (e) { setMsg(e.code === 'corrupt' ? 'Nicht heruntergeladen. ' + e.message + ' Bitte ein anderes Backup verwenden oder ein neues erstellen.' : 'Download fehlgeschlagen: ' + e.message); } };
   const del = async (it) => { if (!window.confirm('Backup „' + it.kindLabel + ' ' + bkTime(it.createdAt) + '“ endgültig löschen?')) return; const a = await s.askAdmin('Backup löschen'); if (!a) return; try { await api.backupDelete(it.key, a); setMsg('Gelöscht.'); await refresh(); } catch (e) { setMsg('Nicht gelöscht: ' + e.message); } };
   const upload = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; const r = new FileReader(); r.onload = () => setRs({ text: String(r.result), label: 'Datei ' + f.name }); r.readAsText(f); };
-  const st = list && list.status || {};
+  const st = list && list.status || {}, rr = list && list.restore || {}, live = api.env === 'live';
+  // Sofortige Sperre der Live-Wiederherstellung (wirkt ohne Deploy) bzw. Aufhebung; beides nur mit Admin-PIN
+  const lock = async (locked) => { if (!locked && !window.confirm('Sperre der Live-Wiederherstellung aufheben? Sie ist danach nur möglich, wenn auch der Schalter LIVE_RESTORE_ENABLED an ist.')) return; const a = await s.askAdmin(locked ? 'Live-Wiederherstellung sperren' : 'Sperre aufheben'); if (!a) return;
+    try { await api.restoreLock(locked, a); setMsg(locked ? 'Live-Wiederherstellung gesperrt.' : 'Sperre aufgehoben.'); await refresh(); } catch (e) { setMsg('Nicht geändert: ' + e.message); } };
+  const showLog = async () => { try { setRlog((await api.restoreLog()).log); } catch (e) { setMsg('Protokoll nicht abrufbar: ' + e.message); } };
   return <div data-backups style={{ marginTop: 10, borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: 8 }}>
     <b>Backups · {api.env === 'live' ? 'LIVE' : 'TEST'}</b>
     {st.lastAutoError && <div data-backup-status style={{ color: '#ffb4a0' }}>Letzte fehlgeschlagene Sicherung ({st.lastAutoError.kind}, {bkTime(st.lastAutoError.at)}): {st.lastAutoError.error}</div>}
     <div style={{ opacity: 0.85 }}>Tagessicherung: Stand vor der ersten Änderung des Tages, angelegt beim ersten Speichern (30 behalten), Monatssicherung (12), vor jeder Live-Kopie in die Preview (10). Manuelle Backups und Sicherungen vor Wiederherstellungen bleiben bis zur Löschung.</div>
     <div><button className="btn btn-sm" data-bk-create disabled={busy} onClick={create} style={{ color: '#fff', borderColor: '#fff', marginTop: 6 }}>Backup jetzt erstellen</button>
-      {list && list.restoreAllowed && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
+      {list && list.restoreAllowed && rr.fileAllowed !== false && <label className="btn btn-sm" style={{ color: '#fff', borderColor: '#fff', marginTop: 6, marginLeft: 6, cursor: 'pointer' }}>Backup-Datei wiederherstellen …<input type="file" accept="application/json,.json" data-bk-upload onChange={upload} style={{ display: 'none' }} /></label>}</div>
+    {list && live && <div data-bk-live-restore style={{ marginTop: 6 }}>Live-Wiederherstellung: <b data-bk-live-state>{rr.allowed ? 'freigeschaltet' : rr.lock ? 'gesperrt' : 'aus'}</b>{!rr.allowed && rr.reason ? ' · ' + rr.reason : ''}
+      <div>{rr.lock ? <button className="btn btn-sm" data-bk-unlock onClick={() => lock(false)} style={{ color: '#fff', borderColor: '#fff' }}>Sperre aufheben …</button> : <button className="btn btn-sm" data-bk-lock onClick={() => lock(true)} style={{ color: '#fff', borderColor: '#fff' }}>Sofort sperren</button>}
+        <button className="btn btn-sm" data-bk-log onClick={showLog} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Protokoll</button></div></div>}
+    {!live && list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" data-bk-log onClick={showLog} style={{ color: '#fff', borderColor: '#fff' }}>Protokoll</button></div>}
+    {rlog && <div data-bk-logview style={{ fontSize: 12, marginTop: 4 }}>{rlog.length === 0 ? 'Noch keine Einträge.' : rlog.slice(0, 20).map((e, i) => <div key={i}>{bkTime(e.at)} · {e.action} · {e.result}{e.restored ? ' · ' + e.restored : ''}{e.after ? ' · Revision ' + e.after.rev : ''}{e.error ? ' · ' + e.error : ''}</div>)}</div>}
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
     {list && <div style={{ marginTop: 4 }}><button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Liste neu laden</button></div>}
     {listErr && <div data-bk-listerr style={{ color: '#ffb4a0', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh} style={{ color: '#fff', borderColor: '#fff' }}>Erneut versuchen</button></div>}
@@ -6815,11 +6827,15 @@ function BackupsPanel({ s }) {
       <div><button className="btn btn-sm" onClick={() => download(it)} style={{ color: '#fff', borderColor: '#fff' }}>Herunterladen</button>
         {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Wiederherstellen …</button>}
         {it.deletable && <button className="btn btn-sm" onClick={() => del(it)} style={{ color: '#fff', borderColor: '#fff', marginLeft: 6 }}>Löschen</button>}</div></div>)}</div>
-    {rs && <RestoreDialog s={s} src={rs} onClose={() => { setRs(null); refresh(); }} />}
+    {rs && <RestoreDialog key={rs.key || rs.label} s={s} src={rs} rule={rr} onUndo={(k) => setRs({ key: k, label: 'Vor Wiederherstellung (Rückkehr)' })} onClose={() => { setRs(null); refresh(); }} />}
   </div>;
 }
-// Wiederherstellung (nur Testumgebung): Prüfen, Gegenüberstellen, Bestätigen, Admin-PIN; Vorab-Sicherung macht der Server verpflichtend
-function RestoreDialog({ s, src, onClose }) {
+// Wiederherstellung (Test; Live nur mit Schalter, ohne Sperre, aus Live-Backups): Prüfen, Gegenüberstellen, Bestätigen, Admin-PIN.
+// Vorab-Sicherung, Basisstand-Prüfung und atomares Schreiben erzwingt der Server.
+function RestoreDialog({ s, src, rule, onClose, onUndo }) {
+  const live = api.env === 'live', word0 = (rule && rule.confirmWord) || (live ? 'LIVE WIEDERHERSTELLEN' : 'WIEDERHERSTELLEN');
+  // Live: nur auf einem gespeicherten, konfliktfreien Stand (sonst wäre die Gegenüberstellung nicht der Serverstand)
+  const notClean = live && (s.pending || s.sync !== 'gespeichert');
   const [chk, setChk] = useState(null), [cmp, setCmp] = useState(null), [err, setErr] = useState(null), [ok, setOk] = useState(false), [word, setWord] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(null);
   useEffect(() => { (async () => {
     try {
@@ -6830,25 +6846,28 @@ function RestoreDialog({ s, src, onClose }) {
       setCmp({ diff: SYNC.diffStates(s.stateRef.current, migrated), head: f });
     } catch (e) { setErr('Prüfung fehlgeschlagen: ' + e.message); }
   })(); }, []);
-  const go = async () => { const a = await s.askAdmin('Wiederherstellung in der Testumgebung'); if (!a) return; setBusy(true); setErr(null);
-    try { const r = await api.restore(src, a, s.meta.etag); setDone(r); await s.afterRestore(); }
+  const go = async () => { const a = await s.askAdmin(live ? 'Wiederherstellung auf LIVE' : 'Wiederherstellung in der Testumgebung'); if (!a) return; setBusy(true); setErr(null);
+    try { const r = await api.restore(src, a, s.meta.etag, live ? word.trim() : undefined); setDone(r); await s.afterRestore(); }
     catch (e) { setErr(e.code === 'conflict' ? 'Der aktuelle Stand wurde inzwischen geändert. Nichts überschrieben. Bitte den Dialog schließen und neu prüfen.' : 'Nicht wiederhergestellt: ' + e.message); }
     setBusy(false); };
-  const word0 = 'WIEDERHERSTELLEN';
   const box = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, overflow: 'auto', padding: 12 };
   return <div data-restore-dialog style={box}><div style={{ background: 'var(--bg, #111)', color: 'var(--fg, #eee)', border: '1px solid var(--line, #444)', borderRadius: 10, padding: 14, maxWidth: 540, margin: '20px auto', fontSize: 13 }}>
-    <div className="row between" style={{ margin: 0 }}><b>Wiederherstellung · TEST</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
+    <div className="row between" style={{ margin: 0 }}><b>Wiederherstellung · {live ? 'LIVE' : 'TEST'}</b><button className="btn btn-sm" onClick={onClose}>schließen</button></div>
     <div>Quelle: {src.label}</div>
     {!chk && !err && <div>prüft …</div>}
     {chk && <div data-rs-check style={{ marginTop: 6 }}><b>1. Prüfung:</b> {chk.valid ? 'Format, Version, Prüfsumme und Pflichtbereiche in Ordnung.' : 'abgelehnt'}
       {(chk.errors || []).map((x, i) => <div key={i} style={{ color: 'var(--bad, #e07050)' }}>· {x}</div>)}
+      {chk.valid && chk.restore === 'gesperrt' && <div data-rs-blocked style={{ color: 'var(--bad, #e07050)' }}>Nicht wiederherstellbar: {chk.reason}</div>}
       {chk.head && <div style={{ opacity: 0.85 }}>{chk.head.env === 'live' ? 'Live-Backup' : 'Test-Backup'} vom {bkTime(chk.head.createdAt)}, Revision {(chk.head.source || {}).rev || 0}, {chk.head.counts ? chk.head.counts.content + ' Pieces, ' + chk.head.counts.labIdeas + ' Ideen, ' + chk.head.counts.labReview + ' Freigaben, ' + chk.head.counts.labRunIndex + ' Läufe' : ''}</div>}</div>}
-    {cmp && !done && <div data-rs-diff style={{ marginTop: 6 }}><b>2. Auswirkungen auf den aktuellen Teststand:</b>{cmp.diff.length === 0 ? <div>Keine Unterschiede.</div> : cmp.diff.map(d => <div key={d.key}>{AREA_NAMES[d.key] || d.key}: {d.onlyLocal ? <span style={{ color: 'var(--bad, #e07050)' }}>{d.onlyLocal} entfallen{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span> : null}{d.onlyLocal && (d.changed || d.onlyServer) ? ' · ' : ''}{d.changed ? d.changed + ' werden auf den Backup-Stand gesetzt' : ''}{d.changed && d.onlyServer ? ' · ' : ''}{d.onlyServer ? d.onlyServer + ' kommen hinzu' : ''}</div>)}
-      {s.pending && <div style={{ color: 'var(--bad, #e07050)' }}>Hier gibt es noch nicht gespeicherte Änderungen; sie gehen verloren. <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
-      <div style={{ marginTop: 8 }}><b>3. Bestätigen</b><label style={{ display: 'flex', gap: 6, marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Der aktuelle Teststand wird vorher automatisch gesichert und dann vollständig ersetzt.</label>
+    {cmp && !done && chk && chk.restore !== 'gesperrt' && <div data-rs-diff style={{ marginTop: 6 }}><b>2. Auswirkungen auf den aktuellen {live ? 'Live-Stand' : 'Teststand'}:</b>{cmp.diff.length === 0 ? <div>Keine Unterschiede.</div> : cmp.diff.map(d => <div key={d.key}>{AREA_NAMES[d.key] || d.key}: {d.onlyLocal ? <span style={{ color: 'var(--bad, #e07050)' }}>{d.onlyLocal} entfallen{d.localExamples.length ? ' (' + d.localExamples.join(', ') + ')' : ''}</span> : null}{d.onlyLocal && (d.changed || d.onlyServer) ? ' · ' : ''}{d.changed ? d.changed + ' werden auf den Backup-Stand gesetzt' : ''}{d.changed && d.onlyServer ? ' · ' : ''}{d.onlyServer ? d.onlyServer + ' kommen hinzu' : ''}</div>)}
+      {s.pending && <div style={{ color: 'var(--bad, #e07050)' }}>Hier gibt es noch nicht gespeicherte Änderungen; {live ? 'Live-Wiederherstellung erst nach dem Speichern.' : 'sie gehen verloren.'} <button className="btn btn-sm" onClick={s.downloadWork}>Arbeitsstand herunterladen</button></div>}
+      {notClean && !s.pending && <div data-rs-notclean style={{ color: 'var(--bad, #e07050)' }}>Live-Wiederherstellung nur, wenn der Status „gespeichert“ zeigt (aktuell: {s.sync}).</div>}
+      {live && <div data-rs-live-note style={{ marginTop: 6 }}>Andere geöffnete Browser und Geräte arbeiten danach auf einem veralteten Stand. Ihre nächste Speicherung wird als Konflikt abgelehnt; dort bitte „Serverstand laden“ wählen.</div>}
+      <div style={{ marginTop: 8 }}><b>3. Bestätigen</b><label style={{ display: 'flex', gap: 6, marginTop: 4 }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ width: 18, height: 18 }} /> Der aktuelle {live ? 'Live-Stand' : 'Teststand'} wird vorher automatisch gesichert und dann vollständig ersetzt.</label>
         <input data-rs-word value={word} onChange={e => setWord(e.target.value)} placeholder={'zur Bestätigung ' + word0 + ' eingeben'} style={{ width: '100%', marginTop: 4 }} />
-        <button className="btn btn-sm primary" data-rs-go disabled={!ok || word.trim() !== word0 || busy} onClick={go} style={{ marginTop: 6 }}>Wiederherstellen (Admin-PIN)</button></div></div>}
-    {done && <div data-rs-done style={{ marginTop: 8 }}><b>Wiederhergestellt.</b> Revision {done.rev}, Prüfsumme {String(done.checksum).slice(0, 12)}…<br />Vorheriger Stand gesichert als „Vor Wiederherstellung“{done.preRestore ? ' (' + done.preRestore.split('/').pop().replace('.json', '') + ')' : ''}. Rückkehr: dieses Backup in der Liste wiederherstellen.</div>}
+        <button className="btn btn-sm primary" data-rs-go disabled={!ok || word.trim() !== word0 || busy || notClean} onClick={go} style={{ marginTop: 6 }}>Wiederherstellen (Admin-PIN)</button></div></div>}
+    {done && <div data-rs-done style={{ marginTop: 8 }}><b>Wiederhergestellt.</b> Revision {done.rev}, Prüfsumme {String(done.checksum).slice(0, 12)}…{done.logged === false ? ' (Protokolleintrag fehlgeschlagen, im Status vermerkt)' : ''}<br />Vorheriger Stand gesichert als „Vor Wiederherstellung“{done.preRestore ? ' (' + done.preRestore.split('/').pop().replace('.json', '') + ')' : ''}.
+      {done.preRestore && onUndo && <div><button className="btn btn-sm" data-rs-undo onClick={() => onUndo(done.preRestore)} style={{ marginTop: 6 }}>Rückgängig machen … (gleiche Prüfung und Bestätigung)</button></div>}</div>}
     {err && <div style={{ color: 'var(--bad, #e07050)', marginTop: 8 }}>{err}</div>}
   </div></div>;
 }
