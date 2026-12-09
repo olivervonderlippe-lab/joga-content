@@ -51,3 +51,8 @@ Weitere bewusst zurückgestellte Punkte (Abschluss LAB 1.0, 09.12.2026):
 | Kostenprotokoll in der Testumgebung | `labUsage` und `labLog` kommen bei einer Neubefüllung aus Live, Testeinträge entfallen. | Falls Testkosten nachvollzogen werden sollen |
 | Speicherkontingent | Backup-Größen stehen in der Liste. Es gibt keine automatische Warnung bei Netlify-Kontingenten. Etwa 26 MB bei 0,63 MB je Backup. | Starkes Wachstum der Backups |
 | Browsertests nicht in CI | Die Playwright-Tests laufen lokal. `npm test` deckt Unit und Integration ab. | Einrichtung einer CI mit Browser |
+
+## Technischer Backlog: LAB-Tests (offen, 09.12.2026)
+| Punkt | Stand und Grund | Ziel |
+|---|---|---|
+| Automatischer Test der Herkunftsmarkierung beim Speichern | Seit PR #44 wird `env: 'test'` beim Speichern eines Laufs gesetzt, außerhalb des Engine-Teils. Geprüft per Code-Review und Build-Kennung. Ein Browsertest bräuchte heute einen echten KI-Lauf. | Simulierter Lauf ohne echten KI-Aufruf, zum Beispiel ein Test-Stub für `/api/lab-ai` im lokalen Testserver: Lauf in der Testumgebung starten, gespeicherten Lauf und Index auf `env: 'test'` prüfen, Engine-Version unverändert. Kein Merge-Blocker. |
