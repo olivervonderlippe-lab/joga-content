@@ -6,6 +6,14 @@
    - Keine Daten werden verkleinert oder verworfen. */
 const SYNC = (() => {
   const KEY = 'joga_state_v2', LEGACY = 'joga_state', FORMAT = 'joga-local', VERSION = 1;
+  // Mehrere Tabs teilen sich die lokale Kopie. META_KEY ist eine kleine Kennung der zuletzt geschriebenen Kopie:
+  // Stempel (Zeit + Tab), Basisstand (Server-ETag), ungespeichert ja/nein. Damit erkennt ein Tab, dass ein anderer Tab
+  // inzwischen einen anderen Stand geschrieben hat, und überschreibt ihn nicht mit seinem veralteten Stand.
+  const META_KEY = 'joga_state_v2_meta';
+  // Inhaltskennung der lokalen Kopie (FNV-1a über den Zustandstext + Länge): gleicher Inhalt in zwei Tabs ist kein Widerspruch
+  const hashOf = (str) => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16) + ':' + str.length; };
+  let stampN = 0; // Stempel eindeutig, auch bei zwei Schreibvorgängen in derselben Millisekunde
+  const newStamp = (tab) => new Date().toISOString() + '#' + (tab || '') + '#' + (++stampN) + Math.random().toString(36).slice(2, 7);
   // Grenzen: Übertragung = 6 MB je Anfrage und Antwort (synchrone Netlify Functions). Browser-Speicher: ca. 5 MiB je Website (MDN),
   // gezählt in Zeichen (UTF-16). Schwellen mit Abstand zur Grenze, damit Zeit zum Handeln bleibt.
   const LIMITS = {
@@ -25,27 +33,47 @@ const SYNC = (() => {
   function readLocal(storage) {
     try {
       const raw = storage.getItem(KEY);
-      if (raw) { const e = JSON.parse(raw); if (e && e.format === FORMAT && e.state) return { ...e, chars: raw.length, legacy: false }; }
+      if (raw) { const e = JSON.parse(raw); if (e && e.format === FORMAT && e.state) return { ...e, stamp: e.stamp || null, hash: e.hash || hashOf(JSON.stringify(e.state)), chars: raw.length, legacy: false }; }
       const old = storage.getItem(LEGACY);
       if (old) return { format: FORMAT, env: null, base: null, rev: 0, pending: false, at: null, state: JSON.parse(old), chars: old.length, legacy: true, raw: old };
     } catch (e) { return { error: String(e && e.message || e) }; }
     return null;
   }
   // Lokale Kopie schreiben. Bei vollem Speicher wird der Altbestand entfernt (nur eine Doppelkopie desselben Zustands) und einmal erneut versucht.
-  function writeLocal(storage, env, state, meta, pending) {
-    let raw = '';
-    try { raw = JSON.stringify({ format: FORMAT, v: VERSION, env, base: meta.etag || null, rev: meta.rev || 0, pending: !!pending, at: new Date().toISOString(), state }); }
+  function writeMeta(storage, m) { try { storage.setItem(META_KEY, JSON.stringify(m)); } catch (e) { /* Kennung ist klein; scheitert sie, greift die Rückfallprüfung über die Kopie selbst */ } }
+  // Kennung der aktuell gespeicherten lokalen Kopie (klein; Rückfall: aus der Kopie selbst)
+  function peekLocal(storage) {
+    // Die Kennung gilt nur, wenn die Kopie sie auch trägt. Eine ältere App-Version (offener Tab vor dem Deploy) schreibt die Kopie ohne Kennung.
+    try { const raw = storage.getItem(KEY); if (!raw) return null;
+      try { const m = JSON.parse(storage.getItem(META_KEY) || 'null'); if (m && m.stamp && raw.indexOf('"stamp":"' + m.stamp + '"') >= 0) return m; } catch (e) { /* weiter */ }
+      const e = JSON.parse(raw); return { stamp: e.stamp || null, writer: e.writer || null, base: e.base || null, pending: !!e.pending, env: e.env || null, hash: e.hash || null }; } catch (e) { return null; }
+  }
+  // Darf dieser Tab die lokale Kopie überschreiben? Nur wenn er den zuletzt geschriebenen Stand kennt (gelesen oder selbst
+  // geschrieben), oder wenn die vorhandene Kopie keine ungespeicherten Änderungen enthält und auf demselben Serverstand beruht.
+  function mayWrite(existing, me) {
+    if (!existing) return true;
+    if (existing.writer && existing.writer === me.tab) return true;
+    if (existing.stamp && existing.stamp === me.lastSeen) return true;
+    if (existing.hash && existing.hash === me.lastHash && (existing.base || null) === (me.base || null)) return true; // gleicher Inhalt, gleicher Basisstand
+    if (!existing.stamp && !me.lastSeen) return true; // Kopie aus älterer App-Version ohne Kennung, beim Laden gelesen
+    if (!existing.pending && (existing.base || null) === (me.base || null)) return true;
+    return false;
+  }
+  function writeLocal(storage, env, state, meta, pending, opts = {}) {
+    let raw = '', hash = ''; const stamp = newStamp(opts.tab);
+    try { const st = JSON.stringify(state); hash = hashOf(st); raw = JSON.stringify({ format: FORMAT, v: VERSION, env, base: meta.etag || null, rev: meta.rev || 0, pending: !!pending, at: new Date().toISOString(), stamp, writer: opts.tab || null, hash, state }); }
     catch (e) { return { ok: false, error: 'Zustand nicht serialisierbar: ' + e.message, chars: 0 }; }
     try { storage.setItem(KEY, raw); }
     catch (e) {
-      try { if (storage.getItem(LEGACY) != null) { storage.removeItem(LEGACY); storage.setItem(KEY, raw); return { ok: true, chars: raw.length, freedLegacy: true, level: level(raw.length, LIMITS.local) }; } } catch (e2) { /* weiter unten melden */ }
+      try { if (storage.getItem(LEGACY) != null) { storage.removeItem(LEGACY); storage.setItem(KEY, raw); writeMeta(storage, { stamp, writer: opts.tab || null, base: meta.etag || null, pending: !!pending, env, hash }); return { ok: true, stamp, hash, chars: raw.length, freedLegacy: true, level: level(raw.length, LIMITS.local) }; } } catch (e2) { /* weiter unten melden */ }
       return { ok: false, quota: /quota/i.test(String(e && (e.name || e.message))), error: String(e && (e.name || e.message) || e), chars: raw.length };
     }
+    writeMeta(storage, { stamp, writer: opts.tab || null, base: meta.etag || null, pending: !!pending, env, hash });
     try { if (storage.getItem(LEGACY) != null) storage.removeItem(LEGACY); } catch (e) { /* Altbestand bleibt, schadet nicht */ }
-    return { ok: true, chars: raw.length, level: level(raw.length, LIMITS.local) };
+    return { ok: true, stamp, hash, chars: raw.length, level: level(raw.length, LIMITS.local) };
   }
   // Nur Markierung „ungespeichert“ entfernen (z. B. nach ausdrücklicher Übernahme des Serverstands)
-  function clearPending(storage) { try { const raw = storage.getItem(KEY); if (!raw) return; const e = JSON.parse(raw); e.pending = false; storage.setItem(KEY, JSON.stringify(e)); } catch (e) { /* nichts */ } }
+  function clearPending(storage, tab) { try { const raw = storage.getItem(KEY); if (!raw) return null; const e = JSON.parse(raw); e.pending = false; e.stamp = newStamp(tab); e.writer = tab || null; storage.setItem(KEY, JSON.stringify(e)); writeMeta(storage, { stamp: e.stamp, writer: e.writer, base: e.base || null, pending: false, env: e.env || null, hash: e.hash || null }); return e.stamp; } catch (e) { return null; } }
   // Entscheidung beim Laden: Server, lokale Änderungen fortsetzen oder Konflikt. Nie still verwerfen.
   function decideOnLoad(local, server) {
     // Altbestand der bisherigen App-Version: Ob er ungespeichert war, ist unbekannt. Weicht er vom Serverstand ab, nicht still verwerfen.
@@ -84,5 +112,5 @@ const SYNC = (() => {
     return out.sort((x, y) => (y.onlyServer + y.changed) - (x.onlyServer + x.changed));
   }
   const CONFIRM_WORD = 'ÜBERSCHREIBEN';
-  return { KEY, LEGACY, FORMAT, LIMITS, utf8, level, mb, sizeReport, readLocal, writeLocal, clearPending, decideOnLoad, retryDelay, workFile, clientLabel, diffStates, CONFIRM_WORD };
+  return { KEY, META_KEY, peekLocal, mayWrite, hashOf, LEGACY, FORMAT, LIMITS, utf8, level, mb, sizeReport, readLocal, writeLocal, clearPending, decideOnLoad, retryDelay, workFile, clientLabel, diffStates, CONFIRM_WORD };
 })();

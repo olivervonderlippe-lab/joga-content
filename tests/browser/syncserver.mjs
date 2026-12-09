@@ -1,0 +1,48 @@
+// Testserver: echte data.mjs-Function, Blob-Speicher im Arbeitsspeicher mit ETag/CAS, Fehlerinjektion.
+import http from 'node:http'; import fs from 'node:fs';
+const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+process.env.APP_PIN = '4711'; process.env.ADMIN_PIN = 'adm-geheim';
+const { makeHandler } = await import(REPO + '/netlify/functions/data.mjs');
+const { makeBackupHandler } = await import(REPO + '/netlify/functions/backup.mjs');
+let bkFail = false;
+const data = {}, meta = {}; let n = 0, fail = null, delay = 0;
+const getStore = (name) => { data[name] = data[name] || {}; meta[name] = meta[name] || {};
+  const put = (k, v, o = {}) => { if (bkFail && name.startsWith('joga-backups')) throw new Error('Backup-Speicher nicht erreichbar (Test)'); const has = k in data[name];
+    if (o.onlyIfNew && has) return { modified: false };
+    if (o.onlyIfMatch && (!has || meta[name][k].etag !== o.onlyIfMatch)) return { modified: false };
+    data[name][k] = v; meta[name][k] = { etag: '"e' + (++n) + '"', metadata: o.metadata || {} }; return { modified: true, etag: meta[name][k].etag }; };
+  return { get: async k => data[name][k] ?? null, getWithMetadata: async k => k in data[name] ? { data: data[name][k], ...meta[name][k] } : null,
+    getMetadata: async k => { if (bkFail && name.startsWith('joga-backups')) throw new Error('Backup-Speicher nicht erreichbar (Test)'); return k in data[name] ? { ...meta[name][k] } : null; },
+    list: async ({ prefix = '' } = {}) => ({ blobs: Object.keys(data[name]).filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: meta[name][k].etag })), directories: [] }),
+    delete: async k => { delete data[name][k]; delete meta[name][k]; },
+    set: async (k, v, o) => put(k, v, o), setJSON: async (k, v, o) => put(k, JSON.stringify(v), o) }; };
+const handler = makeHandler(getStore); const bkHandler = makeBackupHandler(getStore);
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost');
+  if (u.pathname === '/__env') { const p = u.searchParams.get('pin'), a = u.searchParams.get('admin'); if (p === 'off') delete process.env.APP_PIN; if (p === 'on') process.env.APP_PIN = '4711'; if (a === 'off') delete process.env.ADMIN_PIN; if (a === 'on') process.env.ADMIN_PIN = 'adm-geheim'; res.end('ok'); return; }
+  if (u.pathname === '/__live') { let b = ''; for await (const c of req) b += c; data['joga-content'] = { 'state.json': b }; meta['joga-content'] = { 'state.json': { etag: '"live' + (++n) + '"', metadata: {} } }; res.end('ok'); return; }
+  if (u.pathname === '/__corrupt') { const st = data['joga-backups-test']; const k = Object.keys(st).filter(x => x.startsWith('backups/manual/')).sort().pop(); const f = JSON.parse(st[k]); f.data = f.data.replace('Stand', 'Xtand'); st[k] = JSON.stringify(f); res.end(k); return; }
+  if (u.pathname === '/__bkfail') { bkFail = u.searchParams.get('on') === '1'; res.end('ok'); return; }
+  if (u.pathname === '/__bk') { res.setHeader('content-type','application/json'); res.end(JSON.stringify(Object.keys(data['joga-backups-test'] || {}))); return; }
+  if (u.pathname === '/__fail') { fail = u.searchParams.get('m') || null; res.end('ok'); return; }
+  if (u.pathname === '/__delay') { delay = +u.searchParams.get('ms') || 0; res.end('ok'); return; }
+  if (u.pathname === '/__seed') { // Legacy-Dokument ohne Metadaten
+    let b = ''; for await (const c of req) b += c; data['joga-content-test'] = { 'state.json': b }; meta['joga-content-test'] = { 'state.json': { etag: '"legacy' + (++n) + '"', metadata: {} } }; res.end('ok'); return; }
+  if (u.pathname === '/__bump') { // anderes Gerät speichert: Wert ändern, neue Revision
+    const d = JSON.parse(data['joga-content-test']['state.json']); d.__other = (d.__other || 0) + 1; const m = meta['joga-content-test']['state.json'];
+    data['joga-content-test']['state.json'] = JSON.stringify(d); meta['joga-content-test']['state.json'] = { etag: '"e' + (++n) + '"', metadata: { ...m.metadata, rev: (m.metadata.rev || 0) + 1, savedAt: new Date().toISOString(), client: 'Anderes Gerät' } }; res.end('ok'); return; }
+  if (u.pathname === '/__doc') { const m = meta['joga-content-test'] && meta['joga-content-test']['state.json']; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ meta: m || null, size: (data['joga-content-test'] || {})['state.json'] ? data['joga-content-test']['state.json'].length : 0, other: (data['joga-content-test'] || {})['state.json'] ? JSON.parse(data['joga-content-test']['state.json']).__other || 0 : 0, mark: (data['joga-content-test'] || {})['state.json'] ? (JSON.parse(data['joga-content-test']['state.json']).__mark || null) : null })); return; }
+  if (u.pathname === '/api/data') {
+    if (delay) await new Promise(r => setTimeout(r, delay));
+    if (fail === '500' && req.method === 'PUT') { res.statusCode = 502; res.end('{}'); return; }
+    if (fail === 'all') { res.statusCode = 502; res.end('{}'); return; }
+    let b = ''; for await (const c of req) b += c;
+    const r = await handler(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : b }), { ip: req.headers['x-test-ip'] || '127.0.0.1' });
+    res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(await r.text()); return; }
+  if (u.pathname === '/api/backup') { let b = ''; for await (const c of req) b += c;
+    const r = await bkHandler(new Request('http://localhost' + req.url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), { ip: req.headers['x-test-ip'] || '127.0.0.1' });
+    res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
+  if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }
+  // ?alt=1 liefert eine andere App-Version (z. B. den Stand vor dem Deploy), Pfad über ALT_HTML
+  res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(u.searchParams.get('alt') && process.env.ALT_HTML ? process.env.ALT_HTML : REPO + '/index.html'));
+}).listen(8770, () => console.log('sync 8770'));

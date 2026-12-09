@@ -29,8 +29,8 @@ t('Altbestand (joga_state) wird gelesen und nach erfolgreichem Schreiben entfern
   S.writeLocal(m, 'live', ST, { etag: '"x"', rev: 0 }, false); assert.strictEqual(m.getItem('joga_state'), null); assert.ok(m.getItem('joga_state_v2'));
 });
 t('Speicher voll: Fehler wird zurückgegeben, nie geworfen; Altbestand macht Platz', () => {
-  const raw = JSON.stringify({ format: 'joga-local', v: 1, env: 'test', base: '"e"', rev: 1, pending: true, at: new Date().toISOString(), state: ST }).length;
-  const m = mem(raw + 40); m.d['joga_state'] = 'x'.repeat(raw - 30);
+  const probe = mem(); const pr = S.writeLocal(probe, 'test', ST, { etag: '"e"', rev: 1 }, true); const raw = pr.chars; const metaLen = 'joga_state_v2_meta'.length + probe.getItem('joga_state_v2_meta').length;
+  const m = mem(raw + 'joga_state_v2'.length + metaLen + 40); m.d['joga_state'] = 'x'.repeat(raw - 30);
   const w = S.writeLocal(m, 'test', ST, { etag: '"e"', rev: 1 }, true); assert.ok(w.ok && w.freedLegacy, 'Doppelkopie entfernt, dann gespeichert');
   const full = mem(100); const w2 = S.writeLocal(full, 'test', ST, { etag: '"e"', rev: 1 }, true);
   assert.strictEqual(w2.ok, false); assert.strictEqual(w2.quota, true); assert.ok(w2.chars > 100);
@@ -64,5 +64,29 @@ t('Gegenüberstellung: was auf dem Server verloren ginge, was nur hier ist', () 
   assert.deepStrictEqual([by('labReview').onlyServer, by('labReview').changed], [1, 1]); assert.ok(!by('same'));
   assert.strictEqual(by('neu').onlyServer, 1); assert.strictEqual(by('flag').onlyLocal, 1);
   assert.strictEqual(S.diffStates(local, JSON.parse(JSON.stringify(local))).length, 0);
+});
+t('Mehrere Tabs: ein Tab überschreibt die lokale Kopie nur, wenn er deren letzten Stand kennt', () => {
+  const m = mem();
+  const a = S.writeLocal(m, 'live', ST, { etag: '"e1"', rev: 0 }, true, { tab: 'A' }); assert.ok(a.ok && a.stamp && a.hash);
+  const ex = S.peekLocal(m); assert.strictEqual(ex.writer, 'A'); assert.strictEqual(ex.stamp, a.stamp); assert.strictEqual(ex.pending, true);
+  assert.ok(S.mayWrite(ex, { tab: 'A', lastSeen: a.stamp, base: '"e1"' }), 'eigener Stand');
+  assert.ok(!S.mayWrite(ex, { tab: 'B', lastSeen: null, base: '"e1"' }), 'fremder ungespeicherter Stand wird nicht überschrieben');
+  assert.ok(S.mayWrite(ex, { tab: 'B', lastSeen: a.stamp, base: '"e1"' }), 'Tab B hat diesen Stand gelesen');
+  // „Serverstand laden“ in Tab A: neuer Stempel, nicht mehr ungespeichert, Basis = Server
+  const st2 = S.writeLocal(m, 'live', { ...ST, srv: 1 }, { etag: '"e2"', rev: 0 }, false, { tab: 'A' }); const ex2 = S.peekLocal(m);
+  assert.ok(!S.mayWrite(ex2, { tab: 'B', lastSeen: a.stamp, base: null }), 'veralteter Tab (Basis leer, alter Stempel) darf nicht zurückschreiben');
+  assert.ok(S.mayWrite(ex2, { tab: 'C', lastSeen: null, base: '"e2"' }), 'gleicher Serverstand ohne Ungespeichertes: erlaubt');
+  assert.ok(S.mayWrite(ex2, { tab: 'D', lastSeen: 'x', lastHash: st2.hash, base: '"e2"' }), 'gleicher Inhalt, gleiche Basis: erlaubt');
+  const cp = S.clearPending(m, 'A'); assert.ok(cp && S.peekLocal(m).stamp === cp && S.peekLocal(m).pending === false);
+  // Kopie aus älterer App-Version ohne Kennung bleibt beschreibbar (Übergang)
+  const old = mem(); old.setItem('joga_state_v2', JSON.stringify({ format: 'joga-local', env: 'live', base: '"e1"', pending: false, state: ST }));
+  assert.ok(S.mayWrite(S.peekLocal(old), { tab: 'A', lastSeen: null, base: '"e1"' }));
+  // Ältere App-Version (Tab vor dem Deploy) schreibt die Kopie ohne Kennung: die alte Kennung darf nicht mehr gelten
+  const m2 = mem(); S.writeLocal(m2, 'live', ST, { etag: '"e1"', rev: 0 }, false, { tab: 'N' });
+  m2.setItem('joga_state_v2', JSON.stringify({ format: 'joga-local', env: 'live', base: null, pending: true, state: { ...ST, alt: 1 } }));
+  const ex3 = S.peekLocal(m2); assert.strictEqual(ex3.stamp, null); assert.strictEqual(ex3.pending, true);
+  assert.ok(!S.mayWrite(ex3, { tab: 'N', lastSeen: 'irgendwas', base: '"e1"' }), 'Tab mit neuem Code überschreibt den ungespeicherten Stand des alten Tabs nicht');
+  assert.ok(S.mayWrite(ex3, { tab: 'N3', lastSeen: null, base: null }), 'neu geladener Tab hat diese Kopie gelesen');
+  assert.strictEqual(S.hashOf('abc'), S.hashOf('abc')); assert.notStrictEqual(S.hashOf('abc'), S.hashOf('abd'));
 });
 console.log(n + ' Tests bestanden');
