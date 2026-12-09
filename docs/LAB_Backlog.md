@@ -34,3 +34,20 @@ Zu klären in der Content Engine:
 - **Lücke:** Gehen die Live-Backups im Netlify-Speicher selbst verloren, gibt es keinen freigegebenen Weg zurück, obwohl heruntergeladene Backup-Dateien vorhanden sind.
 - **Zu klären:** wie eine Datei ihre Herkunft belegt, etwa durch eine serverseitige Signatur (HMAC mit eigenem Geheimnis) im Backup-Kopf. Außerdem: Umgang mit älteren Backups ohne Signatur, Ablauf im Notfall und Freigabe durch den Admin.
 - Keine Umsetzung in D2 oder E.
+
+Weitere bewusst zurückgestellte Punkte (Abschluss LAB 1.0, 09.12.2026):
+
+| Punkt | Stand und Grund | Auslöser für die Umsetzung |
+|---|---|---|
+| Schritt B: LAB-Daten auslagern | Gemessen 0,63 MB, weit unter den Grenzen (5 MB Browser, 6 MB Übertragung). Der Größenwächter warnt rechtzeitig. | Warnung des Größenwächters oder deutlich mehr LAB-Läufe |
+| Erste echte Live-Wiederherstellung | Nur in der Live-Simulation und isoliert im Teststand getestet. Auf Live wurde bewusst nie wiederhergestellt. | Ernstfall, oder eine geplante Übung mit Freigabe |
+| Deploy-ID-Zuordnung | `6b17bf98104a4a1ac55ada34` ist ohne Netlify-Zugang nicht dem Production-Deploy zugeordnet. | Kurzprüfung in Netlify unter Deploys |
+| Schalter braucht einen Deploy | `LIVE_RESTORE_ENABLED` wirkt erst nach einem Deploy. Sofort wirkt nur die Sperre. | nur bei Bedarf schnelleren Einschaltens |
+| Protokoll ohne Atomarität | Das Wiederherstellungsprotokoll wird gelesen und neu geschrieben. Zwei gleichzeitige Einträge könnten einen überschreiben. Die Wiederherstellung selbst ist atomar. | Mehrere Admins, die parallel arbeiten |
+| Browserübergreifend keine Synchronisation | Ungespeicherte Änderungen liegen nur im jeweiligen Browser. Ein Browserwechsel kann deshalb einen Konflikt auslösen, aber keinen Datenverlust. Entschieden: keine zusätzliche Architektur. | Nur bei häufigen Konflikten im Alltag |
+| Tabs mit altem Code nach einem Deploy | Sie können die lokale Kopie einmal zurückschreiben. Der neue Code zeigt dann den Konfliktdialog, nichts geht verloren. | – (Empfehlung: nach Deploys alte Tabs neu laden) |
+| Offener lokaler Konflikt vom 08.12. | Der Feldvergleich des Konfliktexports von 10:05 steht aus. | Upload des Exports |
+| Herkunftsmarkierung für Pieces | Pieces, die in der Testumgebung aus LAB-Läufen entstehen, werden beim Anlegen nicht als Test markiert. Erst bei einer Neubefüllung, falls ausgewählt. Kein Einfluss auf Live. | Falls Test-Pieces in Auswertungen relevant werden |
+| Kostenprotokoll in der Testumgebung | `labUsage` und `labLog` kommen bei einer Neubefüllung aus Live, Testeinträge entfallen. | Falls Testkosten nachvollzogen werden sollen |
+| Speicherkontingent | Backup-Größen stehen in der Liste. Es gibt keine automatische Warnung bei Netlify-Kontingenten. Etwa 26 MB bei 0,63 MB je Backup. | Starkes Wachstum der Backups |
+| Browsertests nicht in CI | Die Playwright-Tests laufen lokal. `npm test` deckt Unit und Integration ab. | Einrichtung einer CI mit Browser |
