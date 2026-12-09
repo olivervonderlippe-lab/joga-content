@@ -3,11 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#171615">
+<meta name="theme-color" content="#242424">
+<link rel="icon" type="image/svg+xml" href="__FAV_LIGHT__" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/svg+xml" href="__FAV_DARK__" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="__FAV_DARK__">
+<script>/* Darstellung vor dem ersten Zeichnen setzen: zuletzt gewählt (lokal), sonst Systemeinstellung. Unabhängig von den Content-Daten. */
+(function(){var t=null;try{t=localStorage.getItem('joga_theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',t==='light'?'#F2F0EB':'#242424')})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>JOGA Content</title>
-<style>@font-face{font-family:'Melvinsone';src:url(__FONT__) format('truetype');font-display:swap}</style>
 <style>__TILEFONTS__</style>
 <style>__CSS__</style>
 <script>__REACT__</script>

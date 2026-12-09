@@ -224,7 +224,7 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
       {fmt && fmt !== 'F' && <><div className="meta">Videodauer (15–60 Sek.)</div>{chips(LP_VIDEO.map(v => [v, v + ' Sek.']), 'videoSec', true)}</>}
       <div className="meta">Seiten</div>{chips(['symmetrisch', 'einseitig'], 'sides')}
       <textarea placeholder="Wunsch (optional), z. B. „mit Pendel“" value={form.wish} rows={2} onChange={e => { f('wish', e.target.value); setWishFrom(fmt); setWishOk(false); }} style={{ width: '100%', marginTop: 4 }} data-lp-wish />
-      {(stale || wishConflict) && <div data-lp-wishcheck style={{ fontSize: 12, color: wishOk ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen, border: '1px solid currentColor', borderRadius: 6, padding: 6, marginTop: 4 }}>
+      {(stale || wishConflict) && <div data-lp-wishcheck style={{ fontSize: 12, color: wishOk ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen, border: '1px solid currentColor', borderRadius: 4, padding: 6, marginTop: 4 }}>
         {stale && <div>Dieser Wunsch wurde für {labFmtName(wishFrom) || 'ein anderes Format'} geschrieben, gewählt ist {labFmtName(fmt) || 'kein Format'}.</div>}
         {wishConflict && <div>Widerspruch: {preview.conflicts.join(' · ')}</div>}
         {wishOk ? <div>Wunsch ausdrücklich bestätigt. Die Vorgaben haben Vorrang, die KI benennt den Widerspruch.</div>
@@ -249,12 +249,12 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
 function LpRun({ r, state, update, gotoContent, openIdea }) {
   const rv = labRv(state);
   const res = r.result, L0 = r.leit;
-  const col = r.status === 'gültig' ? '#3a9d5d' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
+  const col = r.status === 'gültig' ? 'var(--ok)' : r.status === 'läuft' ? undefined : LAB_PROV_COL.offen;
   const title = (r.finalReview && r.finalReview.name) || (L0 && L0.title) || labFmtName(r.params.format);
   return <div className="card" data-lp-run={r.id} style={{ marginTop: 8 }}>
     <div className="hook" data-lp-title>{title}</div>
     <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 2 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
-    {r.readiness && <div data-lp-readiness style={{ fontSize: 13, marginTop: 2, color: r.readiness.level === 'überzeugend' ? '#3a9d5d' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>KI-Einstufung: {r.readiness.text}</div>}
+    {r.readiness && <div data-lp-readiness style={{ fontSize: 13, marginTop: 2, color: r.readiness.level === 'überzeugend' ? 'var(--ok)' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>KI-Einstufung: {r.readiness.text}</div>}
     {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} compact /></div>}
     {r.finalDescription && <div data-lp-final style={{ fontSize: 13, marginTop: 6 }}><b>Beschreibung:</b> {r.finalDescription}
       {(r.finalReview.descLanguage || []).length > 0 && <div style={{ color: LAB_PROV_COL.offen }}>Sprachhinweis: {r.finalReview.descLanguage.join('; ')}</div>}</div>}
@@ -414,9 +414,10 @@ function LpReview({ rv1, title }) {
 function LpSeq({ res, r, rv, compact }) {
   const pct = (x) => Math.round(x * 100) + ' %';
   if (compact) return <div data-lp-seqc>
-    <div style={{ fontSize: 14, marginTop: 4 }}>{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
-      return <div key={i} style={{ marginTop: 4 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
-        <b>{i + 1}. {m ? m.name : x.id}{labSideName(x, m)}</b> – {m ? lpDose(m, r.params, x) : ''}{x.restAfter && res.restPer ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · danach {res.restPer} Sek. Pause</span> : null}</div>; })}</div>
+    {/* Gestaltung: je Bewegung ein Block (Nummer, Name, Dosierung); der Übergang steht als eigene Zeile zwischen den Blöcken und führt in die folgende Bewegung */}
+    <div className="seq">{res.items.map((x, i) => { const m = LAB.effItem(x, rv); const t = i > 0 ? res.trans[i - 1] : null;
+      return <React.Fragment key={i}>{t && t.text ? <div className="seq-trans"><span className="seq-trans-l">Übergang</span>{t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
+        <div className="seq-move"><span className="seq-n">{i + 1}</span><span className="seq-name">{m ? m.name : x.id}{labSideName(x, m)}</span><span className="seq-dose">{m ? lpDose(m, r.params, x) : ''}</span>{x.restAfter && res.restPer ? <span className="seq-rest">danach {res.restPer} Sek. Pause</span> : null}</div></React.Fragment>; })}</div>
     {!res.valid && res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{res.valid ? 'Technisch gültig' : 'Nicht gültig'} · Trainingsdauer {labMin(res.quality.trainSec)} (Ziel {labMin(lpTarget(r.params))}){r.params.format === 'F' ? '' : ' · Video geplant ' + labMin(res.videoSec)}{(res.repairs.length + (res.doseChanges || []).length) ? ' · ' + res.repairs.length + ' Reparaturen, ' + (res.doseChanges || []).length + ' Dosisanpassungen (Details unten)' : ''}</div>
   </div>;
@@ -427,7 +428,7 @@ function LpSeq({ res, r, rv, compact }) {
         return <div key={i} style={{ marginTop: 3 }}>{t && t.text ? <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>↳ {t.sideSwitch ? 'Seitenwechsel · ' : ''}{t.text}</div> : null}
           {i + 1}. {m ? m.name : x.id}{labSideName(x, m)} – {m ? lpDose(m, r.params, x) : ''}{x.kiDose != null && x.kiDose !== x.dose ? ' (KI: ' + x.kiDose + ')' : ''} · <i>{k === 'dyn' ? 'Bewegung' : k === 'passage' ? 'Durchgang' : 'gehalten'}</i>{x.fn ? ' (KI: ' + x.fn + ')' : ''} · Stufe {res.tiers[i]}{x.repair ? ' · Reparatur' : ''}</div>; })}</div>
       <details style={{ marginTop: 4 }}><summary className="meta">Begründungen der KI je Schritt</summary><div style={{ fontSize: 12 }}>{(res.choreo.steps || []).map((s, i) => <div key={i}>{s.code}{s.side ? ' ' + s.side : ''} · {s.function}: {s.why}</div>)}</div></details>
-      <div data-lp-valid style={{ marginTop: 6, color: res.valid ? '#3a9d5d' : LAB_PROV_COL.offen }}><b>{res.valid ? 'Technisch gültig' : 'Nicht gültig – harte Regel verletzt'}</b></div>
+      <div data-lp-valid style={{ marginTop: 6, color: res.valid ? 'var(--ok)' : LAB_PROV_COL.offen }}><b>{res.valid ? 'Technisch gültig' : 'Nicht gültig – harte Regel verletzt'}</b></div>
       {res.hard.map((h, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>Harte Regel · {h.rule}: {h.text}</div>)}
       {res.flags.map((f, i) => <div key={i} style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>Richtwert · {f.text}{f.justified ? ' – Begründung der KI: ' + f.justified : ''}</div>)}
       {(res.repairs.length + res.expandLog.length + res.doseNotes.length + (res.doseChanges || []).length + (res.stepFixes || []).length + (res.videoNote ? 1 : 0)) > 0 && <div data-lp-repairs style={{ fontSize: 13, marginTop: 4 }}><b>Reparaturen und Anpassungen</b>
