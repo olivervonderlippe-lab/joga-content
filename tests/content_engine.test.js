@@ -166,6 +166,10 @@ await t('Gedächtnis: sechs Dimensionen, Status ehrlich (Alternative nicht verwo
   assert.ok(m.sameSeq.some(l => /\[frühere Alternative, nicht verworfen\]/.test(l))); assert.ok(!m.memory.some(l => /T1:/.test(l)), 'gleiche Sequenz steht separat');
   assert.deepEqual(m.patterns, ['Draufsicht (6× in den letzten Läufen)', 'Stille Bewegung plus ein Satz (3× in den letzten Läufen)']);
   const prompt = CE.buildContext({ start: 'frei', hard: [], soft: [] }, s).params; assert.equal(prompt.patterns.length, 2);
+  // ältere Einträge ohne Merkmale: aus vollen Details ergänzt
+  const old = { labConcepts: [{ id: 'o1', pick: { key: 'A' }, ideas: [{ key: 'A', title: 'Alt', premise: 'Kamera von oben auf den Körper', principle: 'P', visual: 'Draufsicht', dramaturgy: 'Am Ende ein einziger Satz.', filmic: [] }, { key: 'B', title: 'B', premise: 'Split Screen mit drei Ebenen', filmic: [] }] }],
+    labConceptIndex: [{ id: 'o1', created: '2026-12-01', title: 'Alt', premise: 'Kamera von oben auf den Körper', alts: [{ t: 'B', pr: 'Split Screen mit drei Ebenen' }] }] };
+  const om = CE.memoryOf(old, null); assert.match(om.memory[0], /Inszenierung: Draufsicht/); assert.deepEqual(J(om.ideas.map(i => i.f)), [['Draufsicht', 'Stille Bewegung plus ein Satz'], ['Split Screen']]);
 });
 await t('Bewegungsanforderung Weg B: zusammengesetzte Bedingungen zerlegt, nicht modellierte Teile nie technisch prüfbar, praktisch prüfbar getrennt', () => {
   const s = base(); const p = CE.resolve({ start: 'visuell', text: 'Wasserglas', format: 'M' }, 'gezielt', s); const c = CE.buildContext(p, s); c.state = s;

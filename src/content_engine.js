@@ -145,8 +145,17 @@ const CE = (() => {
   const memLine = (x, status) => [(x.t || x.title) ? (x.t || x.title) + ':' : '', clip(x.pc || x.principle || x.pr || x.premise, 160), x.ex || x.experience ? '| Erlebnis: ' + clip(x.ex || x.experience, 90) : '',
     '| ' + [((x.m || x.mechanics) || []).join('/'), x.n || x.narrative].filter(Boolean).join(', '), x.v || x.visualShort ? '| Inszenierung: ' + clip(x.v || x.visualShort, 90) : '',
     x.pt || x.pattern ? '| Muster: ' + clip(x.pt || x.pattern, 50) : '', '[' + status + ']'].filter(Boolean).join(' ');
+  // Ältere Indexeinträge (vor der Überarbeitung) haben noch keine Merkmale: aus den vollen Details ergänzen, sonst aus dem Text ableiten
+  function enrich(x, full) {
+    if (x.f) return x;
+    const c = full.get(x.id), I = c && ideaOf(c);
+    if (I) return { ...x, principle: I.principle || null, experience: clip(I.whyWatch, 120), visualShort: clip(I.visual, 120), pattern: I.pattern || null, f: motifsOf(I),
+      alts: (c.ideas || []).filter(i => i.key !== I.key).map(i => ({ k: i.key, t: i.title, pc: i.principle || null, pr: clip(i.premise, 140), ex: clip(i.whyWatch, 80), m: i.mechanics || [], n: i.narrative || null, x: i.expression || null, v: clip(i.visual, 80), pt: i.pattern || null, f: motifsOf(i) })) };
+    return { ...x, f: motifsOf({ premise: x.premise, filmic: (x.filmic || []).map(d => ({ device: d })) }), alts: (x.alts || []).map(a => a.f ? a : { ...a, f: motifsOf({ premise: a.pr }) }) };
+  }
   function memoryOf(state, seq) {
-    const idx = (state.labConceptIndex || []).slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));
+    const full = new Map((state.labConcepts || []).map(c => [c.id, c]));
+    const idx = (state.labConceptIndex || []).map(x => enrich(x, full)).sort((a, b) => String(b.created).localeCompare(String(a.created)));
     const st = (x) => x.editorial === 'verworfen' ? 'von Oliver verworfen' : x.editorial === 'gespeichert' ? 'von Oliver gespeichert' : x.pickBy === 'nutzer' ? 'von Oliver gewählt' : 'angezeigt';
     const all = (x) => (x.premise ? [memLine(x, st(x))] : []).concat((x.alts || []).map(a => memLine(a, 'frühere Alternative, nicht verworfen')));
     const memory = idx.filter(x => x.premise && x.seq !== seq).slice(0, 12).flatMap(x => [memLine(x, st(x))]);
