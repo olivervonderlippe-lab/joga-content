@@ -219,10 +219,14 @@ const SPRING = /hops|hüpf|spring|galopp/i;
 const KNEEL = ['KN', 'FS', 'LL', 'VF', 'TA'];
 function excluded(m, opt) {
   const ex = (opt && opt.excl) || [], why = [];
-  const ps = [m.pos, ...m.inp, ...m.out];
-  const sup = ps.flatMap(p => SUPPORT[p] || []);
-  if (ex.includes('hand') && (sup.some(s => /Hand|Hände/.test(s)) || m.load.h >= 3)) why.push('Handstütz');
-  if (ex.includes('knie') && (sup.includes('Knie') || KNEEL.includes(m.pos))) why.push('kniende Position');
+  // Korrektur PR 1b: Geprüft wird, was die Bewegung selbst tut – ihre Position und, falls sie wandert, ihre Endposition.
+  // Mögliche Ein- und Ausstiege (inp/out) sind nur Anschlussoptionen; tatsächlich genutzte Übergänge prüft transition() mit reqAvoid().
+  // Ausnahme Handstütz: Weist die Bewegung selbst Handbelastung aus (load.h ≥ 1) und hat sie einen möglichen Ein- oder Ausstieg mit
+  // Handstütz, ist Handkontakt in der Ausführung nicht ausgeschlossen (Stützfunktion nicht modelliert) → bleibt wie bisher ausgeschlossen.
+  const own = [...new Set([m.pos, endPos(m)])], conn = [...m.inp, ...m.out];
+  const supOf = (ps) => ps.flatMap(p => SUPPORT[p] || []), isHand = (s) => /Hand|Hände/.test(s);
+  if (ex.includes('hand') && (supOf(own).some(isHand) || m.load.h >= 3 || (m.load.h >= 1 && supOf(conn).some(isHand)))) why.push('Handstütz');
+  if (ex.includes('knie') && (supOf(own).includes('Knie') || own.some(p => KNEEL.includes(p)))) why.push('kniende Position');
   if (ex.includes('spruenge') && SPRING.test(m.name)) why.push('Sprünge');
   if (ex.includes('umkehr') && m.fam === 'Umkehrhaltungen') why.push('Umkehrhaltung');
   if (ex.includes('rueckbeuge') && m.fam === 'Wirbelsäulenextension' && m.load.r >= 3) why.push('intensive Rückbeuge');
@@ -264,7 +268,7 @@ function reqStatus(items, opt, review, v) {
   const r = normReq(opt); if (!r) return [];
   v = v || validate(items, opt, review);
   const ms = items.map(it => effItem(it, review)).filter(Boolean);
-  const unreviewed = ms.filter(m => m.review !== 'frei').map(m => m.name).concat(items.filter(it => !effItem(it, review)).map(it => 'unbekannt „' + it.id + '“'));
+  const unreviewed = [...new Set(ms.filter(m => m.review !== 'frei').map(m => m.name).concat(items.filter(it => !effItem(it, review)).map(it => 'unbekannt „' + it.id + '“')))];
   const viol = (label) => v.issues.filter(x => x.cat === 'ausschluss' && x.text.includes(label)).map(x => x.text);
   const out = [];
   r.excl.forEach(k => {
@@ -274,6 +278,8 @@ function reqStatus(items, opt, review, v) {
     const re = k === 'hand' ? /\b(Hand|Hände|abstütz|aufstütz)/i : /\bKnie (ab|auf|absetzen|ablegen)/i;
     const steps = (v.trans || []).filter(Boolean).flatMap(t => t.steps || []).filter(x => re.test(x.text || '')).map(x => x.text);
     if (steps.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Übergangsbeschreibung erwähnt ' + (k === 'hand' ? 'die Hände' : 'die Knie') + ': ' + [...new Set(steps)].join('; ') });
+    const handLoad = k === 'hand' ? [...new Set(ms.filter(m => m.load && m.load.h >= 1).map(m => m.name))] : [];
+    if (handLoad.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Handbelastung in den Bewegungsdaten, Handkontakt nicht ausgeschlossen: ' + handLoad.join(', ') });
     if (unreviewed.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Bewegungsdaten noch nicht freigegeben: ' + unreviewed.join(', ') });
     out.push({ key: k, label: 'ohne ' + label, status: 'technisch bestätigt', note: 'Stützpunkte aller Positionen und Zwischenschritte geprüft' });
   });
@@ -333,6 +339,9 @@ function transition(a, b, opt, sa, sb) {
   let r = fullPath(a, b, er, sw, kp, avoid);
   if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw, kp, avoid), r2 = route(b.viaPos, b.pos, er, avoid); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
   out.route = r;
+  // Vorgegebener Zwischenschritt eines Referenzablaufs (via) ist ein tatsächlich genutzter Weg und unterliegt den Ausschlüssen.
+  if (b.viaPos && avoid && avoid.includes(b.viaPos)) { const ex = ((opt && opt.excl) || []).filter(k => k === 'hand' || k === 'knie').map(k => 'ohne ' + EXCL[k]).join(', ');
+    set('nicht zulässig', 'Vorgegebener Weg über ' + POS[b.viaPos] + ' verletzt ' + ex); return out; }
   if (!r && avoid) { const ex = ((opt && opt.excl) || []).filter(k => k === 'hand' || k === 'knie').map(k => 'ohne ' + EXCL[k]).join(', ');
     set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos] + ' ' + ex); return out; }
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }

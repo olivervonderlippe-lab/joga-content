@@ -56,3 +56,14 @@ Weitere bewusst zurückgestellte Punkte (Abschluss LAB 1.0, 09.12.2026):
 | Punkt | Stand und Grund | Ziel |
 |---|---|---|
 | Automatischer Test der Herkunftsmarkierung beim Speichern | Seit PR #44 wird `env: 'test'` beim Speichern eines Laufs gesetzt, außerhalb des Engine-Teils. Geprüft per Code-Review und Build-Kennung. Ein Browsertest bräuchte heute einen echten KI-Lauf. | Simulierter Lauf ohne echten KI-Aufruf, zum Beispiel ein Test-Stub für `/api/lab-ai` im lokalen Testserver: Lauf in der Testumgebung starten, gespeicherten Lauf und Index auf `env: 'test'` prüfen, Engine-Version unverändert. Kein Merge-Blocker. |
+
+## Movement Engine: Qualitätsbefunde aus der praktischen Abnahme von PR 1b (10.12.2026)
+Drei Läufe in der Preview mit Movement-Version P1-d+e20ae801 (lp-ve2jo0a, lp-ru850cc, lp-mx6rw4a). Werden nicht in PR 1b behoben.
+Die kreative und choreografische Weiterentwicklung der Movement Engine ist eine eigene Aufgabe.
+
+| Befund | Lauf | Wert | Anmerkung |
+|---|---|---|---|
+| Mini Flow: erhebliche Zeitabweichung | lp-ve2jo0a | Ziel 45 Sek., Ist 64 Sek. (+42 %, Korridor ±8 %) | Zweiter Entwurf und Revision erreichen ebenfalls 64 Sek. Bestand schon vor PR 1b (Mini Flow vom 10.12., 09:19). |
+| Mini Flow: unklare Funktion der Hüftbeuger-Dehnung | lp-ve2jo0a | 3 Sek. je Seite gehalten | Als gehaltene Station kaum wirksam, als Durchgangsposition nicht ausgewiesen (Review: „kaum spürbar“). |
+| Daily Stretch: teilweise anspruchsvolle Positionswechsel | lp-ru850cc | Rolle aus der Rückenlage zum Sitz, Aufrichten aus der Hocke | Vom Review benannt. |
+| Daily Moves: hoher statischer Anteil | lp-mx6rw4a | 150 von 259 Sek. gehalten (≈ 58 %): Loaded Beast 30 Sek., Tiefe Hocke 60 Sek., Horse Stance 60 Sek. | Daily Moves ist überwiegend dynamisch definiert. |

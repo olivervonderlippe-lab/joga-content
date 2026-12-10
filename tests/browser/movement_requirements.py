@@ -76,6 +76,10 @@ async def main():
         await A.locator('[data-lp] button', has_text='Überraschen – Vorgaben bleiben').click(); await wait_run(A)
         d=await srvdoc(A); run3=d['labEngineRuns'][0]
         ok('Überraschen mit Vorgaben: Einschränkungen bleiben verbindlich', run3['params'].get('req',{}).get('excl')==['spruenge'], run3['params'].get('req'))
+        rr=A.locator('[data-lp-run="'+run3['id']+'"] [data-lp-reqres]')
+        txt=await rr.inner_text() if await rr.count() else ''
+        ok('Ohne Geräteauswahl: keine Statuszeile „Geräte: keine“, stattdessen Hinweis', 'Geräte: keine:' not in txt and await rr.locator('[data-lp-req-equipdefault]').count()==1, txt.replace('\n',' | ')[:300])
+        ok('Gerätezeile bleibt im Laufprotokoll nachvollziehbar', any(x['key']=='equip' for x in (run3.get('result') or {}).get('requirements',[])), [x['key'] for x in (run3.get('result') or {}).get('requirements',[])])
         # Vorabprüfung blockiert ohne KI-Auftrag, wenn keine zulässige Bewegung bleibt
         g=await A.request.get(B+'/api/data', headers=H); doc=json.loads(await g.text()); etag=g.headers.get('x-joga-etag')
         doc['labReview']={i:{'status':'abgelehnt','v':v} for i,v in ids}; doc['labLibReview']={}

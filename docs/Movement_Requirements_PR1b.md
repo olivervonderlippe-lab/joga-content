@@ -13,7 +13,7 @@ Die Content Engine ist unverändert (CE1-a+c6aea804).
 
 | | vorher | nachher |
 |---|---|---|
-| Movement Engine | P1-d+876be5ec | P1-d+e20ae801 |
+| Movement Engine | P1-d+876be5ec | P1-d+2a866393 (Zwischenstand der praktischen Abnahme: P1-d+e20ae801) |
 | Content Engine | CE1-a+c6aea804 | CE1-a+c6aea804 (unverändert) |
 
 Die neue Movement-Version ist **nicht** technisch gleichwertig mit P1-d+876be5ec: Das Verhalten bei aktiven
@@ -77,10 +77,81 @@ Machbarkeitsprüfung findet nicht statt; die eigentliche Prüfung ist die techni
   - Nicht freigegebene oder unbekannte Bewegungsdaten.
 - **nicht erfüllt:** Verstoß in der finalen Sequenz (Bewegung oder Übergang). Das Ergebnis ist dann ungültig.
 
-Bekannte Eigenschaft der bestehenden Ausschlusslogik (unverändert übernommen): Ein Ausschluss trifft auch Bewegungen,
-die in eine Position mit diesem Stützpunkt **führen können** (mögliche Ein- und Ausstiege), z. B. Warrior II wegen des
-möglichen Ausstiegs ins Dreieck. Das ist vorsichtig, verkleinert aber die Auswahl deutlich (Mini Flow ohne Handstütz:
-504 → 5 Referenzabläufe einschließlich Ausschnitten). Eine Verfeinerung wäre eine eigene Entscheidung.
+Handstütz zusätzlich: Weist eine verwendete Bewegung Handbelastung aus (`load.h ≥ 1`), bleibt „ohne Handstütz“ bei
+„fachliche Bestätigung erforderlich“ (Handkontakt in der Ausführung nicht ausgeschlossen).
+
+## Korrektur der Ausschlusslogik (nach der praktischen Abnahme)
+
+**Vorher (P1-d+e20ae801, aus `main` übernommen):** Handstütz und kniende Position wurden über die Stützpunkte von Position
+**und allen möglichen Ein- und Ausstiegen** (`inp`, `out`) geprüft. Warrior II fiel so wegen des möglichen, aber
+ungenutzten Ausstiegs ins Dreieck heraus.
+
+**Jetzt (P1-d+2a866393):**
+- **Tatsächliche Eigenschaften:** geprüft werden die eigene Position und, bei wandernden Bewegungen, die Endposition
+  (`endPos`, z. B. Walkout endet im Liegestütz). Varianten mit eigener Position oder Belastung zählen je Variante.
+- **Tatsächlich genutzte Übergänge:** unverändert verbindlich über `transition()` mit `reqAvoid()`. Neu: Ein vom
+  Referenzablauf **vorgegebener Zwischenschritt** (`via`, z. B. „Knie absetzen“ über den Knie-Liegestütz) ist ein
+  genutzter Weg und wird bei einem passenden Ausschluss „nicht zulässig“. Diese Lücke war vorher verdeckt, weil die
+  betroffenen Bewegungen schon über ihre möglichen Anschlüsse ausgeschlossen waren.
+- **Keine pauschale Lockerung (Handstütz):** Weist die Bewegung selbst Handbelastung aus (`load.h ≥ 1`) **und** hat sie
+  einen möglichen Ein- oder Ausstieg mit Handstütz, bleibt sie ausgeschlossen. Die Stützfunktion der Hände ist in der
+  Bibliothek nicht modelliert; diese Daten reichen nicht, um Handkontakt auszuschließen.
+- Sprünge, Umkehr, Rückbeuge, Balance, Geräte und Platz: unverändert. Keine Bibliotheksänderung.
+
+**Wieder zulässig** (Bibliothek, alle Formate):
+- ohne Handstütz (10): Warrior I, Warrior II, Unterarmstütz (Forearm Plank), Upward Salute, Chair, High Lunge,
+  Side Angle (nur Variante „Unterarm am Oberschenkel“), Roll Down (stehend), Twisted Chair, Skandasana.
+- ohne kniende Position (5): High Plank, Baby-Kobra, Cobra, High Lunge, Deep Lunge (nur Variante „hoch“).
+
+**Weiter ausgeschlossen, mit Hinderungsgrund** (ohne Handstütz; Position ohne Handstütz, aber Handbelastung in den
+Daten und möglicher Handstütz-Anschluss): Halbmond (h 1, Ein-/Ausstieg Dreieck), Deep Lunge (h 1), Baby-Kobra (h 1),
+Cobra (h 1), Becken-Welle im Low Lunge (h 1), Side Angle mit Hand am Boden (h 1). Für eine Freigabe fehlt eine
+modellierte Stützfunktion der Hände je Bewegung bzw. Variante (fachliche Datenergänzung, nicht Teil von PR 1b).
+
+**Fachlich offen, nicht geändert:** Unterarmstütz gilt in den Daten nicht als Handstütz (Stützpunkt „Unterarme“; bisher
+schon so für Delfin und Seitstütz auf dem Unterarm). Ob „ohne Handstütz“ Unterarmstütz einschließen soll, ist eine
+fachliche Entscheidung.
+
+**Verfügbar vor → nach der Korrektur** (Bibliothek ohne Freigabefilter, Level mittel; Bewegungen / Varianten /
+Referenzabläufe; diese Werte entsprechen der Vorabprüfung der Preview):
+
+| Format | Einschränkung | vorher | nachher |
+|---|---|---|---|
+| Mini Flow | keine | 121 / 137 / 21 | 121 / 137 / 21 |
+| Mini Flow | ohne Handstütz | 73 / 80 / 2 | 83 / 92 / 8 |
+| Mini Flow | ohne kniende Position | 99 / 108 / 15 | 104 / 113 / 16 |
+| Mini Flow | ohne Handstütz und kniende Position | 67 / 72 / 1 | 77 / 84 / 7 |
+| Daily Moves | ohne Handstütz | 39 / 46 / 0 | 46 / 54 / 1 |
+| Daily Moves | ohne kniende Position | 60 / 67 / 2 | 62 / 69 / 3 |
+| Daily Moves | ohne Sprünge · Wand · Mattenfläche | 62 / 73 / 4 | 62 / 73 / 4 |
+| Daily Stretch | ohne Handstütz | 47 / 47 / 0 | 48 / 49 / 0 |
+| Daily Stretch | ohne kniende Position | 50 / 52 / 0 | 53 / 55 / 0 |
+
+Alle übrigen Kombinationen (Sprünge, Umkehr, Rückbeuge, Balance je Format, ohne Einschränkung) sind unverändert.
+Bausteine aus Referenzabläufen (inkl. Ausschnitten) im Mini Flow ohne Handstütz: 5 → 96 (ohne Einschränkung 504). Neu
+sind nur handfreie Ausschnitte, z. B. Warrior Flow bis Side Angle (Unterarm), Sonnengruß A nur „Mountain → Upward Salute“.
+
+**Die drei Abnahmesequenzen gegen die korrigierte Logik** (lokal, ohne KI-Aufruf): keine Verletzung, keine geänderte
+Route. Lauf 1 nennt für „ohne Handstütz“ jetzt den eigentlichen Grund der offenen Bestätigung (Handbelastung im
+Half-Split Rock). Die gespeicherten Läufe bleiben unverändert mit P1-d+e20ae801.
+
+## Anzeigekorrekturen und Versionsberechnung
+
+- Ohne aktive Geräteauswahl erscheint keine Statuszeile „Geräte: keine“ mehr, sondern ein Hinweis („keine ausgewählt,
+  Bewegungen mit Trainingsgeräten bleiben ausgeschlossen“). Die Statuszeile bleibt im Laufprotokoll und erscheint bei
+  einem Verstoß weiterhin als „nicht erfüllt“.
+- Beidseitig ausgeführte Bewegungen erscheinen in der Liste nicht freigegebener Bewegungen einmal. Sequenz und
+  Seitenangaben bleiben unverändert.
+
+**Warum Anzeigekorrekturen die Version verändern könnten:** Die Movement-Version hasht ganze Dateien
+(`lab_lib.js`, `lab_core.js`, `lab_engine.js`, `lab-ai.mjs`, `brain.mjs`) und `lab_pipeline.jsx` bis zur Marke
+„Export der gespeicherten Läufe“. Jede Änderung in diesen Bereichen – auch an Texten – ändert den Hash. Die Anzeige im
+Ergebnis liegt hinter der Marke und ist nicht versioniert. Umsetzung daher: Die Gerätezeile wird nur in der Anzeige
+ausgeblendet (`lpEquipDefault`, hinter der Marke; nachgewiesen: Hash mit und ohne diese Änderung identisch). Die
+Zusammenfassung der Namen sitzt in `reqStatus()` im Kern, weil die Notiz dort entsteht und im Lauf gespeichert wird; eine
+nachträgliche Bereinigung in der Anzeige wäre nicht zuverlässig (Bewegungsnamen enthalten Kommas). Den Hash bestimmt in
+dieser Runde ohnehin die Korrektur der Ausschlusslogik. Eine feinere Trennung (Statustexte aus dem Kern auslagern) wäre
+eine eigene Entscheidung.
 
 ## Nicht Bestandteil
 
@@ -136,6 +207,6 @@ Katze-Kuh 10x → Übergang: Zehen aufstellen, Knie anheben → Loaded Beast geh
 
 ### Befunde
 1. Keine Anforderung wurde verletzt; keine Anforderung war „nicht erfüllt“. Kein Lauf erreichte „technisch bestätigt“, weil jeder mindestens eine fachlich nicht freigegebene Bewegung enthielt. Das ist die vereinbarte Regel, keine Schwäche der Prüfung.
-2. Die Gerätezeile („Geräte: keine“) erscheint auch, wenn kein Gerät gewählt wurde, und trägt dann ebenfalls „fachliche Bestätigung erforderlich“. Inhaltlich korrekt (ohne Auswahl gilt: keine Geräte), aber für Lauf 1 und 2 eine zusätzliche Zeile, die niemand aktiv gesetzt hat. Kosmetisch; nicht geändert.
-3. In der Liste nicht freigegebener Bewegungen stehen seitige Bewegungen doppelt (rechts und links). Kosmetisch; nicht geändert.
-4. Zeitkorridor im Mini Flow wird weiterhin verfehlt; unabhängig von PR 1b.
+2. Die Gerätezeile („Geräte: keine“) erscheint auch, wenn kein Gerät gewählt wurde, und trägt dann ebenfalls „fachliche Bestätigung erforderlich“. Inhaltlich korrekt (ohne Auswahl gilt: keine Geräte), aber für Lauf 1 und 2 eine zusätzliche Zeile, die niemand aktiv gesetzt hat. Korrigiert, siehe „Anzeigekorrekturen“.
+3. In der Liste nicht freigegebener Bewegungen stehen seitige Bewegungen doppelt (rechts und links). Korrigiert, siehe „Anzeigekorrekturen“.
+4. Zeitkorridor im Mini Flow wird weiterhin verfehlt; unabhängig von PR 1b. Qualitätsbefunde stehen im LAB-Backlog.

@@ -118,4 +118,53 @@ t('Version: brain.mjs und Prüfstand im Hash, Content-Version unverändert, hist
   assert.ok(RUNS.every(r => /^P1-|^unbekannt/.test(r.engineVersion || 'unbekannt')), 'Fixture-Läufe unverändert');
   const prompts = fs.readFileSync('netlify/lib/lab-ai.mjs', 'utf8'); assert.strictEqual((prompts.match(/p\.restrictions \?/g) || []).length, 3, 'Leitidee, Sequenz/Revision, Review');
 });
+
+// ---------- Korrektur der Ausschlusslogik: tatsächliche Eigenschaften statt möglicher Ein- und Ausstiege ----------
+const M = (id) => L.MOVES.find(m => m.id === id), X = (id, ex, variant) => L.excluded(L.effItem({ id, variant }, {}), { excl: ex, equip: L.equipList() });
+t('Korrektur: Warrior II wird nicht wegen eines ungenutzten Ausstiegs ins Dreieck ausgeschlossen', () => {
+  assert.ok(M('ya4').out.includes('TRI'), 'Ausstieg ins Dreieck ist in den Daten vorhanden');
+  assert.deepStrictEqual(J(X('ya4', ['hand'])), []);
+  ['ya3', 'v3-highlunge', 'v3-upsalute', 'v3-chair', 'a-rolldown', 'b-skandasana'].forEach(id => assert.deepStrictEqual(J(X(id, ['hand'])), [], id));
+});
+t('Korrektur: eigene Position und Endposition bleiben verbindlich (keine pauschale Lockerung)', () => {
+  assert.ok(X('lab-sideplank-hand', ['hand']).includes('Handstütz'), 'Position mit Handstütz');
+  assert.ok(X('a-walkout', ['hand']).includes('Handstütz'), 'wandernde Bewegung endet im Handstütz');
+  assert.ok(X('ya9', ['knie']).includes('kniende Position'), 'Taube');
+  assert.ok(X('jf11', ['knie']).includes('kniende Position'), 'Kniestand als eigene Position');
+  assert.ok(X('v3-deeplunge', ['knie']).includes('kniende Position'), 'Deep Lunge mit abgelegtem Knie');
+  assert.deepStrictEqual(J(X('v3-deeplunge', ['knie'], 'hoch')), [], 'Variante mit angehobenem Knie');
+});
+t('Korrektur: Handbelastung in den Daten plus Handstütz-Anschluss → Handkontakt nicht ausgeschlossen, bleibt ausgeschlossen', () => {
+  ['ya25', 'v3-cobra', 'lab-babykobra', 'b-llrock'].forEach(id => { assert.ok(M(id).load.h >= 1); assert.ok(X(id, ['hand']).includes('Handstütz'), id); });
+  assert.ok(X('v3-sideangle', ['hand'], 'hand').includes('Handstütz'), 'Side Angle mit Hand am Boden');
+  assert.deepStrictEqual(J(X('v3-sideangle', ['hand'], 'unterarm')), [], 'Side Angle mit Unterarm am Oberschenkel');
+  assert.deepStrictEqual(J(X('b-halfsplit', ['hand'])), [], 'Handbelastung ohne Handstütz-Anschluss: wie bisher zulässig');
+});
+t('Korrektur: tatsächlich genutzte Übergänge bleiben verbindlich, auch vorgegebene Zwischenschritte (via)', () => {
+  const o = { format: 'F', realtime: true, level: 3, excl: ['hand'] }, av = L.reqAvoid(o);
+  const rel = ['ya3', 'ya4', 'v3-highlunge', 'v3-sideangle', 'b-skandasana', 'v3-chair', 'a-rolldown'];
+  rel.forEach(a => rel.forEach(b => { if (a === b) return; const v = L.validate([{ id: a, variant: M(a).variants ? 'unterarm' : undefined }, { id: b, variant: M(b).variants ? 'unterarm' : undefined }], o, {});
+    const tr = v.trans[0]; assert.ok(!tr || !tr.route || tr.status === 'nicht zulässig' || !tr.route.slice(1, -1).some(p => av.includes(p)), a + ' → ' + b); }));
+  const ok = { format: 'F', realtime: true, level: 3, oneSide: true, excl: ['knie'] }, its = E.blocks({ format: 'F', level: 3 }).seqs.find(b => b.key === 'k-a-welle-ground').items;
+  const v = L.validate(its, ok, {}); assert.ok(v.issues.some(x => x.status === 'nicht zulässig' && /Vorgegebener Weg über/.test(x.text)), 'Knie absetzen (via KP) ist verboten');
+  assert.strictEqual(L.reqStatus(its, ok, {}, v).find(x => x.key === 'knie').status, 'nicht erfüllt');
+  assert.ok(!E.blocks({ format: 'F', level: 3, excl: ['knie'] }).seqs.some(b => b.combo === 'k-a-welle-ground' && b.items.slice(1).some(x => x.via === 'KP' || x.via === 'VF')), 'kein Ausschnitt mit verbotenem Zwischenschritt im Katalog');
+  const wb = E.blocks({ format: 'F', level: 3, excl: ['knie'] }).seqs.find(b => b.items[0].via === 'VF'), hl = [{ id: 'v3-halflift' }];
+  assert.ok(wb && !E.compat(hl, wb.items, { format: 'F', level: 3, excl: ['knie'] }).ok, 'Einstieg über den Vierfüßler wird beim Anschluss blockiert');
+  const vn = L.validate(its, { ...ok, excl: [] }, {}); assert.ok(!vn.issues.some(x => /Vorgegebener Weg/.test(x.text)), 'ohne Einschränkung unverändert');
+});
+t('Korrektur: verfügbare Bewegungen, Varianten und Referenzabläufe (dokumentierte Werte)', () => {
+  const c = (f, r) => { const B = E.blocks({ format: f, level: 2, ...r }); return [new Set(B.moves.map(b => b.items[0].id)).size, B.moves.length, new Set(B.seqs.map(b => b.combo)).size]; };
+  assert.deepStrictEqual(c('F', { excl: ['hand'] }), [83, 92, 8]); assert.deepStrictEqual(c('F', { excl: ['knie'] }), [104, 113, 16]);
+  assert.deepStrictEqual(c('M', { excl: ['hand'] }), [46, 54, 1]); assert.deepStrictEqual(c('S', { excl: ['knie'] }), [53, 55, 0]);
+  assert.deepStrictEqual(c('F', {}), [121, 137, 21], 'ohne Einschränkung unverändert'); assert.deepStrictEqual(c('M', { excl: ['spruenge'], equip: ['Wand'], space: 'matte' }), [62, 73, 4]);
+});
+t('Status: Handbelastung verhindert „technisch bestätigt“; nicht freigegebene Bewegungen nur einmal genannt', () => {
+  const o = { format: 'F', realtime: true, level: 3, excl: ['hand'] }, frei = { 'b-halfsplit': { status: 'frei' }, 'a-standwave': { status: 'frei' }, ya4: { status: 'frei', v: M('ya4').v } };
+  const h = L.reqStatus([{ id: 'a-standwave' }, { id: 'b-halfsplit', variant: 'rock', side: 'R' }], o, frei).find(x => x.key === 'hand');
+  assert.strictEqual(h.status, 'fachliche Bestätigung erforderlich'); assert.ok(/Handbelastung/.test(h.note));
+  assert.strictEqual(L.reqStatus([{ id: 'ya4', side: 'R' }], o, frei).find(x => x.key === 'hand').status, 'technisch bestätigt');
+  const s = L.reqStatus([{ id: 'st1', side: 'R' }, { id: 'st1', side: 'L' }], { format: 'S', excl: ['spruenge'] }, {}).find(x => x.key === 'equip');
+  assert.strictEqual((s.note.match(/Hüftbeuger-Dehnung im Kniestand/g) || []).length, 1);
+});
 console.log(n, 'Tests bestanden');

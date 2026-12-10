@@ -286,10 +286,14 @@ function LpReqPanel({ form, setForm, state, update }) {
         <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }} data-lp-req-summary>{active ? 'Aktiv: ' + LAB.reqText(active) : 'Keine Einschränkung aktiv: Generierung wie bisher.'}</span></div>
     </div></details>;
 }
+// Nur Darstellung: Die Gerätezeile ohne aktive Geräteauswahl ist keine Nutzeranforderung. Sie bleibt im Laufprotokoll erhalten
+// und wird hier als Hinweis gezeigt; ein Verstoß („nicht erfüllt“) erscheint weiterhin als Statuszeile.
+const lpEquipDefault = (r, x) => x.key === 'equip' && !((r.params.req || {}).equip || []).length && x.status !== 'nicht erfüllt';
 function LpReqResult({ r }) {
   const res = r.result || {}, list = res.requirements || [], col = { 'technisch bestätigt': 'var(--ok)', 'fachliche Bestätigung erforderlich': LAB_PROV_COL.abgeleitet, 'nicht erfüllt': LAB_PROV_COL.offen };
   return <div data-lp-reqres style={{ fontSize: 13, marginTop: 4 }}><b>Anforderungen:</b> {LAB.reqText(r.params.req)}{r.params.reqSource ? ' (' + r.params.reqSource.kind + ')' : ''}
-    {list.map(x => <div key={x.key} data-lp-reqstatus={x.status}>{x.label}: <span style={{ color: col[x.status] }}>{x.status}</span>{x.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {x.note}</span> : null}</div>)}
+    {list.filter(x => !lpEquipDefault(r, x)).map(x => <div key={x.key} data-lp-reqstatus={x.status}>{x.label}: <span style={{ color: col[x.status] }}>{x.status}</span>{x.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {x.note}</span> : null}</div>)}
+    {list.some(x => lpEquipDefault(r, x)) && <div data-lp-req-equipdefault className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Geräte: keine ausgewählt · Bewegungen mit Trainingsgeräten bleiben wie bisher ausgeschlossen (Standard, technisch geprüft)</div>}
     {r.reqCheck && r.reqCheck.note && <div style={{ color: LAB_PROV_COL.abgeleitet }}>{r.reqCheck.note}</div>}
     {r.reqCheck && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Vorabprüfung: {r.reqCheck.moves} zulässige Bewegungen, {r.reqCheck.combos} Referenzabläufe.</div>}
     {r.revision && r.revision.requirements && r.revision !== res && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Nicht gewählte Fassung: {r.revision.requirements.map(x => x.label + ' ' + x.status).join(' · ')}</div>}
