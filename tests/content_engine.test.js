@@ -297,9 +297,10 @@ await t('Nachtests 10.12.: DO-Regel, Aussagen über die Sequenz, persönliche Au
   g = ntCheck(NT_FLOW, two, { key: 'D', comparison: [{ key: 'D', strengths: 's', weaknesses: 'w', effort: 'e' }] }, {}, freq).global.map(x => x.text);
   assert.ok(g.some(x => /Vergleichende Beurteilung fehlt für A/.test(x)));
 });
-await t('Movement Engine unberührt: Content-Engine-Dateien sind nicht Teil der Movement-Version', () => {
+await t('Versionen getrennt: Content-Engine-Dateien sind nicht Teil der Movement-Version (PR 1b verändert nur die Movement-Version)', () => {
   const V = require('../scripts/versions.js'); assert.ok(!V.MOVEMENT_FILES.some(f => /content/.test(f))); assert.deepEqual(V.CONTENT_FILES, ['src/content_engine.js', 'netlify/lib/content-ai.mjs']);
-  assert.equal(V.movementHash((f) => fs.readFileSync(f, 'utf8')), '876be5ec');
+  assert.ok(V.MOVEMENT_FILES.includes('netlify/lib/brain.mjs'), 'brain.mjs ist generierungsrelevant');
+  assert.equal(V.contentHash((f) => fs.readFileSync(f, 'utf8')), 'c6aea804', 'Content-Engine-Version unverändert');
 });
 console.log(n + ' Content-Engine-Tests bestanden');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -219,20 +219,80 @@ const SPRING = /hops|hüpf|spring|galopp/i;
 const KNEEL = ['KN', 'FS', 'LL', 'VF', 'TA'];
 function excluded(m, opt) {
   const ex = (opt && opt.excl) || [], why = [];
-  const ps = [m.pos, ...m.inp, ...m.out];
-  const sup = ps.flatMap(p => SUPPORT[p] || []);
-  if (ex.includes('hand') && (sup.some(s => /Hand|Hände/.test(s)) || m.load.h >= 3)) why.push('Handstütz');
-  if (ex.includes('knie') && (sup.includes('Knie') || KNEEL.includes(m.pos))) why.push('kniende Position');
+  // Korrektur PR 1b: Geprüft wird, was die Bewegung selbst tut – ihre Position und, falls sie wandert, ihre Endposition.
+  // Mögliche Ein- und Ausstiege (inp/out) sind nur Anschlussoptionen; tatsächlich genutzte Übergänge prüft transition() mit reqAvoid().
+  // Ausnahme Handstütz: Weist die Bewegung selbst Handbelastung aus (load.h ≥ 1) und hat sie einen möglichen Ein- oder Ausstieg mit
+  // Handstütz, ist Handkontakt in der Ausführung nicht ausgeschlossen (Stützfunktion nicht modelliert) → bleibt wie bisher ausgeschlossen.
+  const own = [...new Set([m.pos, endPos(m)])], conn = [...m.inp, ...m.out];
+  const supOf = (ps) => ps.flatMap(p => SUPPORT[p] || []), isHand = (s) => /Hand|Hände/.test(s);
+  if (ex.includes('hand') && (supOf(own).some(isHand) || m.load.h >= 3 || (m.load.h >= 1 && supOf(conn).some(isHand)))) why.push('Handstütz');
+  if (ex.includes('knie') && (supOf(own).includes('Knie') || own.some(p => KNEEL.includes(p)))) why.push('kniende Position');
   if (ex.includes('spruenge') && SPRING.test(m.name)) why.push('Sprünge');
   if (ex.includes('umkehr') && m.fam === 'Umkehrhaltungen') why.push('Umkehrhaltung');
   if (ex.includes('rueckbeuge') && m.fam === 'Wirbelsäulenextension' && m.load.r >= 3) why.push('intensive Rückbeuge');
   if (ex.includes('balance') && m.fam === 'Balance') why.push('Balanceübung');
   const eq = (opt && opt.equip) || [];
-  m.equip.filter(e => e !== 'Raum' && !eq.includes(e)).forEach(e => why.push('Equipment: ' + e));
+  m.equip.filter(e => e !== 'Raum' && !eq.includes(e) && !String(e).split(/\s+oder\s+/).some(x => eq.includes(x))).forEach(e => why.push('Equipment: ' + e));
   if (m.equip.includes('Raum') && opt && opt.space === 'matte') why.push('braucht Raum');
   if (opt && opt.format && !m.fmt.includes(opt.format)) why.push('nicht für ' + FMT[opt.format] + ' vorgesehen');
   return why;
 }
+// ---------- Bewegungseinschränkungen (PR 1b): Ausschlüsse, Trainingsgeräte, Platzbedarf ----------
+const EXCL = { hand: 'Handstütz', knie: 'kniende Position', spruenge: 'Sprünge', umkehr: 'Umkehrhaltung', rueckbeuge: 'intensive Rückbeuge', balance: 'Balanceübung' };
+// Trainingsgeräte nur aus den tatsächlichen Bibliothekseinträgen (Alternativen „X oder Y“ einzeln), ohne „Raum“
+const equipList = () => [...new Set(MOVES.flatMap(m => (m.equip || []).concat((m.variants || []).flatMap(v => v.equip || []))).flatMap(e => String(e).split(/\s+oder\s+/)).filter(e => e && e !== 'Raum'))].sort((a, b) => a.localeCompare(b, 'de'));
+// Normalform: sortiert, ohne Dubletten, nur bekannte Werte. null = keine Einschränkung (bisheriges Verhalten).
+function normReq(r) {
+  if (!r) return null;
+  const excl = [...new Set((r.excl || []).filter(k => EXCL[k]))].sort();
+  const known = equipList(), equip = [...new Set((r.equip || []).filter(e => known.includes(e)))].sort((a, b) => a.localeCompare(b, 'de'));
+  const space = r.space === 'matte' || r.space === 'raum' ? r.space : null;
+  if (!excl.length && !equip.length && !space) return null;
+  return { excl, equip, space };
+}
+const reqKey = (opt) => JSON.stringify([(opt && opt.excl ? [...opt.excl].sort() : []), (opt && opt.equip ? [...opt.equip].sort() : []), (opt && opt.space) || null]);
+const reqText = (r) => !r ? 'keine' : [r.excl.length ? 'ohne ' + r.excl.map(k => EXCL[k]).join(', ') : '', r.equip.length ? 'Geräte erlaubt: ' + r.equip.join(', ') : '', r.space === 'matte' ? 'nur Mattenfläche' : r.space === 'raum' ? 'zusätzliche Bewegungsfläche' : ''].filter(Boolean).join(' · ');
+// Positionen, die ein Übergang bei aktiven Ausschlüssen nicht als Zwischenschritt nutzen darf (aus den Stützpunkten)
+function reqAvoid(opt) {
+  const ex = (opt && opt.excl) || []; if (!ex.includes('hand') && !ex.includes('knie')) return null;
+  const out = Object.keys(POS).filter(p => { const s = SUPPORT[p] || [];
+    return (ex.includes('hand') && s.some(x => /Hand|Hände/.test(x))) || (ex.includes('knie') && (s.includes('Knie') || KNEEL.includes(p))); });
+  return out.length ? out : null;
+}
+// Status je Anforderung für eine geprüfte Sequenz (v = validate-Ergebnis). Technische Bestätigung nur, wenn die Daten die
+// Einhaltung belegen: Stützpunkte (Hand, Knie), Gerätefeld; Sprünge, Umkehr, Rückbeuge, Balance und Platz sind nur über
+// Namen, Familie oder eine einzelne Kennzeichnung erfasst und brauchen eine fachliche Bestätigung.
+const REQ_BASIS = { hand: 'stuetz', knie: 'stuetz', spruenge: 'Sprünge nur über den Bewegungsnamen erkannt', umkehr: 'Umkehrhaltungen nur über die Bewegungsfamilie erkannt',
+  rueckbeuge: 'Rückbeugen nur über Familie und Belastung erkannt', balance: 'Balance nur über die Bewegungsfamilie erkannt (Einbeinpositionen anderer Familien zählen nicht)' };
+function reqStatus(items, opt, review, v) {
+  const r = normReq(opt); if (!r) return [];
+  v = v || validate(items, opt, review);
+  const ms = items.map(it => effItem(it, review)).filter(Boolean);
+  const unreviewed = [...new Set(ms.filter(m => m.review !== 'frei').map(m => m.name).concat(items.filter(it => !effItem(it, review)).map(it => 'unbekannt „' + it.id + '“')))];
+  const viol = (label) => v.issues.filter(x => x.cat === 'ausschluss' && x.text.includes(label)).map(x => x.text);
+  const out = [];
+  r.excl.forEach(k => {
+    const label = EXCL[k], bad = viol(label).concat(v.issues.filter(x => x.cat === 'uebergang' && x.text.includes('ohne ' + label)).map(x => x.text));
+    if (bad.length) return out.push({ key: k, label: 'ohne ' + label, status: 'nicht erfüllt', note: bad.join('; ') });
+    if (REQ_BASIS[k] !== 'stuetz') return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: REQ_BASIS[k] });
+    const re = k === 'hand' ? /\b(Hand|Hände|abstütz|aufstütz)/i : /\bKnie (ab|auf|absetzen|ablegen)/i;
+    const steps = (v.trans || []).filter(Boolean).flatMap(t => t.steps || []).filter(x => re.test(x.text || '')).map(x => x.text);
+    if (steps.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Übergangsbeschreibung erwähnt ' + (k === 'hand' ? 'die Hände' : 'die Knie') + ': ' + [...new Set(steps)].join('; ') });
+    const handLoad = k === 'hand' ? [...new Set(ms.filter(m => m.load && m.load.h >= 1).map(m => m.name))] : [];
+    if (handLoad.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Handbelastung in den Bewegungsdaten, Handkontakt nicht ausgeschlossen: ' + handLoad.join(', ') });
+    if (unreviewed.length) return out.push({ key: k, label: 'ohne ' + label, status: 'fachliche Bestätigung erforderlich', note: 'Bewegungsdaten noch nicht freigegeben: ' + unreviewed.join(', ') });
+    out.push({ key: k, label: 'ohne ' + label, status: 'technisch bestätigt', note: 'Stützpunkte aller Positionen und Zwischenschritte geprüft' });
+  });
+  { const bad = v.issues.filter(x => x.cat === 'ausschluss' && /Equipment:/.test(x.text)).map(x => x.text);
+    const used = [...new Set(ms.flatMap(m => (m.equip || []).filter(e => e !== 'Raum')))];
+    out.push({ key: 'equip', label: 'Geräte: ' + (r.equip.length ? r.equip.join(', ') + ' erlaubt' : 'keine'), status: bad.length ? 'nicht erfüllt' : unreviewed.length ? 'fachliche Bestätigung erforderlich' : 'technisch bestätigt',
+      note: bad.length ? bad.join('; ') : (used.length ? 'verwendet: ' + used.join(', ') : 'kein Gerät verwendet') + (unreviewed.length ? '; Bewegungsdaten noch nicht freigegeben: ' + unreviewed.join(', ') : '') }); }
+  if (r.space === 'matte') { const bad = viol('braucht Raum');
+    out.push({ key: 'space', label: 'nur Mattenfläche', status: bad.length ? 'nicht erfüllt' : 'fachliche Bestätigung erforderlich', note: bad.length ? bad.join('; ') : 'Platzbedarf nur über die Kennzeichnung „Raum“ modelliert' }); }
+  return out;
+}
+// Prüfstand aus dem App-Zustand (Freigaben, Übergangsfreigaben, Atemeinstellungen). Generierungsrelevant, daher im versionierten Kern.
+const reviewState = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {}, __breath: (state.labSettings || {}).breath || {} });
 // Bewegungen, die selbst von einer Position in eine andere führen (z. B. Under Switch, Vorwärtsrolle), enden im Ausstieg.
 const travels = m => (m.endState && statePos(m.endState) !== m.pos) || (m.inp.length === 1 && m.out.length === 1 && m.inp[0] === m.pos && m.out[0] !== m.pos);
 const endPos = m => m.endState && statePos(m.endState) !== m.pos ? statePos(m.endState) : travels(m) ? m.out[0] : m.pos;
@@ -249,17 +309,19 @@ const pathCost = (p, er, keepPlane) => { if (!p) return Infinity; let c = 0; for
   return c; };
 // Vollständiger Weg: Haltung a → (Ausstieg) → … → (Einstieg) → Haltung b. Gewählt wird der günstigste über die erlaubten Aus- und Einstiege.
 // switchSide: zwischen zwei Positionen mit führendem Bein wird die Seite gewechselt → Weg über eine neutrale Position.
-function fullPath(a, b, er, switchSide, keepPlane) {
+function fullPath(a, b, er, switchSide, keepPlane, avoid) {
   const s = endPos(a);
-  const outs = travels(a) ? [s] : a.out, ins = b.inp;
+  const av = avoid && avoid.length ? avoid : null, AL = av ? LEAD.concat(av) : LEAD;
+  const ok = (x) => !av || !av.includes(x) || x === s || x === b.pos;
+  const outs = (travels(a) ? [s] : a.out).filter(ok), ins = b.inp.filter(ok);
   let best = null, bestC = Infinity;
   const consider = (p) => { const c = pathCost(p, er, keepPlane); if (p && (c < bestC || (c === bestC && p.length < best.length))) { best = p; bestC = c; } };
   outs.forEach(x => ins.forEach(y => {
-    if (!switchSide) { consider(join(route(s, x, er), route(x, y, er), route(y, b.pos, er)));
+    if (!switchSide) { consider(join(route(s, x, er, av), route(x, y, er, av), route(y, b.pos, er, av)));
       // Variante ohne Einbein-Umweg als zusätzlicher Kandidat (nur wenn gewünscht; die Kostenfunktion entscheidet)
-      if (keepPlane && keepPlane.lead) consider(join(route(s, x, er, LEAD), route(x, y, er, LEAD), route(y, b.pos, er, LEAD)));
+      if (keepPlane && keepPlane.lead) consider(join(route(s, x, er, AL), route(x, y, er, AL), route(y, b.pos, er, AL)));
       return; }
-    Object.keys(POS).filter(n => !LEAD.includes(n)).forEach(n => consider(join(route(s, x, er), route(x, n, er, LEAD), route(n, y, er, LEAD), route(y, b.pos, er))));
+    Object.keys(POS).filter(n => !LEAD.includes(n) && ok(n)).forEach(n => consider(join(route(s, x, er, av), route(x, n, er, AL), route(n, y, er, AL), route(y, b.pos, er, av))));
   }));
   return best;
 }
@@ -273,9 +335,15 @@ function transition(a, b, opt, sa, sb) {
   const sw = !!(sa && sb && sa !== sb && LEAD.includes(endPos(a)) && LEAD.includes(b.pos));
   out.sideSwitch = !!(sa && sb && sa !== sb);
   const kp = opt && (opt.keepPlane || opt.noLeadDetour) ? { plane: !!opt.keepPlane, lead: !!opt.noLeadDetour } : false;
-  let r = fullPath(a, b, er, sw, kp);
-  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw, kp), r2 = route(b.viaPos, b.pos, er); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
+  const avoid = reqAvoid(opt);
+  let r = fullPath(a, b, er, sw, kp, avoid);
+  if (b.viaPos) { const r1 = fullPath(a, { ...b, pos: b.viaPos, inp: [b.viaPos] }, er, sw, kp, avoid), r2 = route(b.viaPos, b.pos, er, avoid); r = r1 && r2 ? r1.concat(r2.slice(1)) : null; }
   out.route = r;
+  // Vorgegebener Zwischenschritt eines Referenzablaufs (via) ist ein tatsächlich genutzter Weg und unterliegt den Ausschlüssen.
+  if (b.viaPos && avoid && avoid.includes(b.viaPos)) { const ex = ((opt && opt.excl) || []).filter(k => k === 'hand' || k === 'knie').map(k => 'ohne ' + EXCL[k]).join(', ');
+    set('nicht zulässig', 'Vorgegebener Weg über ' + POS[b.viaPos] + ' verletzt ' + ex); return out; }
+  if (!r && avoid) { const ex = ((opt && opt.excl) || []).filter(k => k === 'hand' || k === 'knie').map(k => 'ohne ' + EXCL[k]).join(', ');
+    set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos] + ' ' + ex); return out; }
   if (!r) { set('nicht zulässig', 'Kein Weg von ' + POS[endPos(a)] + ' nach ' + POS[b.pos]); return out; }
   for (let k = 1; k < r.length; k++) { const e = graph(er)[r[k - 1]][r[k]]; out.steps.push({ from: r[k - 1], to: r[k], text: e.text, q: e.q, key: e.key, sec: e.sec, kind: e.kind }); if (e.review !== 'frei') out.unapproved.push(e.key); }
   // Choreografisches Verbindungselement (Rolle C): Ist die Position bereits kompatibel (kein Positionsschritt, kein Seitenwechsel),
@@ -666,5 +734,5 @@ function applyImport(plan, state, takeConflicts, at) {
   });
   return { state: next, log };
 }
-return { reviewOf, dataApproval, exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, transition, validate, durations, doseFor, doseText };
+return { reviewOf, dataApproval, exportReview, planImport, applyImport, reviewRecord, STATES, statePos, stateName, SIDE_REFS, libCheck, travels, BREATH, breathSec, LIB, ALIAS, COMBOS, BY_COMBO, comboItems, validateCombo, effItem, Q_SEC, LEAD, SIDE_NAME, EDGE_DIR, edgeEff, graph, T_SIDE, T_STEP, T_SAME, ladder, naturalDose, moveSec, sideSec, transSec, timeline, corridor, CAT, MOVES, BY_ID, POS, FMT, SUPPORT, EDGES, STATUS, GROUP, T_INTRO, route, bestRoute, fullPath, endPos, resolvedDose, itemSec, fitToTarget, groupByPosition, stripNums, overlayText, timeClaims, checkClaims, wordCount, wordBudget, statementSec, eff, isOpen, excluded, EXCL, equipList, normReq, reqKey, reqText, reqAvoid, reqStatus, reviewState, transition, validate, durations, doseFor, doseText };
 })();

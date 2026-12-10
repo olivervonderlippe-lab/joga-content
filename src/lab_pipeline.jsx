@@ -14,7 +14,10 @@ const LP_GUIDE = {
 };
 const LP_STAGE_NAMES = ['Leitidee', 'Bausteinmenü', 'Sequenz', 'Prüfung und Reparatur'];
 const lpTarget = (p) => p.format === 'F' ? p.videoSec : p.exerciseSec;
-const lpOpt = (p) => ({ format: p.format, level: p.level, realtime: p.format === 'F', targetSec: lpTarget(p), restSec: p.format === 'M' ? (p.restSec || 0) : 0 });
+// Bewegungseinschränkungen (PR 1b): nur übergeben, wenn aktiv. Ohne Einschränkungen bleibt opt exakt wie bisher.
+const lpReqOpt = (r) => !r ? {} : { ...(r.excl.length ? { excl: r.excl } : {}), ...(r.equip.length ? { equip: r.equip } : {}), ...(r.space ? { space: r.space } : {}) };
+const lpOpt = (p) => ({ format: p.format, level: p.level, realtime: p.format === 'F', targetSec: lpTarget(p), restSec: p.format === 'M' ? (p.restSec || 0) : 0, ...lpReqOpt(p.req) });
+const lpReqPrompt = (p) => p.req ? { restrictions: LAB.reqText(p.req) } : {};
 const lpSideMode = (p) => p.sides === 'einseitig' ? 'einseitig (bewusst gebrieft)' : 'symmetrisch';
 const LP_DUR = { F: [30, 45, 60, 90, 120], M: [120, 180, 300, 480, 600], S: [180, 300, 600, 900] }, LP_VIDEO = [15, 30, 45, 60];
 const LP_DEFAULT = { F: 45, M: 300, S: 600 };
@@ -37,6 +40,9 @@ function lpResolve(form, mode, last) {
   dur = LABE.clampDur(format, dur);
   let videoSec = format === 'F' ? dur : src.videoSec; if (format !== 'F') { if (videoSec == null) { free.push('videoSec'); videoSec = keepAI ? 30 : labPick(LP_VIDEO); } else fixed.push('videoSec'); videoSec = Math.max(15, Math.min(60, +videoSec)); }
   const p = { format, theme, situation, focus, level, sides: src.sides || 'symmetrisch', videoSec, exerciseSec: format === 'F' ? 0 : dur, wish: mode === 'komplett' ? '' : (src.wish || ''), mode, fixed: [...new Set(fixed)], free: [...new Set(free)], notes, surprise: mode !== 'gezielt' };
+  // Einschränkungen gelten bei Generieren und „Überraschen – Vorgaben bleiben“, nie bei „Vollständig überraschen“
+  const req = mode === 'komplett' ? null : LAB.normReq(form.req);
+  if (req) { p.req = req; p.reqSource = { kind: (form.reqSource || {}).kind || 'manuell', ...(form.reqSource || {}) }; }
   p.conflicts = LABE.briefConflicts(p);
   return p;
 }
@@ -52,7 +58,7 @@ const lpSec = (ms) => ms == null ? '–' : (ms / 1000).toFixed(1).replace('.', '
 const lpRank = (ev) => (ev.valid ? 0 : 1000) + ev.hard.length * 10 + ev.flags.filter(f => !f.justified).length;
 
 async function lpPipeline(p, state, save) {
-  const rv = labRv(state), lr = state.labLibReview || {};
+  const rv = LAB.reviewState(state), lr = state.labLibReview || {};
   const opt = lpOpt(p), fmtName = labFmtName(p.format), run = 'lp-' + uid();
   const rec = { id: run, created: new Date().toISOString(), engineVersion: LABI.ENGINE_VERSION, engineCommit: LABI.BUILD.commit || null, params: p, stages: [], status: 'läuft' };
   const push = () => save(JSON.parse(JSON.stringify(rec)));
@@ -71,6 +77,13 @@ async function lpPipeline(p, state, save) {
   const targetLabel = labMin(lpTarget(p));
   const recent = (state.labEngineRuns || []).filter(r => r.leit).slice(0, 8).map(r => r.leit.title + ' – ' + r.leit.principle);
   try {
+    // Vorabprüfung der Einschränkungen (lokal, kostenfrei). Blockiert nur, wenn keine zulässige Bewegung bleibt.
+    if (p.req) {
+      const B = LABE.blocks(opt, rv, lr), ids = new Set(B.moves.map(b => b.items[0].id)), combos = new Set(B.seqs.map(b => b.combo));
+      rec.reqCheck = { moves: ids.size, variants: B.moves.length, combos: combos.size, text: LAB.reqText(p.req),
+        note: !ids.size ? null : ids.size < 8 ? 'Eingeschränkte Vielfalt: ' + ids.size + ' zulässige Bewegungen' + (combos.size ? ' (dazu ' + combos.size + ' Referenzabläufe aus diesen Bewegungen)' : '') + '. Eine kurze oder ruhige Sequenz kann trotzdem sinnvoll sein.' : null };
+      if (!ids.size) { rec.status = 'abgebrochen'; rec.error = 'Anforderung nicht erfüllbar: Mit „' + rec.reqCheck.text + '“ bleibt keine zulässige Bewegung für ' + fmtName + '. Es wurde kein KI-Auftrag gestartet.'; throw Object.assign(new Error(rec.error), { handled: true }); }
+    }
     // 1. Leitidee (KI)
     const sp = LABE.space(opt, rv, lr);
     const usage = LABE.usageFrom(state.labEngineRuns, 10);
@@ -79,7 +92,7 @@ async function lpPipeline(p, state, save) {
     rec.leit = await stage('Leitidee', async (call) => {
       const d = await call('labLeitidee', { format: p.format, formatName: fmtName, theme: p.theme, situation: p.situation, focus: p.focus, level: ['', 'einfach', 'mittel', 'advanced'][p.level],
         targetLabel, videoLabel: p.format === 'F' ? '' : p.videoSec + ' Sek.', sideMode: lpSideMode(p), wish: p.wish, formatLogic: LP_LOGIC[p.format], catalog: LABE.catalogText(cat, p.format, rv), families: Object.keys(sp.families).join(', '), recent,
-        conflicts: p.conflicts || [], free: (p.free || []).filter(k => ['theme', 'situation', 'focus'].includes(k)).map(lpFieldName) });
+        conflicts: p.conflicts || [], free: (p.free || []).filter(k => ['theme', 'situation', 'focus'].includes(k)).map(lpFieldName), ...lpReqPrompt(p) });
       const L0 = d.json; const known = Object.keys(sp.families);
       const unknown = (L0.families || []).filter(f => !known.includes(f));
       // Anker auf Katalogbausteine abbilden; unbekannte Codes dokumentiert verwerfen
@@ -94,7 +107,7 @@ async function lpPipeline(p, state, save) {
     const menuTxt = LABE.menuText(mn, opt, rv);
     // 3. Sequenz (KI) und 4. Prüfung mit ideeerhaltender Reparatur; bei verbleibenden harten Verstößen genau ein zweiter Versuch
     const base = { format: p.format, formatName: fmtName, leit: { title: rec.leit.title, idea: rec.leit.idea, principle: rec.leit.principle, motifMovement: rec.leit.motifMovement, anchors: (rec.leit.anchors || []).filter(a => a.key).map(a => { const e = mn.entries.find(x => x.key === a.key); return (e ? e.code : a.code) + ' ' + a.name + ' – ' + a.role; }), motif: rec.leit.motif, character: rec.leit.character, structure: rec.leit.structure, dynamics: rec.leit.dynamics, sides: rec.leit.sides, dose: rec.leit.dose, distinct: rec.leit.distinct, avoid: rec.leit.avoid },
-      level: ['', 'einfach', 'mittel', 'advanced'][p.level], targetLabel, realtime: p.format === 'F', sideMode: lpSideMode(p), formatLogic: LP_LOGIC[p.format], guide: LP_GUIDE[p.format], menu: menuTxt };
+      level: ['', 'einfach', 'mittel', 'advanced'][p.level], targetLabel, realtime: p.format === 'F', sideMode: lpSideMode(p), formatLogic: LP_LOGIC[p.format], guide: LP_GUIDE[p.format], menu: menuTxt, ...lpReqPrompt(p) };
     // Prüfkette für einen KI-Entwurf. Alle Zeit- und Qualitätswerte stammen aus EINER abschließenden Bewertung der finalen Schritte.
     const check = (choreo) => {
       const norm = LABE.normalizeSteps(choreo.steps || [], mn, rv);
@@ -129,7 +142,8 @@ async function lpPipeline(p, state, save) {
       chosen: label || t.label, choreo: t.choreo, items: t.res.items, repairs: t.res.repairs, expandLog: t.res.expandLog, stepFixes: t.res.stepFixes, videoNote: t.res.videoNote, violations: t.res.violations, restPer: t.res.opt.restSec, doseNotes: t.res.doseNotes, doseChanges: t.res.doseChanges,
       valid: t.res.ev.valid, hard: t.res.ev.hard, flags: t.res.ev.flags, quality: t.res.ev.quality, tiers: t.res.ev.tiers,
       trans: v.trans.map(x => ({ text: (x.steps || []).map(s => s.text).join(', dann '), sideSwitch: !!x.sideSwitch, route: x.route })),
-      timeline: v.timeline.map(z => ({ move: z.move, trans: z.trans, side: z.side, total: z.total })), exerciseSec: v.exerciseSec, videoSec: v.videoSec }; };
+      timeline: v.timeline.map(z => ({ move: z.move, trans: z.trans, side: z.side, total: z.total })), exerciseSec: v.exerciseSec, videoSec: v.videoSec,
+      ...(p.req ? { requirements: LAB.reqStatus(t.res.items, t.res.opt, rv, v) } : {}) }; };
     rec.draft = { ...pack(best), tries: tries.map(t => ({ label: t.label, valid: t.res.ev.valid, hard: t.res.ev.hard })) };
     rec.result = rec.draft; push();
     // Review der tatsächlichen Sequenz, ggf. genau eine gezielte Revision. Fehler hier lassen den Entwurf bestehen.
@@ -137,7 +151,7 @@ async function lpPipeline(p, state, save) {
     const brief = labFmtName(p.format) + ' · ' + (p.theme || 'Thema frei') + ' · ' + (p.situation || 'Situation frei') + ' · ' + (p.focus || 'Körperbereich frei') + ' · Level ' + p.level + ' · Ziel ' + targetLabel + (p.wish ? ' · Wunsch: ' + p.wish : '');
     const langOf = (choreo) => LABE.languageCheck([['Leitidee', [rec.leit.idea, rec.leit.principle, rec.leit.structure, rec.leit.dynamics, rec.leit.character].join(' ')], ['Begründung', choreo.realization], ['Schritte', (choreo.steps || []).map(x => x.why).join(' ')]]);
     const doReview = (name, t) => stage(name, async (call) => { const tx = LABE.reviewText(t.res.items, t.res.ev, t.res.opt, rv); const lang = langOf(t.choreo);
-      const d = await call('labReview', { format: p.format, formatName: fmtName, leit: leitShort, brief, ...tx, language: lang.join('; ') }, name);
+      const d = await call('labReview', { format: p.format, formatName: fmtName, leit: leitShort, brief, ...tx, language: lang.join('; '), ...lpReqPrompt(p) }, name);
       const j = LABE.screenWeaknesses(d.json, p.format);
       return { ...j, overall: LABE.reviewScore(j), score: LABE.reviewScore(j), high: (j.weaknesses || []).filter(w => w.severity === 'hoch' && !w.dropped).length, appLanguage: lang, descLanguage: LABE.languageCheck([['Beschreibung', j.description]]) }; });
     try {
@@ -180,7 +194,7 @@ async function lpPipeline(p, state, save) {
 // Export der gespeicherten Läufe (nur lesend, ändert keine Daten)
 const lpExport = (runs) => ({ kind: 'joga-lab-pipeline-runs', exportedAt: new Date().toISOString(), host: location.host, count: runs.length, runs });
 function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarted, openIdea, onContent }) {
-  const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '' });
+  const [form, setForm] = useState({ format: 'F', theme: null, situation: null, focus: null, level: 2, dur: 45, videoSec: 30, sides: 'symmetrisch', wish: '', req: LP_REQ0 });
   const [wishFrom, setWishFrom] = useState(null); // Format, unter dem der Wunsch geschrieben wurde
   const [wishOk, setWishOk] = useState(false); // Nutzer hat einen unpassenden oder widersprüchlichen Wunsch ausdrücklich bestätigt
   const [busy, setBusy] = useState(false); const [openId, setOpenId] = useState(null);
@@ -230,7 +244,8 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
         {wishConflict && <div>Widerspruch: {preview.conflicts.join(' · ')}</div>}
         {wishOk ? <div>Wunsch ausdrücklich bestätigt. Die Vorgaben haben Vorrang, die KI benennt den Widerspruch.</div>
           : <div className="row wrap" style={{ gap: 6, marginTop: 4 }}><Btn small onClick={() => { f('wish', ''); setWishFrom(null); }}>Wunsch entfernen</Btn><Btn small onClick={() => setWishOk(true)}>Trotzdem verwenden</Btn><span>oder den Text oben ändern</span></div>}</div>}
-      <div data-lp-applies style={{ fontSize: 12, marginTop: 6 }}><b>Es gilt:</b> {LP_FIELDS.filter(([k]) => k !== 'videoSec' || (fmt && fmt !== 'F')).map(([k, l]) => l + ' ' + (k === 'dur' ? (form.dur == null ? 'frei' : fmt === 'F' ? form.dur + ' Sek.' : form.dur / 60 + ' Min.') : k === 'videoSec' ? (form.videoSec == null ? 'frei' : form.videoSec + ' Sek.') : show(k))).join(' · ')} · Seiten {form.sides}{form.wish ? ' · Wunsch: „' + form.wish + '“' : ''}</div>
+      <LpReqPanel form={form} setForm={setForm} state={state} update={update} />
+      <div data-lp-applies style={{ fontSize: 12, marginTop: 6 }}><b>Es gilt:</b> {LP_FIELDS.filter(([k]) => k !== 'videoSec' || (fmt && fmt !== 'F')).map(([k, l]) => l + ' ' + (k === 'dur' ? (form.dur == null ? 'frei' : fmt === 'F' ? form.dur + ' Sek.' : form.dur / 60 + ' Min.') : k === 'videoSec' ? (form.videoSec == null ? 'frei' : form.videoSec + ' Sek.') : show(k))).join(' · ')} · Seiten {form.sides}{form.wish ? ' · Wunsch: „' + form.wish + '“' : ''}{LAB.normReq(form.req) ? <span data-lp-req-active> · Einschränkungen: {LAB.reqText(LAB.normReq(form.req))} (gelten nicht bei „Vollständig überraschen“)</span> : null}</div>
       {wishBlocked && <div data-lp-conflicts style={{ fontSize: 12, color: LAB_PROV_COL.offen, marginTop: 4 }}>Generieren und „Überraschen – Vorgaben bleiben“ sind gesperrt, bis der Wunsch angepasst, entfernt oder bestätigt ist.</div>}
       <div className="row wrap" style={{ marginTop: 8, gap: 6 }}>
         <Btn kind="primary" disabled={wishBlocked} onClick={() => go('gezielt')}>{busy ? 'Läuft …' : 'Generieren'}</Btn>
@@ -247,6 +262,44 @@ function LabPipeline({ state, update, gotoContent, main, autoStart, onAutoStarte
   </div>;
 }
 
+// ---------- Bewegungseinschränkungen (PR 1b): Eingabe, Trainingsprofil, Ergebnis ----------
+const LP_REQ0 = { excl: [], equip: [], space: null };
+const LP_SPACE = [[null, 'keine zusätzliche Einschränkung'], ['matte', 'Mattenfläche'], ['raum', 'zusätzliche Bewegungsfläche vorhanden']];
+const lpTraining = (state) => (((state.labSettings || {}).training || {}).equip || []);
+function LpReqPanel({ form, setForm, state, update }) {
+  const r = form.req || LP_REQ0, prof = lpTraining(state), all = LAB.equipList(), active = LAB.normReq(r);
+  const set = (x) => setForm({ ...form, req: { ...r, ...x } });
+  const tog = (k, v) => set({ [k]: (r[k] || []).includes(v) ? r[k].filter(x => x !== v) : [...(r[k] || []), v] });
+  const setProf = (eq) => update(s => ({ ...s, labSettings: { ...(s.labSettings || {}), training: { equip: eq, updated: new Date().toISOString() } } }));
+  return <details data-lp-req style={{ marginTop: 6 }}><summary className="meta">Bewegungseinschränkungen (optional){active ? ': ' + LAB.reqText(active) : ''}</summary>
+    <div style={{ fontSize: 13 }}>
+      <div className="meta" style={{ marginTop: 4 }}>Ausschlüsse (einzeln kombinierbar)</div>
+      <div className="row wrap" style={{ margin: '4px 0' }} data-lp-req-excl>{Object.entries(LAB.EXCL).map(([k, l]) => <Tag key={k} on={r.excl.includes(k)} onClick={() => tog('excl', k)}>ohne {l}</Tag>)}</div>
+      <div className="meta">Verfügbare Trainingsgeräte für diesen Lauf (dürfen genutzt werden, müssen nicht)</div>
+      <div className="row wrap" style={{ margin: '4px 0' }} data-lp-req-equip>{prof.length ? prof.map(e => <Tag key={e} on={r.equip.includes(e)} onClick={() => tog('equip', e)}>{e}</Tag>) : <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Trainingsprofil leer: keine Geräte.</span>}</div>
+      <details data-lp-training><summary className="meta">Trainingsprofil: grundsätzlich verfügbare Geräte ({prof.length})</summary>
+        <div className="hint">Aus den Geräten der Bewegungsbibliothek. Getrennt vom Produktionsprofil (Filmtechnik). Gilt nur, wenn du ein Gerät für einen Lauf auswählst.</div>
+        <div className="row wrap" style={{ margin: '4px 0' }}>{all.map(e => <Tag key={e} on={prof.includes(e)} onClick={() => setProf(prof.includes(e) ? prof.filter(x => x !== e) : [...prof, e].sort((a, b) => a.localeCompare(b, 'de')))}>{e}</Tag>)}</div></details>
+      <div className="meta">Platzbedarf</div>
+      <div className="row wrap" style={{ margin: '4px 0' }} data-lp-req-space>{LP_SPACE.map(([v, l]) => <Tag key={String(v)} on={(r.space || null) === v} onClick={() => set({ space: v })}>{l}</Tag>)}</div>
+      <div className="row wrap" style={{ gap: 6 }}><span data-lp-req-reset><Btn small onClick={() => setForm({ ...form, req: LP_REQ0 })}>Einschränkungen zurücksetzen</Btn></span>
+        <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }} data-lp-req-summary>{active ? 'Aktiv: ' + LAB.reqText(active) : 'Keine Einschränkung aktiv: Generierung wie bisher.'}</span></div>
+    </div></details>;
+}
+// Nur Darstellung: Die Gerätezeile ohne aktive Geräteauswahl ist keine Nutzeranforderung. Sie bleibt im Laufprotokoll erhalten
+// und wird hier als Hinweis gezeigt; ein Verstoß („nicht erfüllt“) erscheint weiterhin als Statuszeile.
+const lpEquipDefault = (r, x) => x.key === 'equip' && !((r.params.req || {}).equip || []).length && x.status !== 'nicht erfüllt';
+function LpReqResult({ r }) {
+  const res = r.result || {}, list = res.requirements || [], col = { 'technisch bestätigt': 'var(--ok)', 'fachliche Bestätigung erforderlich': LAB_PROV_COL.abgeleitet, 'nicht erfüllt': LAB_PROV_COL.offen };
+  return <div data-lp-reqres style={{ fontSize: 13, marginTop: 4 }}><b>Anforderungen:</b> {LAB.reqText(r.params.req)}{r.params.reqSource ? ' (' + r.params.reqSource.kind + ')' : ''}
+    {list.filter(x => !lpEquipDefault(r, x)).map(x => <div key={x.key} data-lp-reqstatus={x.status}>{x.label}: <span style={{ color: col[x.status] }}>{x.status}</span>{x.note ? <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}> · {x.note}</span> : null}</div>)}
+    {list.some(x => lpEquipDefault(r, x)) && <div data-lp-req-equipdefault className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Geräte: keine ausgewählt · Bewegungen mit Trainingsgeräten bleiben wie bisher ausgeschlossen (Standard, technisch geprüft)</div>}
+    {r.reqCheck && r.reqCheck.note && <div style={{ color: LAB_PROV_COL.abgeleitet }}>{r.reqCheck.note}</div>}
+    {r.reqCheck && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Vorabprüfung: {r.reqCheck.moves} zulässige Bewegungen, {r.reqCheck.combos} Referenzabläufe.</div>}
+    {r.revision && r.revision.requirements && r.revision !== res && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Nicht gewählte Fassung: {r.revision.requirements.map(x => x.label + ' ' + x.status).join(' · ')}</div>}
+  </div>;
+}
+
 function LpRun({ r, state, update, gotoContent, openIdea, onContent }) {
   const rv = labRv(state);
   const res = r.result, L0 = r.leit;
@@ -255,6 +308,7 @@ function LpRun({ r, state, update, gotoContent, openIdea, onContent }) {
   return <div className="card" data-lp-run={r.id} style={{ marginTop: 8 }}>
     <div className="hook" data-lp-title>{title}</div>
     <div data-lp-status style={{ color: col, fontWeight: 700, marginTop: 2 }}>Status: {r.status}{r.error ? ' – ' + r.error : ''}</div>
+    {(r.params.req || r.reqCheck) && <LpReqResult r={r} />}
     {r.readiness && <div data-lp-readiness style={{ fontSize: 13, marginTop: 2, color: r.readiness.level === 'überzeugend' ? 'var(--ok)' : r.readiness.level === 'brauchbar' ? LAB_PROV_COL.abgeleitet : LAB_PROV_COL.offen }}>KI-Einstufung: {r.readiness.text}</div>}
     {res && <div data-lp-seq style={{ marginTop: 8 }}><b>{r.review ? 'Finale Sequenz' : 'Sequenz'}</b> <LpSeq res={res} r={r} rv={rv} compact /></div>}
     {r.finalDescription && <div data-lp-final style={{ fontSize: 13, marginTop: 6 }}><b>Beschreibung:</b> {r.finalDescription}
@@ -299,7 +353,7 @@ const lpMoveOf = (x) => { const o = { ...x, label: '' }; delete o.kiDose; delete
 function lpIdeaFromRun(r) {
   const p = r.params, res = r.result;
   return { id: 'idea-' + r.id, runId: r.id, engineVersion: r.engineVersion || LABI.UNKNOWN, seq: LABI.seqKey(res.items), created: new Date().toISOString(),
-    params: { format: p.format, theme: p.theme || '', situation: p.situation || '', focus: p.focus || 'Ganzkörper', level: p.level, videoSec: p.videoSec, exerciseSec: p.format === 'F' ? p.videoSec : p.exerciseSec, realtime: p.format === 'F', withStatement: false, excl: [], equip: [], onlyApproved: false, engine: true },
+    params: { format: p.format, theme: p.theme || '', situation: p.situation || '', focus: p.focus || 'Ganzkörper', level: p.level, videoSec: p.videoSec, exerciseSec: p.format === 'F' ? p.videoSec : p.exerciseSec, realtime: p.format === 'F', withStatement: false, excl: (p.req || {}).excl || [], equip: (p.req || {}).equip || [], ...(p.req && p.req.space ? { space: p.req.space } : {}), onlyApproved: false, engine: true },
     result: { title: (r.finalReview && r.finalReview.name) || (r.leit || {}).title || 'Movement-Engine-Idee', idea: r.finalDescription || (r.leit || {}).idea || '',
       moves: (res.items || []).map(lpMoveOf), hook: '', hooks: [], caption: '', hashtags: [], engineRun: true },
     engine: lpEngineSnap(r), saved: true, practical: 'nicht getestet', ki: true };

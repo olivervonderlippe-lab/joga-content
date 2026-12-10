@@ -143,7 +143,7 @@ function labContentProblems(r, p, dur, statements) {
   return probs;
 }
 // Prüfstand für Bewegungen (labReview) und Übergänge (labEdgeReview, eigener Schlüssel im App-Zustand)
-const labRv = (state) => ({ ...(state.labReview || {}), __edges: state.labEdgeReview || {}, __breath: (state.labSettings || {}).breath || {} });
+const labRv = (state) => LAB.reviewState(state); // generierungsrelevant, daher im versionierten Kern (lab_core.js)
 // Name mit Seite und Dosis (Seite nur bei einseitig ausgeführten Schritten)
 // Seite mit eindeutigem Bezug (Bibliothek V3, sideRef): „rechtes Bein vorn“ statt nur „rechts“
 const LAB_SIDE_REF = { 'vorderes Bein': (w) => w + 'es Bein vorn', Standbein: (w) => 'auf dem ' + w + 'en Bein', 'Stützseite': (w, s) => 'Stütze ' + s,

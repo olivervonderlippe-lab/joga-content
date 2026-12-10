@@ -70,7 +70,7 @@ ${hist || '- nichts'}`;
   if (type === 'labLeitidee') return `Aufgabe: Entwickle ${p.format === 'F' ? 'die LEITIDEE für einen Mini Flow aus konkretem Bewegungsmaterial' : 'ein einfaches, funktional überzeugendes ORDNUNGSPRINZIP für ' + p.formatName + ' (keine Choreografie nötig)'}.
 Briefing: Thema ${p.theme || 'frei'} · Situation ${p.situation || 'frei'} · Körperbereich ${p.focus || 'frei'} · Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.videoLabel ? ' · Video ' + p.videoLabel : ''} · Seiten: ${p.sideMode || 'symmetrisch, wenn nicht anders gebrieft'}${p.wish ? ' · Wunsch: ' + p.wish : ''}
 ${p.formatLogic}
-Bewegungskatalog (Inspiration, keine abschließende Auswahl; Code | Bewegung | Qualität | Ebene | Ein → Aus | Seiten | Motiv | Familie):
+${p.restrictions ? 'Verbindliche Bewegungseinschränkungen (gesetzt von Oliver, die App prüft sie exakt): ' + p.restrictions + '. Katalog und Menü enthalten nur zulässige Bausteine; plane auch Übergänge und Seitenwechsel ohne die ausgeschlossenen Elemente. Verfügbare Geräte dürfen genutzt werden, müssen aber nicht.\n' : ''}Bewegungskatalog (Inspiration, keine abschließende Auswahl; Code | Bewegung | Qualität | Ebene | Ein → Aus | Seiten | Motiv | Familie):
 ${p.catalog}
 Weitere Familien im Bestand: ${p.families}
 Zuletzt entwickelte Leitideen (nicht wiederholen, bewusst anders denken):
@@ -81,7 +81,7 @@ Regeln: ${p.format === 'F' ? 'Beschreibe, was der KÖRPER tatsächlich macht, ni
 Leitidee: ${JSON.stringify(p.leit)}
 Briefing: Level ${p.level} · Trainingsdauer ${p.targetLabel}${p.realtime ? ' (Echtzeit: Video = Übung)' : ''} · Seiten: ${p.sideMode || 'symmetrisch'}
 ${p.formatLogic}
-Harte Regeln (verbindlich): nur Codes aus dem Menü; jeder Schritt muss aus dem Ausstieg des vorherigen erreichbar sein (Ausstieg → Einstieg, die App prüft exakt); keine Wiederholungen ohne Rückweg; je-Seite-Bewegungen mit side R oder L; symmetrisch heißt: jede Seite gleich oft${p.format === 'F' ? '; keine umständlichen Übergänge' : ''}.
+${p.restrictions ? 'Verbindliche Bewegungseinschränkungen (gesetzt von Oliver, die App prüft sie exakt): ' + p.restrictions + '. Katalog und Menü enthalten nur zulässige Bausteine; plane auch Übergänge und Seitenwechsel ohne die ausgeschlossenen Elemente. Verfügbare Geräte dürfen genutzt werden, müssen aber nicht.\n' : ''}Harte Regeln (verbindlich): nur Codes aus dem Menü; jeder Schritt muss aus dem Ausstieg des vorherigen erreichbar sein (Ausstieg → Einstieg, die App prüft exakt); keine Wiederholungen ohne Rückweg; je-Seite-Bewegungen mit side R oder L; symmetrisch heißt: jede Seite gleich oft${p.format === 'F' ? '; keine umständlichen Übergänge' : ''}.
 Richtwerte (Orientierung, kein Ausschluss; Abweichungen in justify begründen): ${p.guide}
 Zeitbudget (Vorgabe, nicht durch Begründung ersetzbar): Ziel ${p.targetLabel}${p.format === 'F' ? ' (±8 %)' : ' (±15 %)'}. Die Menüzeiten (ca. Sek.) plus etwa 3–6 Sek. je Positionswechsel sollen zusammen im Korridor liegen; Teilsequenzen zählen voll, mit rounds mehrfach. Zeitmodell der App: Wiederholungen × Sek. pro Wdh., Haltezeit, plus Seitenwechsel und Positionsschritte im Übergang. Die App passt Dosierungen danach in natürlichen Stufen an, entfernt aber keine Bewegungen.
 Teilsequenzen: ganz übernehmen (code T…), side R/L spiegelt einseitige Teilsequenzen. Eine Referenz nicht fast unverändert übernehmen: Eigenständigkeit durch neue Kombination, anderen Ein- oder Ausstieg, Richtungswechsel, Spiegelung, Umkehrung, Rhythmus, Dosis oder Mischung von Familien.
@@ -98,7 +98,7 @@ ${p.menu}`;
   if (type === 'labReview') return `Aufgabe: Bewerte die TATSÄCHLICHE Sequenz eines ${p.formatName}, so wie die App sie nach Prüfung und Anpassung ausführen würde. Nicht den Text der KI, sondern die Bewegung.
 Leitidee: ${JSON.stringify(p.leit)}
 Briefing: ${p.brief}
-Tatsächliche Sequenz (Schritt, Bewegung, Seite, Dosis, Art, Zustand danach; ↳ = Übergang, den die App einsetzt):
+${p.restrictions ? 'Verbindliche Bewegungseinschränkungen (gesetzt von Oliver, die App prüft sie exakt): ' + p.restrictions + '. Bewerte, ob die Sequenz sie auch in Übergängen einhält.\n' : ''}Tatsächliche Sequenz (Schritt, Bewegung, Seite, Dosis, Art, Zustand danach; ↳ = Übergang, den die App einsetzt):
 ${p.sequence}
 Messwerte: ${p.metrics}
 Technische Hinweise: ${p.notes || 'keine'}
