@@ -101,7 +101,9 @@
     ],
     "note": "Ein Setup im Wohnzimmer",
     "alternative": null
-   }
+   },
+   "doInstruction": false,
+   "sequenceClaims": []
   },
   {
    "goal2": "DO",
@@ -207,7 +209,9 @@
     ],
     "note": "Ein Setup im Wohnzimmer",
     "alternative": null
-   }
+   },
+   "doInstruction": true,
+   "sequenceClaims": []
   },
   {
    "goal2": null,
@@ -305,7 +309,9 @@
     ],
     "note": "Ein Setup im Wohnzimmer",
     "alternative": null
-   }
+   },
+   "doInstruction": false,
+   "sequenceClaims": []
   },
   {
    "goal2": null,
@@ -409,7 +415,9 @@
     ],
     "note": "Ein Setup im Wohnzimmer",
     "alternative": null
-   }
+   },
+   "doInstruction": true,
+   "sequenceClaims": []
   }
  ],
  "selection": {
@@ -421,6 +429,33 @@
    "B",
    "D"
   ],
-  "distinctness": "Raum, Humor, Perspektive, Nutzen."
+  "distinctness": "Raum, Humor, Perspektive, Nutzen.",
+  "comparison": [
+   {
+    "key": "A",
+    "strengths": "Eigener Gedanke",
+    "weaknesses": "Ausführung offen",
+    "effort": "CREATIVE"
+   },
+   {
+    "key": "B",
+    "strengths": "Eigener Gedanke",
+    "weaknesses": "Ausführung offen",
+    "effort": "QUICK"
+   },
+   {
+    "key": "C",
+    "strengths": "Eigener Gedanke",
+    "weaknesses": "Ausführung offen",
+    "effort": "CREATIVE"
+   },
+   {
+    "key": "D",
+    "strengths": "Eigener Gedanke",
+    "weaknesses": "Ausführung offen",
+    "effort": "QUICK"
+   }
+  ],
+  "patternNote": ""
  }
 }

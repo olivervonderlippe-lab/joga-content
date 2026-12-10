@@ -77,6 +77,8 @@ async def main():
         ok('Ausgangspunkt FREI gezielt: Lauf ohne Text möglich', await wait_done(A) and 'Freier Ausgangsgedanke' in await A.locator('[data-ce-summary]').inner_text())
         await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-sec="text"] summary').click()
         ok('Tragende Texte werden angezeigt', 'Tragende Texte' in await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-keytexts]').inner_text())
+        ok('Vergleichende Beurteilung der KI sichtbar (als Vorauswahl gekennzeichnet)', await A.locator('[data-ce-concept] [data-ce-comparison]').count()==1 and 'keine endgültige' in await A.locator('[data-ce-concept] [data-ce-comparison] summary').inner_text())
+        ok('Angabe Mitmach-Anleitung sichtbar', await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-doinstr]').count()==1)
         # Wiederaufnahme: Auftrag läuft, App wird geschlossen, beim nächsten Öffnen nur abfragen
         await A.request.get(B+'/__cestub?mode=hold'); n0=await count(A)
         await A.locator('[data-ce-starts] button', has_text='EIGENE IDEE').click(); await A.locator('[data-ce-text]').fill('Mein Körper ist ein alter Klappstuhl')

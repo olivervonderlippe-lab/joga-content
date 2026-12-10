@@ -66,7 +66,10 @@ Tragende Texte
 Jeder gesprochene oder eingeblendete Text, von dem die Wirkung abhängt (Einstieg, Pointe, Schlusssatz, Dialog, zentrale Voiceover-Passage, dramaturgisch wichtiges Overlay), steht in keyTexts im genauen Wortlaut, ohne Platzhalter. Keine Caption und kein vollständiges Drehbuch. Eine Idee, deren Wirkung von einem noch nicht formulierten Satz abhängt, ist unvollständig.
 
 Mitmachen und Zeiten
-Bei echten Mitmach-Ideen (Ziel oder Zweitziel DO) vermittelt das Video selbst die relevante Dosierung und die tatsächliche Trainingsdauer (Sprache, Overlay, End-Card oder eindeutiges Bild); die Caption allein reicht nicht. Für WATCH und THINK gibt es keine Dosierungspflicht. Gezeigte Dosis im Video (z. B. drei von zehn Wiederholungen) nie als Trainingsdosis ausgeben. Videodauer und Trainingsdauer immer getrennt halten. Ohne vorhandene Sequenz sind Trainingszeiten nur Zielwerte und als solche zu formulieren.
+Unterscheide eine tatsächliche Mitmach-Anleitung (der Zuschauer kann eine konkrete Bewegung nachmachen) von einem allgemeinen Bewegungsimpuls. doInstruction gibt das je Idee ausdrücklich an. DO als Hauptziel verlangt eine nachvollziehbare Mitmach-Anleitung. Bei DO als Zweitziel ohne Mitmach-Anleitung ist DO vermutlich die falsche Einordnung; dann eher WATCH oder THINK mit Bewegungsimpuls (Beispiel: eine Idee über Unlust, die die Routine nur als Beleg zeigt, ist THINK und braucht keine künstlich ergänzte Trainingsanleitung). Eine verbindliche DO-Vorgabe wird nie durch Umklassifizierung umgangen. Bei jeder Mitmach-Anleitung vermittelt das Video selbst die relevante Dosierung und die tatsächliche Trainingsdauer (Sprache, Overlay, End-Card oder eindeutiges Bild); die Caption allein reicht nicht. Ohne Mitmach-Anleitung gibt es keine Dosierungspflicht.
+
+Fakten und persönliche Aussagen
+Aussagen über die vorhandene Sequenz (Haltezeit, Wiederholungen, Seite, Reihenfolge, Bewegungsname, Trainingsdauer, Seitenvergleich) trägst du zusätzlich in sequenceClaims ein; sie müssen exakt der Sequenz entsprechen. Erfinde keine Messwerte (Zentimeter, Grad, Puls usw.); ein Messwert ist nur zulässig, wenn die Idee ihn im Dreh tatsächlich misst. Persönliche und humorvolle Texte sind erwünscht; markiere jeden tragenden Text mit personal = true, der eine nicht belegte Aussage über Olivers eigene Erfahrung, Vergangenheit oder Biografie enthält. Gezeigte Dosis im Video (z. B. drei von zehn Wiederholungen) nie als Trainingsdosis ausgeben. Videodauer und Trainingsdauer immer getrennt halten. Ohne vorhandene Sequenz sind Trainingszeiten nur Zielwerte und als solche zu formulieren.
 
 Signale für generische Ideen (vermeiden): „Morgenroutine für mehr Energie“, „5 Minuten für einen besseren Tag“, „Dein Rücken wird es dir danken“, „Bewegung tut gut“, Montagsmotivation, Vorher-nachher ohne Substanz, Hook-Text plus Übung ohne eigene Idee, Stilmittel ohne Funktion.
 
@@ -133,7 +136,8 @@ Vorgehen
    principle: der tragende Gedanke oder das visuelle Prinzip in einem Satz. pattern: das dramaturgische Muster in wenigen Wörtern.
    keyTexts: alle tragenden Texte im Wortlaut (ohne Emojis und Hashtags); leer nur, wenn die Idee ohne Sprache und Text auskommt.
    production: Voraussetzungen ehrlich einordnen, bei Bedarf mit realistischer Alternative.
-3. selection: Wähle die überzeugendste Idee. Kriterien: Eigenständigkeit, JOGA-Handschrift, Relevanz für das Content-Ziel (ein DO-Konzept ohne verständliche Mitmach-Vermittlung erfüllt DO nicht), kreative Integration, tatsächliche Ausarbeitung der tragenden Elemente, Produktionsrealismus, Vorgaben. Bevorzuge nicht automatisch reduzierte, einfache oder ästhetische Konzepte und nichts, nur weil es ungewöhnlich aussieht. Begründe ehrlich, auch was gegen die anderen spricht.`;
+   doInstruction: true nur, wenn der Zuschauer eine konkrete Bewegung nachmachen kann. sequenceClaims: ${p.start === 'bewegung' ? 'jede Aussage über die Sequenz in deinen Texten (leer, wenn keine).' : 'leer (es gibt noch keine Sequenz).'}
+3. selection: Beurteile alle vier Ideen vergleichend (comparison, je Idee kurz Stärken und Schwächen) nach: Eigenständigkeit des kreativen Gedankens, Qualität und Relevanz des Zuschauererlebnisses, JOGA-Handschrift, Bedeutung der Bewegung für das Konzept, Erfüllung der verbindlichen Aufgabe, Konkretheit der Umsetzung, Ähnlichkeit zu bereits entwickelten Konzepten, Realisierbarkeit. Bewerte kreative Qualität und Produktionsaufwand getrennt (effort je Idee): eine aufwendigere, aber realisierbare Idee verliert nicht allein wegen ihres Aufwands gegen eine schwächere, einfachere. Wiederkehrende Mechaniken (z. B. stille Bewegung plus ein Satz, Bewegung in mehreren visuellen Ebenen, Kamerabewegung als Hauptgedanke, Reduktion) sind erlaubt und dürfen gewinnen, wenn ihre konkrete Anwendung tatsächlich überzeugender ist. Nutzt die gewählte Idee ein zuletzt häufiges Muster, begründe in patternNote, warum sie der eigenständigeren Alternative vorzuziehen ist; sonst patternNote leer. Bevorzuge nichts nur, weil es einfach, reduziert, ästhetisch oder ungewöhnlich ist. Begründe ehrlich.`;
 }
 
 const S = { type: 'string' };
@@ -161,7 +165,9 @@ const IDEA = {
     layers: { type: 'array', minItems: 9, maxItems: 9, items: { type: 'object', properties: { layer: { type: 'string', enum: LAYERS }, use: { type: 'string', enum: ['verwendet', 'bewusst nicht verwendet'] }, how: { type: 'string', description: 'höchstens 10 Wörter' } }, required: ['layer', 'use', 'how'] } },
     principle: { type: 'string', description: 'Tragender Gedanke oder visuelles Prinzip in einem Satz' },
     pattern: { type: 'string', description: 'Dramaturgisches Muster in wenigen Wörtern' },
-    keyTexts: { type: 'array', items: { type: 'object', properties: { role: { type: 'string', enum: ['Einstieg', 'Pointe', 'Schlusssatz', 'Dialog', 'Voiceover', 'Overlay', 'End-Card'] }, text: { type: 'string', description: 'Genauer Wortlaut' }, when: { type: 'string', description: 'Wo im Video, kurz' } }, required: ['role', 'text'] } },
+    keyTexts: { type: 'array', items: { type: 'object', properties: { role: { type: 'string', enum: ['Einstieg', 'Pointe', 'Schlusssatz', 'Dialog', 'Voiceover', 'Overlay', 'End-Card'] }, text: { type: 'string', description: 'Genauer Wortlaut' }, when: { type: 'string', description: 'Wo im Video, kurz' }, personal: { type: 'boolean', description: 'true: nicht belegte Aussage über Olivers eigene Erfahrung, Vergangenheit oder Biografie' } }, required: ['role', 'text'] } },
+    doInstruction: { type: 'boolean', description: 'Vermittelt das Konzept eine konkrete Bewegung zum Nachmachen?' },
+    sequenceClaims: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['Haltezeit', 'Wiederholungen', 'Seite', 'Reihenfolge', 'Bewegungsname', 'Trainingsdauer', 'Seitenvergleich'] }, step: { type: ['integer', 'null'], description: 'Schrittnummer der Sequenz' }, move: { type: ['string', 'null'] }, value: { type: 'string', description: 'Behaupteter Wert; Reihenfolge: Name der späteren Bewegung; Seitenvergleich: gleich oder ungleich' } }, required: ['kind', 'value'] } },
     doseCommunication: { type: ['string', 'null'], description: 'Bei DO: wie Dosierung und tatsächliche Trainingsdauer im Video vermittelt werden' },
     doseChannel: { type: 'string', enum: ['Sprache', 'Overlay', 'End-Card', 'Bild', 'keiner'] },
     videoSec: { type: 'number' },
@@ -175,7 +181,7 @@ const IDEA = {
       hard: { type: 'array', items: { type: 'object', properties: { text: S, type: { type: 'string', enum: ['ausschluss', 'requisite', 'praktisch', 'position', 'raum', 'equipment', 'charakter', 'ebene', 'sonstiges'] }, excl: { type: ['string', 'null'], enum: ['hand', 'knie', 'spruenge', 'umkehr', 'rueckbeuge', 'balance', null] } }, required: ['text', 'type'] } },
       soft: SA }, required: ['character', 'hard', 'soft'] },
   },
-  required: ['key', 'format', 'title', 'principle', 'premise', 'whyWatch', 'goal', 'mechanics', 'narrative', 'tone', 'filmic', 'expression', 'integration', 'movementUse', 'opening', 'promise', 'dramaturgy', 'pattern', 'visual', 'layers', 'keyTexts', 'doseChannel', 'videoSec', 'effort', 'production', 'props', 'equipment', 'relevance', 'risks', 'movementNeed'],
+  required: ['key', 'format', 'title', 'principle', 'premise', 'whyWatch', 'goal', 'mechanics', 'narrative', 'tone', 'filmic', 'expression', 'integration', 'movementUse', 'opening', 'promise', 'dramaturgy', 'pattern', 'visual', 'layers', 'keyTexts', 'doInstruction', 'sequenceClaims', 'doseChannel', 'videoSec', 'effort', 'production', 'props', 'equipment', 'relevance', 'risks', 'movementNeed'],
 };
 export const CE_SCHEMAS = {
   ceExplore: {
@@ -183,7 +189,9 @@ export const CE_SCHEMAS = {
     properties: {
       obvious: { type: 'array', minItems: 1, maxItems: 4, items: S },
       ideas: { type: 'array', minItems: 3, maxItems: 5, items: IDEA },
-      selection: { type: 'object', properties: { key: { type: 'string', enum: ['A', 'B', 'C', 'D', 'E'] }, why: S, ranking: SA, distinctness: { type: 'string', description: 'Worin sich die Ideen grundlegend unterscheiden' } }, required: ['key', 'why', 'ranking', 'distinctness'] },
+      selection: { type: 'object', properties: { key: { type: 'string', enum: ['A', 'B', 'C', 'D', 'E'] }, why: S, ranking: SA, distinctness: { type: 'string', description: 'Worin sich die Ideen grundlegend unterscheiden' },
+        comparison: { type: 'array', items: { type: 'object', properties: { key: { type: 'string', enum: ['A', 'B', 'C', 'D', 'E'] }, strengths: { type: 'string', description: 'höchstens 20 Wörter' }, weaknesses: { type: 'string', description: 'höchstens 20 Wörter' }, effort: { type: 'string', description: 'Produktionsaufwand getrennt von der Qualität, höchstens 8 Wörter' } }, required: ['key', 'strengths', 'weaknesses', 'effort'] } },
+        patternNote: { type: 'string', description: 'Nur wenn die gewählte Idee ein zuletzt häufiges Muster nutzt: warum sie der eigenständigeren Alternative vorzuziehen ist; sonst leer' } }, required: ['key', 'why', 'ranking', 'distinctness', 'comparison', 'patternNote'] },
     },
     required: ['obvious', 'ideas', 'selection'],
   },
@@ -192,7 +200,7 @@ const MAXTOK = { ceExplore: 14000 };
 const MAXTOK_RETRY = 20000;
 
 // Schema-Prüfung (Pflichtfelder, Typen, Arrays, Aufzählungen); bewusst eigene Kopie, damit dieses Modul unabhängig versioniert ist
-const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : typeof v === x && !Array.isArray(v));
+const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : x === 'integer' ? Number.isInteger(v) : typeof v === x && !Array.isArray(v));
 export function ceCheckSchema(v, sc, path = '') {
   const errs = [];
   if (!typeOk(v, sc.type)) return [path + ': erwartet ' + sc.type];

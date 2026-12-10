@@ -111,7 +111,10 @@ function CeIdea({ I, c, state, compact }) {
         <div><b>Rolle der Bewegung:</b> {I.movementUse}</div>
         {c.moveRef && <CeSnap c={c} state={state} />}
         {chk.need && <CeNeed need={chk.need} />}
-        {(I.doseCommunication || I.doseChannel) && <div><b>Dosierung und Trainingsdauer im Video{I.doseChannel ? ' (' + I.doseChannel + ')' : ''}:</b> {I.doseCommunication || '–'}</div>}</div></details>
+        {I.doInstruction != null && <div data-ce-doinstr><b>Mitmach-Anleitung:</b> {I.doInstruction ? 'ja, konkrete Bewegung zum Nachmachen' : 'nein, allgemeiner Bewegungsimpuls'}</div>}
+        {(I.doseCommunication || I.doseChannel) && <div><b>Dosierung und Trainingsdauer im Video{I.doseChannel ? ' (' + I.doseChannel + ')' : ''}:</b> {I.doseCommunication || '–'}</div>}
+        {(chk.seqClaims || []).length > 0 && <div data-ce-seqclaims><b>Aussagen über die Sequenz:</b> {chk.seqClaims.map((x, i) => <div key={i} data-ce-claim={x.status} style={{ color: x.status === 'Widerspruch' ? LAB_PROV_COL.offen : x.status === 'stimmt' ? 'var(--ok)' : LAB_PROV_COL.abgeleitet }}>{x.kind}{x.step ? ' · Schritt ' + x.step : ''}{x.move ? ' · ' + x.move : ''}: {x.value} – {x.status}{x.note ? ' (' + x.note + ')' : ''}</div>)}
+          <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Geprüft werden nur strukturiert angegebene Aussagen; Fließtext wird nicht vollständig semantisch geprüft.</div></div>}</div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="inszenierung"><summary><b>3 · Inszenierung und Dramaturgie</b></summary><div style={{ fontSize: 13 }}>
         <div><b>Einstieg ({I.opening.kind}):</b> {I.opening.description}</div><div><b>Versprechen und Einlösung:</b> {I.promise}</div>
         <div><b>Dramaturgie:</b> {I.dramaturgy}{I.pattern ? ' (Muster: ' + I.pattern + ')' : ''}</div><div><b>Bild:</b> {I.visual}</div>
@@ -122,7 +125,7 @@ function CeIdea({ I, c, state, compact }) {
         {I.production && <div data-ce-production><b>Voraussetzungen:</b> {(I.production.needs || []).join(', ') || '–'}{I.production.note ? ' – ' + I.production.note : ''}{I.production.alternative ? <div><b>Realistische Alternative:</b> {I.production.alternative}</div> : null}</div>}
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der vollständige Dreh- und Schnittplan mit Zeitachse entsteht beim Weiterentwickeln (PR 2).</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="text"><summary><b>5 · Text und Gestaltung</b></summary><div style={{ fontSize: 13 }}>
-        <div data-ce-keytexts><b>Tragende Texte:</b> {(I.keyTexts || []).length ? (I.keyTexts || []).map((k, i) => <div key={i}>{k.role}{k.when ? ' (' + k.when + ')' : ''}: „{k.text}“</div>) : (I.textHook ? '„' + I.textHook + '“' : 'keine (Idee ohne Sprache und Text)')}</div>
+        <div data-ce-keytexts><b>Tragende Texte:</b> {(I.keyTexts || []).length ? (I.keyTexts || []).map((k, i) => <div key={i}>{k.role}{k.when ? ' (' + k.when + ')' : ''}: „{k.text}“{(chk.textStatus || [])[i] ? <span data-ce-textstatus style={{ color: LAB_PROV_COL.abgeleitet }}> · {chk.textStatus[i]}</span> : null}</div>) : (I.textHook ? '„' + I.textHook + '“' : 'keine (Idee ohne Sprache und Text)')}</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Caption, Overlays und Cover folgen mit dem vollständigen Konzept (PR 2).</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="pruefung"><summary><b>6 · Qualitätsprüfung</b></summary><div style={{ fontSize: 13 }}>
         <div style={{ color: ceTechCol(chk.status) }}>Technisch: {chk.status}</div>
@@ -162,6 +165,9 @@ function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
       <div data-ce-quality style={{ fontSize: 13, marginTop: 4 }}>
         <div data-ce-q-tech style={{ color: ceTechCol((q.tech || {}).status) }}>Technische Gültigkeit: {(q.tech || {}).status}{(q.tech || {}).errors && q.tech.errors.length ? ' (' + q.tech.errors.length + ' Fehler)' : ''}{(q.tech || {}).hints && q.tech.hints.length ? ' · ' + q.tech.hints.length + ' Hinweise' : ''}</div>
         <div data-ce-q-creative>Kreative Qualität: noch nicht unabhängig geprüft (folgt mit PR 2). KI-Auswahlbegründung: {(q.creative || {}).why}</div>
+        {c.selection && c.selection.patternNote && <div data-ce-patternnote>Häufiges Muster, Begründung der KI: {c.selection.patternNote}</div>}
+        {c.selection && (c.selection.comparison || []).length > 0 && <details data-ce-comparison><summary className="meta">Vergleichende Beurteilung der KI (Vorauswahl, keine endgültige kreative Auswahl)</summary>
+          {c.selection.comparison.map(x => <div key={x.key}><b>{x.key}</b> · Stärken: {x.strengths} · Schwächen: {x.weaknesses} · Aufwand: {x.effort}</div>)}</details>}
         <div data-ce-q-editorial>Redaktionelle Auswahl: {ed}{c.pick && c.pick.by === 'nutzer' ? ' (Idee ' + c.pick.key + ' von dir gewählt)' : ''}</div>
         {c.pick && c.pick.note && <div style={{ color: LAB_PROV_COL.abgeleitet }}>{c.pick.note}</div>}
       </div>

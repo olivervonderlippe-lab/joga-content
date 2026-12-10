@@ -45,6 +45,11 @@ await t('Abnahme-Korrekturen im Prompt: Idee vor Inszenierung, Handschrift, trag
   const all = CE_RULES + CE_BRAND + p;
   ['Idee vor Inszenierung', 'JOGA-Handschrift ohne Vorgabe', 'keyTexts', 'Jahreszahlen', 'Solo-Produktion', 'Zuletzt häufig verwendete Muster', 'nicht verworfen', 'visuelle Aufgaben', 'einzeln prüfbare Bedingung', 'Caption allein reicht nicht'].forEach(w => assert.ok(all.includes(w), w));
   assert.ok(!/Klappstuhl macht auf|Schattendreher|Der Faden|Hände voll|Gebrauchsanweisung|Kompass|Alles unter Kontrolle/.test(all), 'keine Favoriten aus der Abnahme als Muster im Prompt');
+  // Abschlusskorrektur 10.12.: vergleichende Auswahl, DO-Unterscheidung, Sequenzaussagen, persönliche Texte; Favoriten der Nachtests nicht im Prompt
+  const pa = cePrompt('ceExplore', { start: 'bewegung', format: 'F', sequence: '1. X', profile: '', memory: [], pieces: [] }), allA = CE_RULES + pa;
+  ['vergleichend (comparison', 'Produktionsaufwand getrennt', 'dürfen gewinnen, wenn ihre konkrete Anwendung', 'patternNote', 'doInstruction', 'Bewegungsimpuls', 'nie durch Umklassifizierung umgangen', 'sequenceClaims', 'Erfinde keine Messwerte', 'personal = true'].forEach(x => assert.ok(allA.includes(x), 'fehlt: ' + x));
+  assert.ok(!/Nichts außer der Rotation|Die Anleitung, die keiner braucht|Bevor der Kaffee kommt|Alles dreht\. Außer einem|Schlechter Moment|null Bock/.test(allA + all), 'keine Favoriten der Nachtests im Prompt');
+  assert.ok(CE_SCHEMAS.ceExplore.properties.selection.required.includes('comparison') && CE_SCHEMAS.ceExplore.properties.ideas.items.required.includes('doInstruction'));
   const tok = []; let n = 0; await runContent('ceExplore', {}, { key: 'k', fetchImpl: async (u, o) => { tok.push(JSON.parse(o.body).max_tokens); n++; return n === 1 ? reply({}, { stop_reason: 'max_tokens' }) : reply(stub); } });
   assert.deepEqual(tok, [14000, 20000]);
 });

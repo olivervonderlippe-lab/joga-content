@@ -110,3 +110,50 @@ Content-Engine-Version danach: `CE1-a+5ba96e60` (Movement Engine unverändert `P
 - Zeitangaben: Die Art (Training, Video, Abschnitt) entscheidet das nächste Signalwort im selben Satz, nicht das weitere Umfeld. „Runden“, „Wiederholungen“ und „täglich“ markieren Trainingsangaben; „gekürzt“, „je Phase“ und „Ausschnitt“ markieren Abschnitte.
 - Mitmachen: Die Pflicht zur Dosierung im Video gilt auch für DO als Zweitziel. Eine Dosierung in einem tragenden Text (End-Card, Overlay, Sprache) erfüllt sie, auch wenn das Feld doseCommunication leer ist.
 - Belegt durch Unit-Tests mit den Originaltexten aus den Nachtests; keine bezahlte Wiederholung.
+
+## Abschließende kreative Zwischenabnahme und letzte Korrekturen (10.12.2026)
+
+### Redaktionelles Abnahmeergebnis
+
+Die unabhängige redaktionelle Prüfung der 20 Grundideen aus den fünf Nachtests ergab 5 überzeugende Ideen, 9 mit Entwicklungspotenzial und 6 schwache. Jeder Lauf und beide Surprise-Me-Läufe enthalten mindestens eine überzeugende Idee. In 2 von 5 Läufen entsprach die KI-Auswahl der redaktionellen Auswahl. Das kreative Abnahmekriterium ist erreicht; die kreative Grundqualität des Creative Core ist abgenommen.
+
+Redaktionelle Favoriten (nur als Abnahmeergebnis dokumentiert, nicht im Prompt, keine Vorlagen oder Few-Shot-Beispiele; ein Test stellt das sicher):
+
+- Nachtest 1: D – Nichts außer der Rotation
+- Nachtest 2: B – Die Anleitung, die keiner braucht
+- Nachtest 3: B – Morgens. Bevor der Kaffee kommt.
+- Nachtest 4: D – Alles dreht. Außer einem.
+- Nachtest 5: C – Schlechter Moment
+
+### Letzte Korrekturen (CE1-a+c6aea804)
+
+1. **Vergleichende Auswahl** (ohne neue KI-Stufe, ohne zusätzlichen Aufruf): Die Exploration beurteilt alle Ideen vergleichend (`selection.comparison`: Stärken, Schwächen, Aufwand je Idee) nach Eigenständigkeit, Zuschauererlebnis, JOGA-Handschrift, Bedeutung der Bewegung, Erfüllung der verbindlichen Aufgabe, Konkretheit, Ähnlichkeit zu früheren Konzepten und Realisierbarkeit. Kreative Qualität und Aufwand werden getrennt; Aufwand allein entscheidet nicht. Wiederkehrende Mechaniken bleiben erlaubt und dürfen gewinnen. Nutzt die gewählte Idee ein zuletzt häufiges Muster, verlangt der Prompt eine Begründung (`selection.patternNote`); fehlt sie, meldet die Prüfung einen Hinweis. Ebenso, wenn die vergleichende Beurteilung für eine Idee fehlt. Die Ansicht zeigt die Beurteilung ausdrücklich als Vorauswahl, nicht als endgültige kreative Auswahl.
+2. **DO-Regel:** Neues Pflichtfeld `doInstruction` (konkrete Bewegung zum Nachmachen ja/nein).
+   - Hauptziel DO ohne Mitmach-Anleitung: ungültig.
+   - Verbindliches Ziel DO: Umklassifizierung führt weiter zu „Vorgabe Ziel DO nicht erfüllt“; DO ohne Anleitung ist ungültig.
+   - DO als Zweitziel mit Anleitung: Dosierungsregel gilt. Ohne Anleitung: kein Fehler, Hinweis „eher Bewegungsimpuls innerhalb WATCH/THINK; Zielklassifizierung prüfen“ (Fall „Schlechter Moment“).
+   - Konsistenzhinweise: Anleitung ohne DO-Ziel; Dosierung angegeben ohne Anleitung.
+3. **Aussagen über die Sequenz:** Neues Feld `sequenceClaims` (Haltezeit, Wiederholungen, Seite, Reihenfolge, Bewegungsname, Trainingsdauer, Seitenvergleich), exakt gegen den Bewegungs-Snapshot geprüft. Ein Widerspruch macht die Idee technisch ungültig. Bei Weg B gelten Angaben als Zielwerte. Zusätzlich ein enges Fließtext-Muster: behauptete ungleiche Seiten bei symmetrischer Sequenz → Hinweis „mögliche Falschaussage“.
+4. **Messwerte:** Zahlen mit Einheit (cm, Grad, kg, %, bpm …) in tragenden Texten ohne Grundlage in den Daten erhalten den Status „Messwert, unbestätigt“. Beschreibt die Idee eine tatsächliche Messung im Dreh, lautet der Status „Messung im Dreh erforderlich“.
+5. **Persönliche Aussagen:** Tragende Texte mit `personal = true` oder einem engen Muster (z. B. „Ich auch, früher“, „damals“, „seit Jahren“, „mein Physio“) erhalten den sichtbaren Status „persönlich, unbestätigt“ und einen Hinweis „vor einer Produktionsfreigabe bestätigen, ändern oder entfernen“. Persönliche und humorvolle Texte bleiben erlaubt.
+
+### Nach den Nachtests behobene Prüfungsfehler (CE1-a+26ec69ef)
+
+- Zeitangaben werden nach dem nächsten Signalwort im selben Satz eingeordnet („Das hier waren 40 Sekunden.“ = Videodauer; „auf 10 Sek. gekürzt“ = Abschnitt).
+- „Runden“, „Wiederholungen“, „täglich“ markieren Trainingsangaben.
+- Dosierung in einem tragenden Text (End-Card, Overlay, Sprache) zählt.
+
+### Grenzen der automatischen Prüfung
+
+- Strukturierte Aussagen werden nur geprüft, wenn die KI sie in `sequenceClaims` einträgt. Freie Formulierungen werden nicht vollständig semantisch geprüft; nur das Muster „ungleiche Seiten“ wird im Fließtext gesucht.
+- Persönliche Aussagen erkennt die Prüfung über die KI-Kennzeichnung und ein enges Muster. Andere Formulierungen können unerkannt bleiben.
+- Messwerte werden nur als Ziffer mit Einheit erkannt (nicht „zwei Zentimeter“).
+- `doInstruction` ist eine KI-Selbsteinschätzung; geprüft wird nur ihre Konsistenz mit Ziel, Vorgabe und Dosierungsangaben.
+- Die Möglichkeit, unbestätigte persönliche Aussagen zu bestätigen, zu ändern oder zu entfernen, gehört zur Produktionsfreigabe, die es in PR 1 noch nicht gibt. Der Status wird je Text gespeichert und angezeigt.
+
+### Nachweis und offene Punkte
+
+- Regressionstest mit den tatsächlichen Fällen der fünf Nachtests (DO, widersprüchliche Bewegungsaussagen, unbestätigte persönliche Aussagen, Messwerte, Zeitangaben, vergleichende Auswahl); keine bezahlte Generierung.
+- Die Wirkung der korrigierten Auswahl auf neue KI-Ergebnisse ist unbestätigt, bis zur nächsten regulären Entwicklungsabnahme.
+- Neue Pflichtfelder erhöhen die Ausgabe leicht (geschätzt einige hundert Token); das Budget bleibt 14.000 / 20.000.
+- Offen: Surprise Me über Weg B praktisch prüfen, spätestens in der Abnahme von PR 3. Speicherarchitektur verbindlich nach PR 2. Unabhängige kreative Prüfung inklusive der Alternativen in PR 2.

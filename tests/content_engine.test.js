@@ -133,7 +133,7 @@ await t('Prüfung Weg A: Format, Erzählebenen, tragende Texte, Emoji, Mitmachen
   assert.deepEqual(J(CE.timeClaims('3–5 Min. / 2–3 Runden')).map(x => [x.lo, x.hi, x.kind]), [[180, 300, 'training']]);
   assert.deepEqual(J(CE.timeClaims('One Take; die Handgelenke werden auf 10 Sek. gekürzt, das Video endet in der Plank.')).map(x => x.kind), ['abschnitt']);
   // DO als Zweitziel braucht Dosierung im Video; Dosierung in einem tragenden Text zählt
-  const d2 = fixA('M'); d2.ideas[0].goal = 'THINK'; d2.ideas[0].goal2 = 'DO'; d2.ideas[0].doseChannel = 'keiner'; d2.ideas[0].doseCommunication = '';
+  const d2 = fixA('M'); d2.ideas[0].goal = 'THINK'; d2.ideas[0].goal2 = 'DO'; d2.ideas[0].doseChannel = 'keiner'; d2.ideas[0].doseCommunication = ''; d2.ideas[0].doInstruction = true;
   assert.ok(CE.checkIdeas(d2, p, c).perIdea.A.errors.some(e => /Dosierung/.test(e)), 'Zweitziel DO ohne Dosierung ist ungültig');
   d2.ideas[0].doseChannel = 'End-Card'; d2.ideas[0].layers = d2.ideas[0].layers.map(l => l.layer === 'Text-Overlay' ? { ...l, use: 'verwendet' } : l);
   d2.ideas[0].keyTexts = [{ role: 'End-Card', text: 'Die ganze Routine: ' + mins + '–' + (mins + 1) + ' Min. täglich' }];
@@ -223,6 +223,79 @@ await t('Speicher: volle Details der neuesten 30 nicht gespeicherten, gespeicher
   assert.equal(CE.indexOnly(s), 7); const sto = CE.storage(s); assert.equal(sto.index, 40); assert.ok(sto.indexBytes > 0);
   for (let i = 40; i < 600; i++) s = CE.store(s, mk(i)); assert.equal(s.labConceptIndex.length, 600, 'keine automatische Begrenzung des Index (auch über 500)');
   const run = { ...mk(999), status: 'läuft', created: '2020-01-01' }; s = CE.store(s, run); assert.ok(s.labConcepts.some(c => c.id === 'c999'), 'laufende Läufe werden nie gekürzt'); assert.ok(!s.labConceptIndex.some(c => c.id === 'c999'), 'laufende nicht im Index');
+});
+// Regression mit den tatsächlichen Fällen der Nachtests vom 10.12.2026 (Sequenzen und Texte wie generiert)
+const NT_FLOW = { key: 'nt:flow', runId: 'lp-l2liz0y', format: 'F', trainSec: 100, videoSec: 100, trans: [], engine: 'P1-d+876be5ec', items: [
+  { id: 'w1', n: 'Wirbelsäule dreht, Kopf bleibt', d: '10 Sek.' }, { id: 'w2', n: 'Verschränkter Twist', d: '8 Sek.' },
+  { id: 'll', side: 'R', n: 'Low Lunge Rotation – Knie am Boden', d: '1x rechts' }, { id: 'hl', side: 'R', n: 'High Lunge', d: '3 Sek. rechts' },
+  { id: 'hr', side: 'R', n: 'High Lunge Rotation – Hände vor dem Brustbein', d: '8 Sek. rechts' }, { id: 'hl', side: 'R', n: 'High Lunge', d: '3 Sek. rechts' },
+  { id: 'll', side: 'L', n: 'Low Lunge Rotation – Knie am Boden', d: '1x links' }, { id: 'hl', side: 'L', n: 'High Lunge', d: '3 Sek. links' },
+  { id: 'hr', side: 'L', n: 'High Lunge Rotation – Hände vor dem Brustbein', d: '8 Sek. links' }, { id: 'hl', side: 'L', n: 'High Lunge', d: '3 Sek. links' },
+  { id: 'fs', n: 'Freie Spiralen', d: '8 Sek.' }] };
+const NT_MOVES = { key: 'nt:moves', runId: 'lp-4il3mgw', format: 'M', trainSec: 318, videoSec: 32, trans: [], engine: 'P1-d+876be5ec', items: [
+  { id: 'hg', n: 'Handgelenke vorbereiten', d: '30 Sek.' }, { id: 'kk', n: 'Katze-Kuh', d: '10x' }, { id: 'bc', n: 'Body Circles im Vierfüßler', d: '5x je Seite' },
+  { id: 'bl', n: 'Beast zu Loaded Beast (dynamisch)', d: '10x' }, { id: 'bl', n: 'Beast zu Loaded Beast (dynamisch)', d: '10x' }, { id: 'up', n: 'Unterarmstütz (Forearm Plank)', d: '1 Min.' }] };
+const NT_STRETCH = { key: 'nt:stretch', runId: 'lp-7max8ju', format: 'S', trainSec: 510, videoSec: 32, trans: [], engine: 'P1-d+876be5ec', items: [
+  { id: 'dl', side: 'R', n: 'Deep Lunge – Knie angehoben', d: '45 Sek. rechts' }, { id: 'dl', side: 'L', n: 'Deep Lunge – Knie angehoben', d: '45 Sek. links' },
+  { id: 'sp', n: 'Sphinx', d: '1 Min.' }, { id: 'co', n: 'Cobra', d: '30 Sek.' }, { id: 'hf', side: 'R', n: 'Halber Frosch', d: '1 Min. rechts' }, { id: 'hf', side: 'L', n: 'Halber Frosch', d: '1 Min. links' },
+  { id: 'sv', n: 'Sitzende Vorbeuge', d: '1 Min.' }, { id: 'sm', n: 'Schmetterling', d: '2 Min.' }] };
+const ntIdea = (format, over) => Object.assign(J(STUB.ideas[0]), { format, videoSec: format === 'F' ? 100 : 40, sequenceClaims: [], movementNeed: null }, over);
+const ntCheck = (snap, ideas, sel, prefs, patterns) => CE.checkIdeas({ ideas, selection: Object.assign({ key: ideas[0].key, why: 'x', ranking: ideas.map(i => i.key), distinctness: 'x', comparison: ideas.map(i => ({ key: i.key, strengths: 's', weaknesses: 'w', effort: 'e' })), patternNote: '' }, sel || {}) },
+  { start: 'bewegung', format: snap.format, prefs: prefs || {} }, { snap, state: {}, mem: { ideas: [], hooks: [], patterns: patterns || [] } });
+await t('Nachtests 10.12.: DO-Regel, Aussagen über die Sequenz, persönliche Aussagen, Messwerte, Zeitangaben, vergleichende Auswahl', () => {
+  const sp = (l, u) => l.map(x => x.layer === 'Gesprochene Sprache' || (u && x.layer === 'Text-Overlay') ? { ...x, use: 'verwendet' } : x);
+  // DO – Nachtest 5 C „Schlechter Moment“: THINK + DO als Bewegungsimpuls, keine künstliche Trainingsanleitung nötig
+  const c5 = ntIdea('S', { key: 'C', goal: 'THINK', goal2: 'DO', doInstruction: false, doseChannel: 'keiner', doseCommunication: null, layers: sp(STUB.ideas[0].layers), opening: { kind: 'sprachlich', description: 'Sofa' },
+    keyTexts: [{ role: 'Einstieg', text: 'Ich hab null Bock. Ich mach\'s trotzdem.' }] });
+  let r = ntCheck(NT_STRETCH, [c5]).perIdea.C;
+  assert.ok(!r.errors.length, 'kein Fehler: ' + r.errors.join('; ')); assert.ok(r.hints.some(h => /Zielklassifizierung prüfen/.test(h)));
+  assert.equal(r.textStatus[0], null, 'humorvoller Gegenwartssatz ist keine unbestätigte Biografie');
+  // dieselbe Idee mit Mitmach-Anleitung braucht Dosierung im Video
+  r = ntCheck(NT_STRETCH, [{ ...c5, doInstruction: true }]).perIdea.C; assert.ok(r.errors.some(e => /Dosierung/.test(e)));
+  // DO verbindlich (Nachtest 2): keine Umgehung durch Umklassifizierung, Hauptziel DO ohne Anleitung ungültig
+  const hard = { goal: { v: 'DO', hard: true } };
+  const c2 = ntIdea('M', { key: 'C', goal: 'WATCH', doInstruction: false });
+  assert.ok(ntCheck(NT_MOVES, [c2], null, hard).perIdea.C.errors.some(e => /Vorgabe Ziel DO/.test(e)));
+  const a2 = ntIdea('M', { key: 'A', goal: 'DO', doInstruction: false, doseChannel: 'End-Card', doseCommunication: '5 Min. täglich' });
+  assert.ok(ntCheck(NT_MOVES, [a2], null, hard).perIdea.A.errors.some(e => /Verbindliches Ziel DO ohne Mitmach-Anleitung/.test(e)));
+  // Nachtest 5 D: DO mit Anleitung, Video- und Trainingsdauer im selben Schlusssatz – kein Fehlalarm mehr
+  const d5 = ntIdea('S', { key: 'D', goal: 'DO', doInstruction: true, videoSec: 42, doseChannel: 'Sprache', doseCommunication: 'Schlusssatz nennt 8,5 Minuten', layers: sp(STUB.ideas[0].layers),
+    keyTexts: [{ role: 'Schlusssatz', text: 'Das hier waren 40 Sekunden. Die Routine dauert 8,5 Minuten. Die Caption hat den Link.' }] });
+  r = ntCheck(NT_STRETCH, [d5]).perIdea.D; assert.ok(!r.errors.length, r.errors.join('; '));
+  // Nachtest 1 C: behauptete ungleiche Haltezeiten bei symmetrischer Sequenz
+  const c1 = ntIdea('F', { key: 'C', goal: 'WATCH', doInstruction: false, premise: 'Die Sequenz beginnt rechts, kehrt links zurück, und die Haltedauer rechts und links ist nicht identisch.', layers: sp(STUB.ideas[0].layers),
+    keyTexts: [{ role: 'Schlusssatz', text: 'Rechts. Nochmal.' }] });
+  r = ntCheck(NT_FLOW, [c1]).perIdea.C; assert.ok(r.hints.some(h => /Mögliche Falschaussage/.test(h)), 'Fließtext-Muster erkannt (nur Hinweis)');
+  r = ntCheck(NT_FLOW, [{ ...c1, sequenceClaims: [{ kind: 'Seitenvergleich', move: 'High Lunge Rotation', value: 'ungleich' }] }]).perIdea.C;
+  assert.ok(r.errors.some(e => /widerspricht den Bewegungsdaten: Seitenvergleich/.test(e)), 'strukturierte Aussage: Widerspruch macht ungültig'); assert.equal(r.status, 'ungültig');
+  // strukturierter Abgleich je Art
+  const S = (claims, snap) => CE.checkSeqClaims(claims, snap).map(x => x.status);
+  assert.deepEqual(J(S([{ kind: 'Haltezeit', step: 5, value: '8 Sek.' }, { kind: 'Haltezeit', step: 5, value: '12 Sek.' }, { kind: 'Haltezeit', move: 'Freie Spiralen', value: '8 Sekunden' },
+    { kind: 'Seite', step: 3, value: 'rechts' }, { kind: 'Seite', step: 3, value: 'links' }, { kind: 'Reihenfolge', move: 'Low Lunge Rotation', value: 'Freie Spiralen' },
+    { kind: 'Reihenfolge', move: 'Freie Spiralen', value: 'Verschränkter Twist' }, { kind: 'Bewegungsname', value: 'Cobra' }, { kind: 'Bewegungsname', value: 'Verschränkter Twist' },
+    { kind: 'Trainingsdauer', value: '100 Sek.' }, { kind: 'Trainingsdauer', value: '3 Minuten' }, { kind: 'Seitenvergleich', move: 'High Lunge Rotation', value: 'gleich' }], NT_FLOW)),
+    ['stimmt', 'Widerspruch', 'stimmt', 'stimmt', 'Widerspruch', 'stimmt', 'Widerspruch', 'Widerspruch', 'stimmt', 'stimmt', 'Widerspruch', 'stimmt']);
+  assert.deepEqual(J(S([{ kind: 'Wiederholungen', move: 'Katze-Kuh', value: '10x' }, { kind: 'Wiederholungen', move: 'Katze-Kuh', value: '12' }, { kind: 'Trainingsdauer', value: '5 Minuten' }, { kind: 'Haltezeit', move: 'Yoga-Zauber', value: '5 Sek.' }], NT_MOVES)),
+    ['stimmt', 'Widerspruch', 'stimmt', 'nicht prüfbar']);
+  assert.deepEqual(J(S([{ kind: 'Haltezeit', value: '30 Sek.' }], null)), ['Zielwert'], 'Weg B: nur Zielwerte');
+  // Messwerte: Nachtest 1 B (geschätzte Bogenlängen) unbestätigt; echte Messung im Dreh bleibt möglich
+  const b1 = ntIdea('F', { key: 'B', goal: 'WATCH', doInstruction: false, layers: sp(STUB.ideas[0].layers, true), production: { needs: ['vorhandenes Equipment', 'praktische Prüfung'], note: 'Die Zahlenwerte müssen vor dem Dreh plausibel berechnet oder geschätzt werden.' },
+    keyTexts: [{ role: 'Overlay', text: '38 cm' }, { role: 'Overlay', text: '147 cm' }] });
+  r = ntCheck(NT_FLOW, [b1]).perIdea.B; assert.deepEqual(J(r.textStatus), ['Messwert, unbestätigt', 'Messwert, unbestätigt']); assert.ok(r.hints.some(h => /Messwerte ohne Grundlage/.test(h))); assert.ok(!r.errors.length);
+  r = ntCheck(NT_FLOW, [{ ...b1, premise: 'Oliver misst mit einem Maßband, wie weit die Schulter wandert.', production: { needs: ['praktische Prüfung'], note: 'Maßband, Messung im Dreh' } }]).perIdea.B;
+  assert.deepEqual(J(r.textStatus), ['Messung im Dreh erforderlich', 'Messung im Dreh erforderlich']);
+  // Persönliche Aussagen: Nachtest 4 C „Ich auch, früher.“ und KI-Kennzeichnung
+  const c4 = ntIdea('F', { key: 'C', goal: 'THINK', doInstruction: false, layers: sp(STUB.ideas[0].layers), keyTexts: [{ role: 'Dialog', text: 'So dreht eigentlich jeder. Ich auch, früher.' }, { role: 'Schlusssatz', text: 'Na, Moin.', personal: true }, { role: 'Einstieg', text: 'Eine Regel: Der Kopf dreht nicht mit.' }] });
+  r = ntCheck(NT_FLOW, [c4]).perIdea.C; assert.deepEqual(J(r.textStatus), ['persönlich, unbestätigt', 'persönlich, unbestätigt', null]); assert.ok(r.hints.some(h => /2 tragende Texte persönlich, unbestätigt/.test(h))); assert.ok(!r.errors.length, 'persönliche Texte bleiben erlaubt');
+  // Auswahl: vergleichende Beurteilung vollständig; häufiges Muster nur mit Begründung
+  const two = [ntIdea('F', { key: 'A', doInstruction: false, keyTexts: [{ role: 'Schlusssatz', text: 'Alles drin.' }], layers: sp(STUB.ideas[0].layers) }), ntIdea('F', { key: 'D', doInstruction: false })];
+  const freq = ['Stille Bewegung plus ein Satz (15× in den letzten Läufen)'];
+  let g = ntCheck(NT_FLOW, two, { key: 'A' }, {}, freq).global.map(x => x.text);
+  assert.ok(g.some(x => /zuletzt häufige Muster „Stille Bewegung plus ein Satz“ ohne Begründung/.test(x)));
+  g = ntCheck(NT_FLOW, two, { key: 'A', patternNote: 'Der Satz ist hier die Auflösung des Experiments, D bleibt atmosphärisch.' }, {}, freq).global.map(x => x.text);
+  assert.ok(!g.some(x => /häufige Muster/.test(x)), 'mit Begründung kein Hinweis, wiederkehrende Mechanik darf gewinnen');
+  g = ntCheck(NT_FLOW, two, { key: 'D', comparison: [{ key: 'D', strengths: 's', weaknesses: 'w', effort: 'e' }] }, {}, freq).global.map(x => x.text);
+  assert.ok(g.some(x => /Vergleichende Beurteilung fehlt für A/.test(x)));
 });
 await t('Movement Engine unberührt: Content-Engine-Dateien sind nicht Teil der Movement-Version', () => {
   const V = require('../scripts/versions.js'); assert.ok(!V.MOVEMENT_FILES.some(f => /content/.test(f))); assert.deepEqual(V.CONTENT_FILES, ['src/content_engine.js', 'netlify/lib/content-ai.mjs']);

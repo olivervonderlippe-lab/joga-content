@@ -259,6 +259,64 @@ const CE = (() => {
     return h;
   }
 
+  // ---------- Aussagen über die Sequenz gegen den Bewegungs-Snapshot ----------
+  // Strukturierte Aussagen (sequenceClaims) werden exakt geprüft. Fließtext wird nur auf ein enges Muster
+  // (behauptete ungleiche Seiten) abgesucht; eine vollständige semantische Prüfung findet nicht statt.
+  const normName = (s) => String(s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '');
+  const sideOf = (x) => x.side === 'R' || /\brechts\b/.test(x.d || '') ? 'rechts' : x.side === 'L' || /\blinks\b/.test(x.d || '') ? 'links' : null;
+  const doseCore = (x) => String(x.d || '').replace(/\b(rechts|links)\b/g, '').trim();
+  const secsOf = (s) => { const t = timeClaims(s)[0]; return t ? [t.lo, t.hi] : null; };
+  const repsOf = (s) => { const m = String(s || '').match(/(\d+)\s*(x|×|mal|wiederholung)/i); return m ? +m[1] : (/^\s*\d+\s*$/.test(String(s)) ? +s : null); };
+  function itemsFor(snap, c) {
+    if (c.step != null && snap.items[c.step - 1]) return [{ x: snap.items[c.step - 1], i: c.step - 1 }];
+    if (!c.move) return [];
+    const n = normName(c.move);
+    return snap.items.map((x, i) => ({ x, i })).filter(o => normName(o.x.n).includes(n) || (n.length > 3 && n.includes(normName(o.x.n))));
+  }
+  function checkSeqClaims(claims, snap) {
+    return (claims || []).map(c => {
+      const R = (status, note) => ({ ...c, status, note });
+      if (!snap) return R('Zielwert', 'Es gibt noch keine Sequenz');
+      if (c.kind === 'Trainingsdauer') { const t = timeClaims(c.value)[0]; if (!t) return R('nicht prüfbar', 'Wert nicht lesbar');
+        return fits(snap.trainSec, t) ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + fmtSec(snap.trainSec)); }
+      if (c.kind === 'Bewegungsname') { const n = normName(c.value || c.move);
+        return snap.items.some(x => normName(x.n).includes(n) || (n.length > 3 && n.includes(normName(x.n)))) ? R('stimmt') : R('Widerspruch', 'Keine Bewegung „' + (c.value || c.move) + '“ in der Sequenz'); }
+      const hits = itemsFor(snap, c);
+      if (!hits.length) return R('nicht prüfbar', 'Schritt oder Bewegung nicht zuordenbar');
+      if (c.kind === 'Haltezeit') { const v = secsOf(c.value); if (!v) return R('nicht prüfbar', 'Wert nicht lesbar');
+        const ok = hits.some(o => { const s = secsOf(o.x.d); return s && v[1] >= s[0] - Math.max(1, s[0] * 0.1) && v[0] <= s[1] + Math.max(1, s[1] * 0.1); });
+        return ok ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + hits.map(o => (o.i + 1) + '. ' + o.x.n + ' – ' + o.x.d).join('; ')); }
+      if (c.kind === 'Wiederholungen') { const v = repsOf(c.value); if (v == null) return R('nicht prüfbar', 'Wert nicht lesbar');
+        return hits.some(o => repsOf(o.x.d) === v) ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + hits.map(o => (o.i + 1) + '. ' + o.x.n + ' – ' + o.x.d).join('; ')); }
+      if (c.kind === 'Seite') { const v = /rechts/i.test(c.value) ? 'rechts' : /links/i.test(c.value) ? 'links' : /beid/i.test(c.value) ? 'beide' : null; if (!v) return R('nicht prüfbar', 'Wert nicht lesbar');
+        const sides = hits.map(o => sideOf(o.x)).filter(Boolean);
+        const ok = v === 'beide' ? new Set(sides).size === 2 || hits.some(o => /je seite|beid/i.test(o.x.d)) : sides.includes(v);
+        return ok ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + hits.map(o => (o.i + 1) + '. ' + o.x.n + ' – ' + o.x.d).join('; ')); }
+      if (c.kind === 'Reihenfolge') { const later = itemsFor(snap, { move: c.value }); if (!later.length) return R('nicht prüfbar', 'Spätere Bewegung nicht zuordenbar');
+        return Math.min(...hits.map(o => o.i)) < Math.max(...later.map(o => o.i)) ? R('stimmt') : R('Widerspruch', c.move + ' kommt nicht vor ' + c.value); }
+      if (c.kind === 'Seitenvergleich') { const r = hits.filter(o => sideOf(o.x) === 'rechts'), l = hits.filter(o => sideOf(o.x) === 'links');
+        if (!r.length || !l.length) return R('nicht prüfbar', 'Keine Seitenpaare gefunden');
+        const same = r.every(a => l.some(b => b.x.id === a.x.id && doseCore(b.x) === doseCore(a.x)));
+        const claimSame = !/ungleich|nicht gleich|anders|unterschied/i.test(c.value);
+        return same === claimSame ? R('stimmt') : R('Widerspruch', same ? 'Beide Seiten sind gleich dosiert' : 'Die Seiten sind unterschiedlich dosiert'); }
+      return R('nicht prüfbar');
+    });
+  }
+  // Enges Fließtext-Muster: behauptete Ungleichheit der Seiten, obwohl die Sequenz beide Seiten gleich dosiert
+  const UNEQUAL = /(rechts[^.]{0,40}links|links[^.]{0,40}rechts)[^.]{0,40}(nicht identisch|nicht gleich|ungleich|unterschiedlich|anders lang)|(nicht identisch|ungleich|unterschiedlich lang)[^.]{0,40}(rechts|links)/i;
+  function symmetric(snap) {
+    const r = snap.items.filter(x => sideOf(x) === 'rechts'), l = snap.items.filter(x => sideOf(x) === 'links');
+    return r.length > 0 && r.length === l.length && r.every(a => l.some(b => b.id === a.id && doseCore(b) === doseCore(a)));
+  }
+  // Tragende Texte: persönlich unbestätigt (KI-Kennzeichnung oder enges Muster), Messwerte unbestätigt
+  const PERSONAL = /\bich\b[^.!?]{0,40}\b(früher|damals|jahrelang|seit jahren|immer schon|als kind|zum ersten mal|nie wieder)\b|\b(früher|damals)\b[^.!?]{0,25}\bich\b|\bich (war|hatte) (mal|früher|damals|jahrelang)\b|\bmein(e|en|em)? (arzt|ärztin|physio|therapeut\w*|bandscheibe|verletzung|op)\b/i;
+  const MEASURE = /\b\d+(?:[.,]\d+)?\s*(cm|mm|meter|m|grad|°|kg|prozent|%|bpm|km)(?![a-zäöü])/i;
+  const MEASURED = /gemessen|messen\b|misst|messung|maßband|zollstock|winkelmesser|pulsuhr|waage/i;
+  function textStatus(I) {
+    const real = MEASURED.test([I.premise, I.dramaturgy, I.movementUse, (I.production || {}).note].join(' ')) && !/geschätzt|schätzen|plausibel berechnet/i.test((I.production || {}).note || '');
+    return (I.keyTexts || []).map(k => k.personal || PERSONAL.test(k.text || '') ? 'persönlich, unbestätigt' : MEASURE.test(k.text || '') ? (real ? 'Messung im Dreh erforderlich' : 'Messwert, unbestätigt') : null);
+  }
+
   // ---------- Deterministische Prüfung der Ideen (Stufe 6a, Ideenebene) ----------
   const PLACEHOLDER = /\[[^\]]*\]|\.\.\.|…|\bXY\b|\bTODO\b|\btbd\b/i;
   const IN_VIDEO = ['Sprache', 'Overlay', 'End-Card', 'Bild'];
@@ -303,10 +361,30 @@ const CE = (() => {
       // Vollständigkeit der Pflichtangaben
       ['title', 'principle', 'premise', 'whyWatch', 'integration', 'movementUse', 'promise', 'dramaturgy', 'visual', 'relevance'].forEach(k => { if (!String(I[k] || '').trim()) E('Leeres Feld: ' + k); });
       // Mitmachen: Dosis und Trainingsdauer im Video
-      // gilt auch, wenn DO das zweite Ziel ist; die Angabe darf im Feld doseCommunication oder in einem tragenden Text stehen
-      const isDO = I.goal === 'DO' || I.goal2 === 'DO';
+      // DO: Mitmach-Anleitung (doInstruction) von allgemeinem Bewegungsimpuls unterscheiden. Hauptziel DO verlangt eine Anleitung;
+      // bei Zweitziel DO entscheidet die ausdrückliche Angabe. Mit Anleitung gilt die Dosierungsregel (Feld oder tragender Text).
+      const hardDO = (p.prefs || {}).goal && p.prefs.goal.hard && p.prefs.goal.v === 'DO';
+      const instr = I.doInstruction === true ? true : I.doInstruction === false ? false : null;
       const doseInTexts = kt.some(k => ['Overlay', 'End-Card', 'Schlusssatz', 'Dialog', 'Voiceover', 'Einstieg', 'Pointe'].includes(k.role) && timeClaims(k.text).some(c => c.kind === 'training'));
-      if (isDO && (!IN_VIDEO.includes(I.doseChannel) || !(String(I.doseCommunication || '').trim() || doseInTexts))) E('Mitmach-Idee vermittelt Dosierung und Trainingsdauer nicht im Video');
+      const doseOk = IN_VIDEO.includes(I.doseChannel) && !!(String(I.doseCommunication || '').trim() || doseInTexts);
+      if (I.goal === 'DO' && instr === false) E((hardDO ? 'Verbindliches Ziel DO' : 'Hauptziel DO') + ' ohne Mitmach-Anleitung');
+      if (I.goal2 === 'DO' && instr === null) H('DO als Zweitziel: Angabe fehlt, ob das Konzept eine konkrete Bewegung zum Nachmachen vermittelt');
+      if (I.goal2 === 'DO' && I.goal !== 'DO' && instr === false) H('DO als Zweitziel ohne Mitmach-Anleitung: eher Bewegungsimpuls innerhalb ' + I.goal + '; Zielklassifizierung prüfen');
+      const needsDose = I.goal === 'DO' ? instr !== false : I.goal2 === 'DO' && instr === true;
+      if (needsDose && !doseOk) E('Mitmach-Anleitung vermittelt Dosierung und Trainingsdauer nicht im Video');
+      if (instr === true && I.goal !== 'DO' && I.goal2 !== 'DO') H('Mitmach-Anleitung angegeben, aber DO ist kein Ziel');
+      if (instr === false && I.goal !== 'DO' && String(I.doseCommunication || '').trim() && I.doseChannel !== 'keiner') H('Dosierung angegeben, aber keine Mitmach-Anleitung erklärt');
+      // Aussagen über die Sequenz (strukturiert) und enges Fließtext-Muster
+      const sc = checkSeqClaims(I.sequenceClaims, snap);
+      sc.filter(x => x.status === 'Widerspruch').forEach(x => E('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + x.kind + ' „' + x.value + '“' + (x.move ? ' (' + x.move + ')' : x.step ? ' (Schritt ' + x.step + ')' : '') + ' – ' + x.note));
+      if (snap && symmetric(snap) && [I.premise, I.principle, ktText, I.dramaturgy, I.promise].some(t => UNEQUAL.test(t || '')) && !sc.some(x => x.kind === 'Seitenvergleich' && x.status === 'Widerspruch'))
+        H('Mögliche Falschaussage: Der Text behauptet ungleiche Seiten, die Sequenz dosiert beide Seiten gleich');
+      // Persönliche Aussagen und Messwerte in tragenden Texten
+      const ts = textStatus(I);
+      const nPers = ts.filter(x => x === 'persönlich, unbestätigt').length, nMeas = ts.filter(x => x === 'Messwert, unbestätigt').length;
+      if (nPers) H(nPers + ' tragende' + (nPers > 1 ? ' Texte' : 'r Text') + ' persönlich, unbestätigt: vor einer Produktionsfreigabe bestätigen, ändern oder entfernen');
+      if (nMeas) H(nMeas + ' tragende' + (nMeas > 1 ? ' Texte enthalten' : 'r Text enthält') + ' Messwerte ohne Grundlage in den Daten (unbestätigt)');
+      if (!nMeas && MEASURE.test([I.premise, I.principle].join(' ')) && !MEASURED.test([I.premise, I.dramaturgy, (I.production || {}).note].join(' '))) H('Messwert in der Grundidee ohne Messung im Dreh (unbestätigt)');
       // Verbindliche Vorgaben
       const pr = p.prefs || {}, hardV = (k) => pr[k] && pr[k].hard && pr[k].v != null && pr[k].v !== '' ? pr[k].v : null;
       if (hardV('goal') && I.goal !== hardV('goal')) E('Vorgabe Ziel ' + hardV('goal') + ' nicht erfüllt');
@@ -337,7 +415,7 @@ const CE = (() => {
         return { m, s, why }; }).filter(x => x.s >= 2).sort((a, b) => b.s - a.s)[0];
       if (near) H('Ähnlich zu früherer Idee „' + (near.m.title || near.m.id) + '“: ' + near.why.join('; '));
       if (kt.some(k => mem.hooks.some(x => normHook(x) === normHook(k.text)))) H('Identischer Text wurde schon verwendet');
-      out[I.key] = { errors: e, hints: h, status: e.length ? 'ungültig' : h.length ? 'gültig mit Hinweisen' : 'gültig', need: classifyNeed(I.movementNeed, I.format), motifs: mine };
+      out[I.key] = { errors: e, hints: h, status: e.length ? 'ungültig' : h.length ? 'gültig mit Hinweisen' : 'gültig', need: classifyNeed(I.movementNeed, I.format), motifs: mine, seqClaims: sc, textStatus: ts };
       if (out[I.key].need && out[I.key].need.hard.some(x => x.status === 'nicht erfüllt')) { out[I.key].errors.push('Bewegungsanforderung im Katalog nicht erfüllbar'); out[I.key].status = 'ungültig'; }
       if (out[I.key].need && out[I.key].need.hard.some(x => x.split)) out[I.key].hints.push('Zusammengesetzte Bewegungsanforderung wurde in einzeln prüfbare Bedingungen zerlegt');
       if (out[I.key].status === 'gültig' && out[I.key].hints.length) out[I.key].status = 'gültig mit Hinweisen';
@@ -347,6 +425,16 @@ const CE = (() => {
       const a = ideas[i], b = ideas[j], ma = out[a.key].motifs, mb = out[b.key].motifs;
       const shared = ma.filter(x => mb.includes(x));
       if (similar(a.principle || a.premise, b.principle || b.premise) >= SIM || (shared.length && (a.mechanics || [])[0] === (b.mechanics || [])[0])) global.push({ level: 'hinweis', text: 'Ideen ' + a.key + ' und ' + b.key + ' sind sich ähnlich' + (shared.length ? ' (' + shared.join(', ') + ')' : '') });
+    }
+    // Auswahl: vergleichende Beurteilung aller Ideen; Begründung, wenn die gewählte Idee ein zuletzt häufiges Muster nutzt
+    const sel = json.selection || {};
+    if (ideas.length && sel.key) {
+      const cmp = (sel.comparison || []).map(x => x.key);
+      const missing = keys.filter(k => !cmp.includes(k));
+      if (missing.length) global.push({ level: 'hinweis', text: 'Vergleichende Beurteilung fehlt für ' + missing.join(', ') });
+      const freq = ((ctx.mem || {}).patterns || []).map(x => String(x).replace(/\s*\(.*$/, ''));
+      const used = ((out[sel.key] || {}).motifs || []).filter(f => freq.includes(f));
+      if (used.length && !String(sel.patternNote || '').trim()) global.push({ level: 'hinweis', text: 'Gewählte Idee nutzt das zuletzt häufige Muster „' + used.join('“, „') + '“ ohne Begründung gegenüber den Alternativen' });
     }
     return { perIdea: out, global };
   }
@@ -469,6 +557,6 @@ const CE = (() => {
   const storage = (s) => ({ concepts: (s.labConcepts || []).length, conceptBytes: bytes(s.labConcepts || []), index: (s.labConceptIndex || []).length, indexBytes: bytes(s.labConceptIndex || []), snaps: Object.keys(s.labMoveSnaps || {}).length, snapBytes: bytes(s.labMoveSnaps || {}), indexOnly: indexOnly(s) });
 
   return { BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
-    profileOf, profileText, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, buildContext, classifyNeed, checkIdeas, choose,
+    profileOf, profileText, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, checkSeqClaims, textStatus, buildContext, classifyNeed, checkIdeas, choose,
     newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage };
 })();
