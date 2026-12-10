@@ -104,3 +104,9 @@ Content-Engine-Version danach: `CE1-a+5ba96e60` (Movement Engine unverändert `P
 - **Gedächtnis:** sechs Dimensionen je Idee, Status ehrlich („frühere Alternative, nicht verworfen“), erkannte Inszenierungsmuster je Idee und eine Liste häufiger Muster über alle Sequenzen. Ähnlichkeitshinweis über gleiche Muster, Mechanik und Erzählweise statt nur Wortüberschneidung.
 - **Surprise Me:** Ausgangspunkt „FREI“ wählbar; beide Richtungen; seltener verwendete Sequenzen deutlich bevorzugt, ohne starre Rotation; Zufallsimpulse als inhaltliche Ausgangsfelder; gewählte Richtung wird im Lauf dokumentiert.
 - **Laufzeit:** Tokenbudget 14.000 / 20.000, Wartezeit 600 Sek., Anzeige „etwa 3 bis 5 Minuten“. Antwortfelder gestrafft (kürzere Beschreibungen, `hybrid` und `effortNote` entfallen).
+
+### Korrekturen nach den Nachtests (10.12.2026, CE1-a+26ec69ef)
+
+- Zeitangaben: Die Art (Training, Video, Abschnitt) entscheidet das nächste Signalwort im selben Satz, nicht das weitere Umfeld. „Runden“, „Wiederholungen“ und „täglich“ markieren Trainingsangaben; „gekürzt“, „je Phase“ und „Ausschnitt“ markieren Abschnitte.
+- Mitmachen: Die Pflicht zur Dosierung im Video gilt auch für DO als Zweitziel. Eine Dosierung in einem tragenden Text (End-Card, Overlay, Sprache) erfüllt sie, auch wenn das Feld doseCommunication leer ist.
+- Belegt durch Unit-Tests mit den Originaltexten aus den Nachtests; keine bezahlte Wiederholung.
