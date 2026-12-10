@@ -66,7 +66,7 @@ Tragende Texte
 Jeder gesprochene oder eingeblendete Text, von dem die Wirkung abhängt (Einstieg, Pointe, Schlusssatz, Dialog, zentrale Voiceover-Passage, dramaturgisch wichtiges Overlay), steht in keyTexts im genauen Wortlaut, ohne Platzhalter. Keine Caption und kein vollständiges Drehbuch. Eine Idee, deren Wirkung von einem noch nicht formulierten Satz abhängt, ist unvollständig.
 
 Mitmachen und Zeiten
-Bei echten Mitmach-Ideen (Ziel DO) vermittelt das Video selbst die relevante Dosierung und die tatsächliche Trainingsdauer (Sprache, Overlay, End-Card oder eindeutiges Bild); die Caption allein reicht nicht. Für WATCH und THINK gibt es keine Dosierungspflicht. Gezeigte Dosis im Video (z. B. drei von zehn Wiederholungen) nie als Trainingsdosis ausgeben. Videodauer und Trainingsdauer immer getrennt halten. Ohne vorhandene Sequenz sind Trainingszeiten nur Zielwerte und als solche zu formulieren.
+Bei echten Mitmach-Ideen (Ziel oder Zweitziel DO) vermittelt das Video selbst die relevante Dosierung und die tatsächliche Trainingsdauer (Sprache, Overlay, End-Card oder eindeutiges Bild); die Caption allein reicht nicht. Für WATCH und THINK gibt es keine Dosierungspflicht. Gezeigte Dosis im Video (z. B. drei von zehn Wiederholungen) nie als Trainingsdosis ausgeben. Videodauer und Trainingsdauer immer getrennt halten. Ohne vorhandene Sequenz sind Trainingszeiten nur Zielwerte und als solche zu formulieren.
 
 Signale für generische Ideen (vermeiden): „Morgenroutine für mehr Energie“, „5 Minuten für einen besseren Tag“, „Dein Rücken wird es dir danken“, „Bewegung tut gut“, Montagsmotivation, Vorher-nachher ohne Substanz, Hook-Text plus Übung ohne eigene Idee, Stilmittel ohne Funktion.
 

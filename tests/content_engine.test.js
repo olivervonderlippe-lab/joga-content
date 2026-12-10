@@ -128,6 +128,16 @@ await t('Prüfung Weg A: Format, Erzählebenen, tragende Texte, Emoji, Mitmachen
   // echter Widerspruch bleibt erkannt, auch in interner Beschreibung (als Hinweis)
   ok.ideas[0].premise = 'Die komplette Routine dauert 12 Minuten.'; assert.ok(CE.checkIdeas(ok, p, c).perIdea.A.hints.some(h => /Trainingsdauer „12 Minuten“/.test(h)));
   assert.deepEqual(J(CE.timeClaims('5–6 Minuten Routine')).map(x => [x.lo, x.hi, x.kind]), [[300, 360, 'training']]);
+  // Fehlalarme aus dem Nachtest 10.12.2026: Satz entscheidet, nicht das Umfeld
+  assert.deepEqual(J(CE.timeClaims('Das hier waren 40 Sekunden. Die Routine dauert 8,5 Minuten. Die Caption hat den Link.')).map(x => x.kind), ['video', 'training']);
+  assert.deepEqual(J(CE.timeClaims('3–5 Min. / 2–3 Runden')).map(x => [x.lo, x.hi, x.kind]), [[180, 300, 'training']]);
+  assert.deepEqual(J(CE.timeClaims('One Take; die Handgelenke werden auf 10 Sek. gekürzt, das Video endet in der Plank.')).map(x => x.kind), ['abschnitt']);
+  // DO als Zweitziel braucht Dosierung im Video; Dosierung in einem tragenden Text zählt
+  const d2 = fixA('M'); d2.ideas[0].goal = 'THINK'; d2.ideas[0].goal2 = 'DO'; d2.ideas[0].doseChannel = 'keiner'; d2.ideas[0].doseCommunication = '';
+  assert.ok(CE.checkIdeas(d2, p, c).perIdea.A.errors.some(e => /Dosierung/.test(e)), 'Zweitziel DO ohne Dosierung ist ungültig');
+  d2.ideas[0].doseChannel = 'End-Card'; d2.ideas[0].layers = d2.ideas[0].layers.map(l => l.layer === 'Text-Overlay' ? { ...l, use: 'verwendet' } : l);
+  d2.ideas[0].keyTexts = [{ role: 'End-Card', text: 'Die ganze Routine: ' + mins + '–' + (mins + 1) + ' Min. täglich' }];
+  assert.ok(!CE.checkIdeas(d2, p, c).perIdea.A.errors.some(e => /Dosierung/.test(e)), 'Dosierung als End-Card-Text reicht, auch wenn doseCommunication leer ist');
 });
 await t('Prüfung: tragende Texte ausformuliert, keine erfundenen persönlichen Angaben, Produktion aus Profil und Inszenierung', () => {
   const s = base(); const p = CE.resolve({ start: 'bewegung', runId: flow.id }, 'gezielt', s); const c = CE.buildContext(p, s); c.state = s;

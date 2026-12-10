@@ -216,12 +216,26 @@ const CE = (() => {
   // ---------- Zeitangaben semantisch einordnen ----------
   // Spannen bleiben Spannen; Art aus dem Umfeld: Trainingsdauer, Videodauer oder dramaturgischer Abschnitt.
   const TIME = /(\d+(?:[.,]\d+)?)(?:\s*(?:–|-|bis)\s*(\d+(?:[.,]\d+)?))?\s*(Sekunden|Sek\.?|Minuten|Min\.?)(?![a-zäöüß])/gi;
+  // Art einer Zeitangabe: das nächstliegende Signalwort im selben Satz entscheidet (Nachtest 10.12.: „Das hier waren 40 Sekunden.
+  // Die Routine dauert 8,5 Minuten.“ wurde als Trainingsdauer gelesen). Ohne Signal im Satz zählt das nähere Umfeld.
+  const KIND_SIG = [['training', /routine|training|trainier|insgesamt|dauert|mitmach|komplett|ganze[ns]? (übung|sequenz)|echte[ns]?|runden?\b|wiederholung|täglich|pro tag/g],
+    ['video', /video|clip|reel|im film|das hier waren|hier siehst|siehst du hier|was du siehst/g],
+    ['abschnitt', /gekürzt|kürz|ausschnitt|je phase|pro phase|pro übung|je übung|\bje\b|einstellung|sequenzteil|abschnitt/g]];
+  function nearestKind(seg, at) {
+    let best = null;
+    KIND_SIG.forEach(([k, re]) => { re.lastIndex = 0; let m; while ((m = re.exec(seg))) { const d = Math.abs(m.index - at); if (!best || d < best.d) best = { k, d }; } });
+    return best ? best.k : null;
+  }
   function timeClaims(text) {
-    const s = String(text || ''), out = []; let m; TIME.lastIndex = 0;
+    const s = String(text || ''), low = s.toLowerCase(), out = []; let m; TIME.lastIndex = 0;
     while ((m = TIME.exec(s))) {
       const f = /^min/i.test(m[3]) ? 60 : 1, a = parseFloat(m[1].replace(',', '.')) * f, b = m[2] ? parseFloat(m[2].replace(',', '.')) * f : a;
-      const ctx = s.slice(Math.max(0, m.index - 60), m.index + m[0].length + 25).toLowerCase();
-      const kind = /routine|training|trainier|insgesamt|dauert|mitmach|komplett|ganze[ns]? (übung|sequenz)|echte[ns]?/.test(ctx) ? 'training' : /video|clip|reel|im film/.test(ctx) ? 'video' : 'abschnitt';
+      // Satzgrenzen: Punkt, Ausrufe- oder Fragezeichen, Semikolon, Zeilenumbruch, Schrägstrich (nicht Dezimalkomma, nicht „Min.“/„Sek.“)
+      const bound = /(?<!\b(?:min|sek|ca|z\.b|u\.a|bzw))[.!?;\n/](?!\d)/g;
+      let st = 0, en = s.length, x; bound.lastIndex = 0;
+      while ((x = bound.exec(low))) { if (x.index < m.index) st = x.index + 1; else if (x.index >= m.index + m[0].length) { en = x.index; break; } }
+      const kind = nearestKind(low.slice(st, en), m.index - st)
+        || nearestKind(low.slice(Math.max(0, m.index - 60), m.index + m[0].length + 25), Math.min(60, m.index)) || 'abschnitt';
       out.push({ raw: m[0], lo: Math.min(a, b), hi: Math.max(a, b), kind });
     }
     return out;
@@ -289,7 +303,10 @@ const CE = (() => {
       // Vollständigkeit der Pflichtangaben
       ['title', 'principle', 'premise', 'whyWatch', 'integration', 'movementUse', 'promise', 'dramaturgy', 'visual', 'relevance'].forEach(k => { if (!String(I[k] || '').trim()) E('Leeres Feld: ' + k); });
       // Mitmachen: Dosis und Trainingsdauer im Video
-      if (I.goal === 'DO' && (!IN_VIDEO.includes(I.doseChannel) || !String(I.doseCommunication || '').trim())) E('Mitmach-Idee vermittelt Dosierung und Trainingsdauer nicht im Video');
+      // gilt auch, wenn DO das zweite Ziel ist; die Angabe darf im Feld doseCommunication oder in einem tragenden Text stehen
+      const isDO = I.goal === 'DO' || I.goal2 === 'DO';
+      const doseInTexts = kt.some(k => ['Overlay', 'End-Card', 'Schlusssatz', 'Dialog', 'Voiceover', 'Einstieg', 'Pointe'].includes(k.role) && timeClaims(k.text).some(c => c.kind === 'training'));
+      if (isDO && (!IN_VIDEO.includes(I.doseChannel) || !(String(I.doseCommunication || '').trim() || doseInTexts))) E('Mitmach-Idee vermittelt Dosierung und Trainingsdauer nicht im Video');
       // Verbindliche Vorgaben
       const pr = p.prefs || {}, hardV = (k) => pr[k] && pr[k].hard && pr[k].v != null && pr[k].v !== '' ? pr[k].v : null;
       if (hardV('goal') && I.goal !== hardV('goal')) E('Vorgabe Ziel ' + hardV('goal') + ' nicht erfüllt');
