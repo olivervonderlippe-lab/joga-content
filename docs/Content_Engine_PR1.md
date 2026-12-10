@@ -90,3 +90,17 @@ Aus früheren Angaben, zu bestätigen: Wohnzimmer, draußen/unterwegs, kein Dreh
 - `tests/content_engine.test.js` (15), `tests/content_ai.test.mjs` (7), angepasst `tests/preview_seed.test.mjs`.
 - Browser: `tests/browser/content_engine.py` (34 Prüfungen) mit lokalem KI-Ersatz in `syncserver.mjs` (`/__cestub`).
 - Alle bestehenden Unit- und Browser-Regressionen grün.
+
+## Überarbeitung nach der kreativen Zwischenabnahme (10.12.2026)
+
+Content-Engine-Version danach: `CE1-a+5ba96e60` (Movement Engine unverändert `P1-d+876be5ec`).
+
+- **Idee vor Inszenierung, JOGA-Handschrift, tragende Texte:** Prompt um die fünf Entwicklungsfragen, die Handschrift ohne Vorgabe und ein Verbot von Kalendersprüchen ergänzt. Neue Felder `principle` (tragender Gedanke), `pattern` (dramaturgisches Muster), `keyTexts` (alle tragenden Texte im Wortlaut). Prüfung: Sprache oder Overlay ohne ausformulierten Text, Platzhalter und Wirkung „von einem Satz“ ohne Satz sind Fehler.
+- **Persönliche Angaben:** keine erfundenen Jahreszahlen, Altersangaben oder Erlebnisse; Jahreszahl oder Herkunft in tragenden Texten ist ein Fehler, Altersangaben ein Hinweis.
+- **Mitmachen:** Ziel DO verlangt Vermittlung im Video (`doseChannel` Sprache, Overlay, End-Card oder Bild). Auf Weg B sind Trainingszeiten Zielwerte.
+- **Harte Bewegungsanforderungen:** zusammengesetzte Bedingungen werden zerlegt. Technisch prüfbar nur mit Bibliotheksschlüssel und ohne nicht modellierten Teil; Begriffe wie Hände, Halten, Requisite oder Verschütten sichern zusätzlich ab. Neuer Status „praktische Prüfung erforderlich“.
+- **Zeitangaben:** Spannen bleiben Spannen; Einordnung als Trainingsdauer, Videodauer oder Abschnitt aus dem Umfeld. Hinweis „Video länger als Sequenz“ nur bei Mini Flow ohne gedehnte Wiedergabe.
+- **Produktion:** Schreibweisen vereinheitlicht; Prüfung auch der beschriebenen Inszenierung (Drehteller, Galgen, zweite Kamera, Draufsicht, Kamerakreis); Voraussetzungen in `production` (vorhandenes Equipment, zusätzliches Equipment, zusätzliche Person, praktische Prüfung) mit realistischer Alternative.
+- **Gedächtnis:** sechs Dimensionen je Idee, Status ehrlich („frühere Alternative, nicht verworfen“), erkannte Inszenierungsmuster je Idee und eine Liste häufiger Muster über alle Sequenzen. Ähnlichkeitshinweis über gleiche Muster, Mechanik und Erzählweise statt nur Wortüberschneidung.
+- **Surprise Me:** Ausgangspunkt „FREI“ wählbar; beide Richtungen; seltener verwendete Sequenzen deutlich bevorzugt, ohne starre Rotation; Zufallsimpulse als inhaltliche Ausgangsfelder; gewählte Richtung wird im Lauf dokumentiert.
+- **Laufzeit:** Tokenbudget 14.000 / 20.000, Wartezeit 600 Sek., Anzeige „etwa 3 bis 5 Minuten“. Antwortfelder gestrafft (kürzere Beschreibungen, `hybrid` und `effortNote` entfallen).

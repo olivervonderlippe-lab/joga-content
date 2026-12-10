@@ -37,23 +37,30 @@ await t('Start auflösen: gezielt braucht Ausgangspunkt; Bewegung legt Format ve
   assert.equal(p.videoHard, 45); assert.equal(p.impulse, null); assert.equal(p.seq, LABI.seqKey(flow.result.items));
   const q = CE.resolve({ start: 'idee', text: 'Klappstuhl', format: 'S' }, 'gezielt', s); assert.equal(q.format, 'S'); assert.equal(q.text, 'Klappstuhl');
 });
-await t('Surprise Me: vollständig ignoriert Formular; Vorgaben bleiben im Modus „vorgaben“; Zufallsimpuls; unbenutzte Sequenzen bevorzugt', () => {
+await t('Surprise Me: vollständig ignoriert Formular; beide Richtungen möglich; „frei“ wählbar; seltener verwendete Sequenzen bevorzugt, ohne starre Rotation', () => {
   const s = base();
   const k = CE.resolve({ start: 'idee', text: 'X', prefs: { goal: { v: 'DO', hard: true } }, wish: 'W' }, 'komplett', s, seq([0.1, 0.1, 0.9, 0.3]));
-  assert.equal(k.start, 'bewegung'); assert.equal(k.wish, ''); assert.ok(!k.hard.some(x => x[0] === 'Primäres Ziel')); assert.ok(k.impulse);
-  const f = CE.resolve({}, 'komplett', s, seq([0.9, 0.2, 0.5, 0.5])); assert.equal(f.start, 'frei');
+  assert.equal(k.start, 'bewegung'); assert.equal(k.wish, ''); assert.ok(!k.hard.some(x => x[0] === 'Primäres Ziel')); assert.match(k.impulse, /^Ausgangsfeld: /);
+  assert.match(k.surpriseChoice.direction, /^Weg A/); assert.ok(k.surpriseChoice.runId && k.surpriseChoice.candidates > 1);
+  const f = CE.resolve({}, 'komplett', s, seq([0.9, 0.2, 0.5, 0.5])); assert.equal(f.start, 'frei'); assert.match(f.surpriseChoice.direction, /^Weg B/);
   const v = CE.resolve({ start: 'idee', text: 'Glas', prefs: { goal: { v: 'DO', hard: true } }, wish: 'W' }, 'vorgaben', s); assert.equal(v.start, 'idee'); assert.equal(v.wish, 'W'); assert.ok(v.hard.some(x => x[0] === 'Primäres Ziel'));
-  s.labConceptIndex = runs.filter(r => r.result && r.result.valid && r.id !== moves.id).map(r => ({ id: 'x' + r.id, seq: LABI.seqKey(r.result.items) }));
-  for (let i = 0; i < 5; i++) assert.equal(CE.resolve({}, 'komplett', s, seq([0.1, i / 5, 0.5, 0.5])).runId, moves.id, 'einzige noch unbenutzte Sequenz');
+  const vf = CE.resolve({ start: 'frei', runId: flow.id, prefs: { goal: { v: 'THINK', hard: true } } }, 'vorgaben', s, seq([0.9, 0.5, 0.5, 0.5])); assert.equal(vf.start, 'frei', '„frei“ beim Überraschen: Richtung offen, gewählte Sequenz zählt nicht'); assert.ok(vf.hard.some(x => x[0] === 'Primäres Ziel'));
+  const g = CE.resolve({ start: 'frei' }, 'gezielt', s); assert.equal(g.start, 'frei'); assert.equal(g.surpriseChoice, null);
+  // Gewichtung: dreimal verwendete Sequenz deutlich seltener, aber nicht ausgeschlossen
+  const valid = runs.filter(r => r.result && r.result.valid && r.status !== 'läuft');
+  s.labConceptIndex = valid.filter(r => r.id !== moves.id).flatMap(r => [1, 2, 3].map(i => ({ id: r.id + i, seq: LABI.seqKey(r.result.items) })));
+  let hits = 0, other = 0, n = 0; const rnd = (() => { let x = 7; return () => (x = (x * 9301 + 49297) % 233280) / 233280; })();
+  for (let i = 0; i < 600; i++) { const r = CE.resolve({ start: 'bewegung' }, 'vorgaben', s, rnd); if (!r.runId) continue; n++; if (r.runId === moves.id) hits++; else other++; }
+  assert.ok(hits / n > 0.4, 'unbenutzte Sequenz klar bevorzugt (' + hits + '/' + n + ')'); assert.ok(other > 0, 'keine starre Rotation');
 });
 await t('Kontext Weg A: Sequenz mit Namen und Dosis, Trainings- und Videodauer, Gedächtnis, gleiche Sequenz, Beiträge, Profil mit unbestätigtem Equipment', () => {
   const s = base(); const sq = LABI.seqKey(moves.result.items);
   s.labConceptIndex = [{ id: 'c0', created: '2026-12-08', title: 'Quittung', premise: 'Der Körper stellt eine Rechnung', mechanics: ['Analogie'], seq: sq, alts: [{ t: 'Alt', pr: 'Andere Prämisse', m: ['Test'] }] }];
   const p = CE.resolve({ start: 'bewegung', runId: moves.id }, 'gezielt', s); const c = CE.buildContext(p, s);
   assert.match(c.params.sequence, /^1\. .+ – .+/); assert.ok(c.params.sequence.split('\n').filter(l => /^\d+\./.test(l)).length === moves.result.items.length);
-  assert.ok(c.params.trainLabel && c.params.fullVideoLabel); assert.equal(c.params.memory.length, 1); assert.equal(c.params.sameSeq.length, 2); assert.equal(c.params.pieces.length, 1);
+  assert.ok(c.params.trainLabel && c.params.fullVideoLabel); assert.equal(c.params.memory.length, 0, 'gleiche Sequenz steht nur im eigenen Abschnitt'); assert.equal(c.params.sameSeq.length, 2); assert.equal(c.params.pieces.length, 1);
   assert.match(c.params.profile, /weitere Insta-Kamera.*\[unbestätigt – nicht einplanen\]/); assert.match(c.params.profile, /DJI Mic 2/);
-  assert.deepEqual(J(c.summary).memory, 1);
+  assert.deepEqual(J(c.summary).sameSeq, 2);
 });
 await t('Lauf Weg A: ein KI-Auftrag, Auftrags-ID vor dem Start gespeichert, Prüfung, Auswahl, Index, Snapshot, Größe und Kosten', async () => {
   const s = base(); const d = deps(s, { json: fixA('F') }); const p = CE.resolve({ start: 'bewegung', runId: flow.id }, 'gezielt', s);
@@ -97,42 +104,91 @@ await t('Fehler: API-Fehler bucht gemeldete Kosten und bricht ab; Zeitüberschre
   assert.equal(r3.status, 'abgebrochen'); assert.equal((r3.stages[1].failed || []).length, 0, 'noch laufender Auftrag wird nicht als Fehlschlag gebucht');
   const d4 = deps(d3.state, { json: fixB() }); const r4 = await CE.resume(r3, d3.state, d4); assert.equal(d4.calls.ki, 0); assert.equal(d4.calls.poll, 1); assert.equal(r4.status, 'fertig');
 });
-await t('Prüfung Weg A: Format, Erzählebenen, Text-Hook ohne Sprache, Emoji, Mitmachen ohne Dosis, Zeitangaben gegen die Sequenz', () => {
+await t('Prüfung Weg A: Format, Erzählebenen, tragende Texte, Emoji, Mitmachen im Video, Zeitangaben semantisch', () => {
   const s = base(); const p = CE.resolve({ start: 'bewegung', runId: moves.id }, 'gezielt', s); const c = CE.buildContext(p, s); c.state = s;
-  const j = fixA('M'); const ideas = j.ideas;
+  const j = fixA('M'); const ideas = j.ideas; const tr = c.snap.trainSec;
   ideas[0].layers = ideas[0].layers.slice(0, 8); // Stille fehlt
-  ideas[1].textHook = 'Kopf hoch 😀'; // Emoji
-  ideas[2].textHook = 'Text'; // Text bei bewusst textfreier Idee
-  ideas[3].doseCommunication = null; ideas[3].textHook = 'In 3 Minuten fertig.'; // DO ohne Dosis, falsche Zeit
+  ideas[1].keyTexts = [{ role: 'Einstieg', text: 'Kopf hoch 😀' }]; // Emoji
+  ideas[2].keyTexts = [{ role: 'Schlusssatz', text: 'Text' }]; // Text bei bewusst textfreier Idee
+  ideas[3].doseChannel = 'keiner'; ideas[3].keyTexts = [{ role: 'Einstieg', text: 'In 3 Minuten Routine fertig.' }]; // DO ohne Vermittlung im Video, falsche Trainingsdauer
   const chk = CE.checkIdeas(j, p, c);
   assert.ok(chk.perIdea.A.errors.some(e => /Stille/.test(e)));
   assert.ok(chk.perIdea.B.errors.some(e => /Emoji/.test(e)));
   assert.ok(chk.perIdea.C.errors.some(e => /Sprache und Text-Overlay bewusst nicht/.test(e)));
-  assert.ok(chk.perIdea.D.errors.some(e => /Mitmach-Idee/.test(e))); assert.ok(chk.perIdea.D.errors.some(e => /Zeitangabe „3 Minuten“/.test(e)));
+  assert.ok(chk.perIdea.D.errors.some(e => /nicht im Video/.test(e))); assert.ok(chk.perIdea.D.errors.some(e => /Trainingsdauer „3 Minuten“/.test(e)));
   const wrong = fixA('F'); const c2 = CE.checkIdeas(wrong, p, c); assert.ok(c2.perIdea.A.errors.some(e => /passt nicht zur Sequenz/.test(e)));
+  // Fehlalarme der Abnahme: Spannen, Abschnittslängen, Video bei Daily Moves
+  const ok = fixA('M'); const mins = Math.floor(tr / 60);
+  ok.ideas[3].keyTexts = [{ role: 'Einstieg', text: 'Einmal mitmachen.' }, { role: 'End-Card', text: 'Die ganze Routine dauert ' + mins + '–' + (mins + 1) + ' Minuten.' }];
+  ok.ideas[1].dramaturgy = 'Erst 15 Sek. Detail, dann 20 Sek. Totale.'; ok.ideas[1].videoSec = 40;
+  const c3 = CE.checkIdeas(ok, p, c);
+  assert.ok(!c3.perIdea.D.errors.length, 'Spanne mit passender Trainingsdauer ist kein Fehler: ' + c3.perIdea.D.errors.join('; '));
+  assert.ok(!c3.perIdea.B.hints.some(h => /Abschnitt|Zeitangabe/.test(h)), 'Abschnittslängen innerhalb des Videos sind kein Hinweis');
+  assert.ok(!JSON.stringify(c3).includes('länger als der Flow'), 'Hinweis nur für Mini Flow');
+  // echter Widerspruch bleibt erkannt, auch in interner Beschreibung (als Hinweis)
+  ok.ideas[0].premise = 'Die komplette Routine dauert 12 Minuten.'; assert.ok(CE.checkIdeas(ok, p, c).perIdea.A.hints.some(h => /Trainingsdauer „12 Minuten“/.test(h)));
+  assert.deepEqual(J(CE.timeClaims('5–6 Minuten Routine')).map(x => [x.lo, x.hi, x.kind]), [[300, 360, 'training']]);
 });
-await t('Prüfung: verbindliche Vorgaben werden geprüft, Präferenzen nicht; Videodauer im Formatrahmen; Gedächtnis-Hinweise', () => {
-  const s = base(); s.labConceptIndex = [{ id: 'old', title: 'Flur', premise: 'Die Sequenz wird im schmalen Flur gefilmt, die Wände rahmen jede Bewegung.', textHook: 'Mein strengster Kritiker.' }];
+await t('Prüfung: tragende Texte ausformuliert, keine erfundenen persönlichen Angaben, Produktion aus Profil und Inszenierung', () => {
+  const s = base(); const p = CE.resolve({ start: 'bewegung', runId: flow.id }, 'gezielt', s); const c = CE.buildContext(p, s); c.state = s;
+  const j = fixA('F');
+  j.ideas[0].layers = j.ideas[0].layers.map(l => l.layer === 'Gesprochene Sprache' ? { ...l, use: 'verwendet' } : l); j.ideas[0].dramaturgy = 'Am Ende sagt Oliver einen Satz.'; j.ideas[0].keyTexts = [];
+  j.ideas[1].keyTexts = [{ role: 'Einstieg', text: 'Baujahr: 1968. Wartung: täglich.' }];
+  j.ideas[2].keyTexts = []; j.ideas[2].layers = j.ideas[2].layers.map(l => l.layer === 'Text-Overlay' ? { ...l, use: 'verwendet' } : l); j.ideas[2].dramaturgy = 'Am Ende eine Einblendung mit [Pointe].';
+  j.ideas[3].equipment = ['NEEWER 80W Bi-Color COB Videolicht', 'Neewer 90cm Parabol-Softbox']; j.ideas[3].visual = 'Kamera auf einem Drehteller, Draufsicht von oben.';
+  const chk = CE.checkIdeas(j, p, c);
+  assert.ok(chk.perIdea.A.errors.some(e => /kein tragender Text ausformuliert/.test(e)));
+  assert.ok(chk.perIdea.B.errors.some(e => /Unbestätigte persönliche Angabe/.test(e)));
+  assert.ok(chk.perIdea.C.errors.some(e => /nicht ausformuliert|kein tragender Text/.test(e)));
+  const h = chk.perIdea.D.hints.join(' | ');
+  assert.ok(!/80W|Softbox/.test(h), 'Schreibweisen vereinheitlicht: ' + h); assert.match(h, /Drehteller/); assert.match(h, /Draufsicht: Halterung/);
+  j.ideas[3].production = { needs: ['zusätzliches Equipment'], note: 'Drehteller und Überkopfhalterung', alternative: 'Seitliche Totale' };
+  assert.ok(!CE.checkIdeas(j, p, c).perIdea.D.hints.some(x => /Drehteller|Draufsicht/.test(x)), 'offen ausgewiesene Voraussetzung ist kein Hinweis mehr');
+});
+await t('Prüfung: verbindliche Vorgaben geprüft, Präferenzen nicht; Formatrahmen; Gedächtnis erkennt gleiche Muster auch bei anderer Wortwahl', () => {
+  const s = base(); s.labConceptIndex = [{ id: 'old', title: 'Kompass', premise: 'Der Körper dreht sich wie eine Nadel.', principle: 'Körper als Kompass', f: ['Draufsicht'], keyTexts: ['Mein strengster Kritiker.'], mechanics: ['Analogie'], narrative: 'Visuelle Geschichte' }];
   const p = CE.resolve({ start: 'bewegung', runId: flow.id, prefs: { goal: { v: 'THINK', hard: true }, tone: { v: 'Provokant', hard: false } } }, 'gezielt', s);
   const c = CE.buildContext(p, s); c.state = s; const j = fixA('F'); j.ideas[2].videoSec = 150;
+  j.ideas[0].visual = 'Kamera von oben, Vogelperspektive auf den Flur.'; j.ideas[0].mechanics = ['Analogie']; j.ideas[0].narrative = 'Visuelle Geschichte';
   const chk = CE.checkIdeas(j, p, c);
-  assert.ok(chk.perIdea.A.errors.some(e => /Vorgabe Ziel THINK/.test(e))); assert.ok(!chk.perIdea.C.errors.some(e => /Vorgabe Ziel/.test(e)), 'C ist THINK');
+  assert.ok(chk.perIdea.A.errors.some(e => /Vorgabe Ziel THINK/.test(e))); assert.ok(!chk.perIdea.C.errors.some(e => /Vorgabe Ziel/.test(e)));
   assert.ok(!JSON.stringify(chk).includes('Provokant'), 'Präferenz ist keine Prüfregel');
   assert.ok(chk.perIdea.C.errors.some(e => /außerhalb des Formatrahmens/.test(e)));
-  assert.ok(chk.perIdea.A.hints.some(e => /Ähnlich zu früherem Konzept „Flur“/.test(e))); assert.ok(chk.perIdea.B.hints.some(e => /Identischer Hook/.test(e)));
+  assert.ok(chk.perIdea.A.hints.some(e => /Ähnlich zu früherer Idee „Kompass“: .*Draufsicht/.test(e)), chk.perIdea.A.hints.join(' | '));
+  assert.ok(chk.perIdea.B.hints.some(e => /Identischer Text/.test(e)));
 });
-await t('Bewegungsanforderung Weg B: Ausschluss technisch prüfbar mit Katalogumfang, Requisite nur fachlich, nie bestätigt ohne Lauf; nicht erfüllbar wird ungültig', () => {
+await t('Gedächtnis: sechs Dimensionen, Status ehrlich (Alternative nicht verworfen), wiederkehrende Muster über Sequenzen', () => {
+  const s = base();
+  s.labConceptIndex = [1, 2, 3].map(i => ({ id: 'c' + i, created: '2026-12-0' + i, seq: 'x' + i, title: 'T' + i, premise: 'P' + i, principle: 'Gedanke ' + i, experience: 'Erlebnis ' + i, mechanics: ['Reduktion'], narrative: 'Beobachtung', visualShort: 'von oben', pattern: 'Schlusssatz', f: ['Draufsicht', 'Stille Bewegung plus ein Satz'], editorial: i === 3 ? 'verworfen' : 'offen',
+    alts: [{ t: 'A' + i, pc: 'Alt ' + i, pr: 'Alt', m: ['Kontrast'], n: 'Test', v: 'nah', pt: 'Wendung', f: ['Draufsicht'] }] }));
+  const m = CE.memoryOf(s, 'x1');
+  assert.match(m.memory[0], /Gedanke 3 \| Erlebnis: Erlebnis 3 \| Reduktion, Beobachtung \| Inszenierung: von oben \| Muster: Schlusssatz \[von Oliver verworfen\]/);
+  assert.ok(m.sameSeq.some(l => /\[frühere Alternative, nicht verworfen\]/.test(l))); assert.ok(!m.memory.some(l => /T1:/.test(l)), 'gleiche Sequenz steht separat');
+  assert.deepEqual(m.patterns, ['Draufsicht (6× in den letzten Läufen)', 'Stille Bewegung plus ein Satz (3× in den letzten Läufen)']);
+  const prompt = CE.buildContext({ start: 'frei', hard: [], soft: [] }, s).params; assert.equal(prompt.patterns.length, 2);
+});
+await t('Bewegungsanforderung Weg B: zusammengesetzte Bedingungen zerlegt, nicht modellierte Teile nie technisch prüfbar, praktisch prüfbar getrennt', () => {
   const s = base(); const p = CE.resolve({ start: 'visuell', text: 'Wasserglas', format: 'M' }, 'gezielt', s); const c = CE.buildContext(p, s); c.state = s;
-  const j = fixB(); j.ideas.forEach(i => { i.format = 'M'; i.videoSec = 30; });
-  const chk = CE.checkIdeas(j, p, c); const need = chk.perIdea.A.need;
-  assert.deepEqual(need.hard.map(h => h.status), ['offen', 'fachliche Bestätigung erforderlich']); assert.equal(need.hard[0].check, 'technisch prüfbar'); assert.equal(need.hard[1].check, 'nur fachlich bestätigbar');
-  assert.ok(need.pool > 8); assert.match(need.poolNote, /PR 1b/); assert.ok(!JSON.stringify(chk).includes('technisch bestätigt'));
-  const all = fixB(); all.ideas.forEach(i => { i.format = 'M'; i.videoSec = 30; i.movementNeed.hard = ['hand', 'knie', 'spruenge', 'umkehr', 'rueckbeuge', 'balance'].map(k => ({ text: k, type: 'ausschluss', excl: k })); });
-  const c2 = CE.checkIdeas(all, p, c); assert.ok(c2.perIdea.A.need.pool != null);
-  if (c2.perIdea.A.need.pool < 8) { assert.equal(c2.perIdea.A.status, 'ungültig'); assert.ok(c2.perIdea.A.need.hard.some(h => h.status === 'nicht erfüllt')); }
+  // der Fall aus der Abnahme: eine Anforderung, vom KI-Typ als Ausschluss markiert
+  const need = { character: 'kontrolliert', props: ['Wasserglas'], hard: [{ text: 'Beide Hände müssen durchgehend das Glas halten – kein Handstütz', type: 'ausschluss', excl: 'hand' }, { text: 'Nichts verschütten', type: 'praktisch', excl: null }, { text: 'Keine Sprünge', type: 'ausschluss', excl: 'spruenge' }, { text: 'Kein Handstütz', type: 'ausschluss', excl: 'hand' }], soft: [] };
+  const n = CE.classifyNeed(need, 'M');
+  assert.deepEqual(n.hard.map(h => [h.text, h.status, h.check]), [
+    ['kein Handstütz', 'offen', 'technisch prüfbar'],
+    ['Beide Hände müssen durchgehend das Glas halten – kein Handstütz', 'fachliche Bestätigung erforderlich', 'nur fachlich bestätigbar'],
+    ['Nichts verschütten', 'praktische Prüfung erforderlich', 'erst praktisch überprüfbar'],
+    ['Keine Sprünge', 'offen', 'technisch prüfbar'],
+    ['Kein Handstütz', 'offen', 'technisch prüfbar']]);
+  assert.ok(n.hard[0].derived && n.hard[1].split); assert.ok(!JSON.stringify(n).includes('technisch bestätigt'));
+  // Requisite als Typ, aber Ausschluss-Typ mit Requisitenwort ohne Schlüssel
+  const n2 = CE.classifyNeed({ character: 'x', props: [], hard: [{ text: 'Hände frei für das Tablett', type: 'position' }, { text: 'Kein Handstütz am Boden', type: 'ausschluss', excl: null }], soft: [] }, 'M');
+  assert.deepEqual(n2.hard.map(h => h.status), ['fachliche Bestätigung erforderlich', 'fachliche Bestätigung erforderlich']);
+  const j = fixB(); j.ideas.forEach(i => { i.format = 'M'; i.videoSec = 30; i.movementNeed = need; });
+  const chk = CE.checkIdeas(j, p, c); assert.ok(chk.perIdea.A.hints.some(h => /zerlegt/.test(h))); assert.ok(chk.perIdea.A.need.pool > 8);
+  const nc = CE.classifyNeed({ character: 'x', hard: [{ text: 'Kein Handstütz', type: 'ausschluss', excl: 'hand' }], soft: [] }, 'ZZ'); assert.equal(nc.pool, 0); assert.equal(nc.hard[0].status, 'nicht erfüllt');
   const none = J(STUB); none.ideas.forEach(i => { i.format = 'M'; i.videoSec = 30; }); assert.ok(CE.checkIdeas(none, p, c).perIdea.A.errors.includes('Bewegungsanforderung fehlt'));
-  // künstlich: Katalog zu klein → nicht erfüllt, Idee ungültig
-  const nc = CE.classifyNeed({ character: 'x', hard: [{ text: 'x', type: 'ausschluss', excl: 'hand' }], soft: [] }, 'ZZ'); assert.equal(nc.pool, 0); assert.equal(nc.hard[0].status, 'nicht erfüllt');
+  // Trainingszeit ohne Sequenz ist ein Zielwert
+  const zb = fixB(); zb.ideas.forEach(i => { i.format = 'M'; i.videoSec = 30; }); zb.ideas[0].keyTexts = [{ role: 'End-Card', text: '8 Minuten Routine.' }]; zb.ideas[0].layers = zb.ideas[0].layers.map(l => l.layer === 'Text-Overlay' ? { ...l, use: 'verwendet' } : l);
+  assert.ok(CE.checkIdeas(zb, p, c).perIdea.A.hints.some(h => /Zielwert/.test(h)));
 });
 await t('Auswahl: technisch ungültige KI-Wahl wird nicht angezeigt, nächste gültige im Ranking, transparent vermerkt', () => {
   const j = fixA('F'); const chk = { perIdea: { A: { status: 'ungültig' }, B: { status: 'gültig' }, C: { status: 'gültig mit Hinweisen' }, D: { status: 'gültig' } } };

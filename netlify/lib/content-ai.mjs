@@ -22,7 +22,7 @@ Sprache (wo Sprache überhaupt vorkommt)
 
 Verbindliche redaktionelle Regeln
 - Keine Esoterik, keine Kalendersprüche, keine austauschbaren Motivationsfloskeln, keine erzwungene Motivation.
-- Keine erfundenen persönlichen Erfahrungen von Oliver. Persönliches nur als Vorschlag, den er selbst bestätigen muss, und nie als Tatsache formuliert.
+- Keine erfundenen persönlichen Daten, Jahreszahlen, Altersangaben, Erfahrungen, Erlebnisse oder biografischen Details von Oliver. Nur bestätigte Angaben verwenden, und nur wenn die Idee sie braucht. Keine erzwungene Alterskommunikation.
 - Keine unbelegten Gesundheits- oder Wirkungsversprechen (kein „löst“, „heilt“, „entgiftet“, „Faszien lösen“). Einordnung statt Versprechen.
 - Keine irreführenden Einstiege und kein Clickbait: Was der Einstieg verspricht, muss der Beitrag einlösen.
 - Keine Behauptungen über Algorithmen, Trends, Plattformen, Musikrechte oder Equipment-Spezifikationen.
@@ -56,9 +56,21 @@ Qualitätsmaßstab (Referenzen zeigen die Bandbreite, sie sind KEINE Vorlagen; n
 „Die menschliche Wasserwaage“ (ein wassergefülltes, bruchsicheres Gefäß macht sichtbar, wie kontrolliert eine Sequenz ausgeführt wird; das offene Ergebnis erzeugt Spannung; der One Take macht das Experiment nachvollziehbar). „Der menschliche Zollstock“ (Analogie wird zum spielerischen Beweglichkeitstest). „Der Wackeldackel“ (ungewöhnliches Gegenüber einer lockeren Routine). „Die Schreibtisch-Quittung“ (der Körper stellt nach dem Arbeitstag eine Rechnung, die Routine begleicht sie). „Flugmodus“ (ruhige Stretch-Routine als Gegenpol zur Reizüberflutung). „Fold / Unfold“ (Sequenz als bewegliche Skulptur, reduziertes Licht, statische Kamera, One Take, bewusst ohne Text).
 Was diese Beispiele gemeinsam haben: ein konkreter, filmbarer Kern; die Mechanik erzeugt das Zuschauererlebnis; die filmische Umsetzung folgt aus der Idee.
 
+Idee vor Inszenierung
+Eine Draufsicht, Slow Motion, ein Split Screen, eine Nahaufnahme oder ein einzelner Satz sind für sich noch keine Idee. Prüfe jede Idee beim Entwickeln: (1) Was ist der tragende Gedanke oder das eigenständige visuelle Prinzip? (2) Warum ist das für einen Zuschauer interessant? (3) Welche Funktion hat die Bewegung? (4) Wie wird der Gedanke filmisch erlebbar? (5) Welche konkreten Elemente tragen die Wirkung? Eine andere Kameraperspektive macht aus derselben Prämisse keine neue Idee. Reine Bewegungskunst und textfreie Konzepte sind zulässig; ihr tragender Gedanke darf rein visuell, choreografisch oder rhythmisch sein. Eine Prämisse braucht keine Botschaft, Pointe oder Lebensweisheit.
+
+JOGA-Handschrift ohne Vorgabe
+Auch ohne Vorgabe soll man JOGA erkennen: eigene Beobachtungen aus dem Alltag, überraschende Analogien, Perspektivwechsel, trockener Humor, relevante Gedanken über Bewegung und Körper. Ästhetische, funktionale, persönliche, humorvolle und rein visuelle Konzepte sind gleichberechtigt; keine Humorquote. Keine Lebensweisheiten und Kalendersprüche (z. B. Sätze nach dem Muster „Der Körper weiß …“, „Wer … , der …“).
+
+Tragende Texte
+Jeder gesprochene oder eingeblendete Text, von dem die Wirkung abhängt (Einstieg, Pointe, Schlusssatz, Dialog, zentrale Voiceover-Passage, dramaturgisch wichtiges Overlay), steht in keyTexts im genauen Wortlaut, ohne Platzhalter. Keine Caption und kein vollständiges Drehbuch. Eine Idee, deren Wirkung von einem noch nicht formulierten Satz abhängt, ist unvollständig.
+
+Mitmachen und Zeiten
+Bei echten Mitmach-Ideen (Ziel DO) vermittelt das Video selbst die relevante Dosierung und die tatsächliche Trainingsdauer (Sprache, Overlay, End-Card oder eindeutiges Bild); die Caption allein reicht nicht. Für WATCH und THINK gibt es keine Dosierungspflicht. Gezeigte Dosis im Video (z. B. drei von zehn Wiederholungen) nie als Trainingsdosis ausgeben. Videodauer und Trainingsdauer immer getrennt halten. Ohne vorhandene Sequenz sind Trainingszeiten nur Zielwerte und als solche zu formulieren.
+
 Signale für generische Ideen (vermeiden): „Morgenroutine für mehr Energie“, „5 Minuten für einen besseren Tag“, „Dein Rücken wird es dir danken“, „Bewegung tut gut“, Montagsmotivation, Vorher-nachher ohne Substanz, Hook-Text plus Übung ohne eigene Idee, Stilmittel ohne Funktion.
 
-Produktion: überwiegend Solo-Produktion mit dem genannten Profil. Unbestätigtes Equipment nie als verfügbar einplanen. Keine Drohnen, Kranfahrten oder Crew, wenn das Profil es nicht hergibt. Unpräzise Empfehlungen wie „cinematisch filmen“ reichen nicht.
+Produktion: Standard ist Solo-Produktion mit dem genannten Profil. Unbestätigtes Equipment gilt als nicht vorhanden. Eine Kamera, die sich um Oliver bewegt, braucht bei Solo-Dreh eine zweite Person oder Technik, die nicht im Profil steht; eine echte Draufsicht braucht eine Halterung, die nicht im Profil steht. Ambitionierte Ideen sind erlaubt, wenn du die Voraussetzungen in production offen benennst (vorhandenes Equipment, zusätzliches Equipment, zusätzliche Person, praktische Prüfung) und, wo möglich, eine realistische Alternative nennst, die den kreativen Kern erhält. Unpräzise Empfehlungen wie „cinematisch filmen“ reichen nicht.
 
 Zuständigkeit: Die Movement Engine verantwortet die Bewegung. Du veränderst nie die tatsächliche Trainingsroutine oder ihre Dosierung und erklärst nie Bewegungen für technisch gültig. Für den Film darfst du Ausschnitte wählen, die Schnittreihenfolge ändern, Wiederholungen verkürzt zeigen, Bewegungsphasen als Einstieg nutzen und Perspektiven entwickeln.
 
@@ -88,7 +100,7 @@ Leite je Idee eine strukturierte Bewegungsanforderung (movementNeed) für die Mo
 Ausgangsidee: ${p.text}
 Format: ${p.format ? FMT[p.format] : 'frei (wähle je Idee das passendste der drei Formate)'}
 Nimm die Ausgangsidee ernst, aber entwickle sie weiter: vier unterschiedliche Interpretationen, nicht viermal dieselbe. Leite je Idee eine strukturierte Bewegungsanforderung (movementNeed) für die Movement Engine ab.`
-        : `Ausgangspunkt: frei (Surprise Me). Es gibt noch keine Bewegungssequenz. Finde selbst überraschende, für JOGA relevante Ausgangspunkte: Beobachtungen, Gegenstände, Situationen, Analogien, visuelle Aufgaben.
+        : `Ausgangspunkt: frei. Es gibt noch keine Bewegungssequenz. Entwickle selbst eigenständige Ausgangsgedanken: Beobachtungen aus dem Alltag, Gegenstände, Situationen, Analogien, Fragen über Bewegung, oder visuelle Aufgaben (eine konkrete filmische Herausforderung für die Bewegung). Die vier Ideen dürfen von unterschiedlichen Ausgangsgedanken kommen.
 Format: ${p.format ? FMT[p.format] : 'frei (wähle je Idee das passendste der drei Formate; nicht alle gleich)'}
 Leite je Idee eine strukturierte Bewegungsanforderung (movementNeed) für die Movement Engine ab.`;
   const hard = (p.hard || []).map(x => x[0] + ': ' + x[1]);
@@ -105,9 +117,10 @@ ${p.impulse ? 'Zufallsimpuls (Surprise Me, kreativer Ausgangspunkt, darf verworf
 Produktionsprofil (Solo-Produktion, wenn nichts anderes steht):
 ${p.profile}
 
-Kreatives Gedächtnis
-Frühere Konzepte der Content Engine (Prämissen nicht als neue Idee ausgeben; gleiche Mechanik ist erlaubt, wenn das Erlebnis grundlegend anders ist):
+Kreatives Gedächtnis (je Eintrag: tragender Gedanke | Zuschauererlebnis | Mechanik und Erzählweise | Inszenierung | dramaturgisches Muster | Status). „Frühere Alternative“ heißt: nicht ausgewählt, aber nicht verworfen. Nur „von Oliver verworfen“ ist verworfen.
+Wiederhole keinen tragenden Gedanken und kein Zuschauererlebnis in neuer Verpackung. Eine bewusste Weiterentwicklung einer früheren Idee ist erlaubt, wenn du sie in risks als solche benennst.
 ${lines(p.memory)}
+${(p.patterns || []).length ? 'Zuletzt häufig verwendete Muster (nur einsetzen, wenn sie für die Idee wirklich nötig sind):\n' + lines(p.patterns) + '\n' : ''}
 ${(p.sameSeq || []).length ? 'Bereits entwickelte Interpretationen GENAU DIESER Sequenz (bewusst anders denken, keine dieser Prämissen wiederholen):\n' + lines(p.sameSeq) + '\n' : ''}Bisherige Beiträge im Produktionsplan (Titel/Hooks, nicht wiederholen):
 ${lines(p.pieces)}
 
@@ -115,10 +128,12 @@ Vorgehen
 1. obvious: Benenne 2 bis 4 naheliegende Ideen, die jeder Fitness-Account zu diesem Ausgangspunkt machen würde, und verwirf sie.
 2. ideas: Genau vier Grundideen (key A, B, C, D). Sie müssen sich im Zuschauererlebnis unterscheiden, nicht nur im Text: unterschiedliche Mechanik oder Erzählweise UND unterschiedliche filmische Umsetzung oder visuelle Ausdrucksform. Mindestens eine Idee darf ohne gesprochene Sprache und ohne Text-Overlay auskommen, wenn sie dadurch stärker wird; erzwinge das aber nicht. Keine Idee ist eine Hook-Variante einer anderen.
    Für jede Idee: konkreter, filmbarer Kern; warum jemand das sehen, ausprobieren oder darüber nachdenken will; Relevanz für JOGA; wie sich Mechanik, Erzählweise, Tonalität und filmische Umsetzung gegenseitig verstärken; welche Rolle die Bewegung spielt; welches Versprechen der Einstieg gibt und wie es eingelöst wird; alle neun Erzählebenen bewusst entschieden (verwendet oder bewusst nicht verwendet, mit kurzer Begründung).
-   ${p.start === 'bewegung' ? 'Die Routine bleibt unverändert. Beschreibe in movementUse, welche Ausschnitte, Reihenfolge im Schnitt oder verkürzten Wiederholungen der Film zeigt. movementNeed = null.' : 'movementNeed: was die Movement Engine liefern muss (Charakter, Ausgangs- und Endposition, Bereiche, Raum, Requisiten). Harte Anforderungen nur, wenn die Idee ohne sie nicht funktioniert; Ausschlüsse mit dem passenden Schlüssel (hand = kein Handstütz, knie = keine kniende Position, spruenge, umkehr, rueckbeuge = keine intensive Rückbeuge, balance). Behaupte nie, dass eine Bewegung die Anforderung erfüllt.'}
+   ${p.start === 'bewegung' ? 'Die Routine bleibt unverändert. Beschreibe in movementUse, welche Ausschnitte, Reihenfolge im Schnitt oder verkürzten Wiederholungen der Film zeigt. movementNeed = null.' : 'movementNeed: was die Movement Engine liefern muss (Charakter, Ausgangs- und Endposition, Bereiche, Raum, Requisiten). Harte Anforderungen nur, wenn die Idee ohne sie nicht funktioniert. Jede harte Anforderung ist EINE einzeln prüfbare Bedingung: zerlege zusammengesetzte Anforderungen (Beispiel einer Requisite in den Händen: „kein Handstütz“ als ausschluss mit Schlüssel hand, „beide Hände halten durchgehend die Requisite“ als requisite, „nichts fällt herunter“ als praktisch). Ausschluss-Schlüssel: hand = kein Handstütz, knie = keine kniende Position, spruenge, umkehr, rueckbeuge = keine intensive Rückbeuge, balance. Trainingszeiten sind hier Zielwerte. Behaupte nie, dass eine Bewegung die Anforderung erfüllt.'}
    videoSec: vorgeschlagene Videodauer in Sekunden innerhalb des Formatrahmens${p.videoHard ? ' (verbindlich ' + p.videoHard + ' Sek.)' : ''}.
-   textHook nur, wenn der Einstieg tatsächlich Sprache oder Text verwendet (dann genauer Wortlaut, ohne Emojis und Hashtags), sonst null.
-3. selection: Wähle die überzeugendste Idee, nicht die sicherste. Kriterien: Originalität, Relevanz, Markenpassung, Machbarkeit mit dem Profil, Vorgaben, Einlösbarkeit des Einstiegs. Begründe ehrlich, auch was gegen die anderen spricht.`;
+   principle: der tragende Gedanke oder das visuelle Prinzip in einem Satz. pattern: das dramaturgische Muster in wenigen Wörtern.
+   keyTexts: alle tragenden Texte im Wortlaut (ohne Emojis und Hashtags); leer nur, wenn die Idee ohne Sprache und Text auskommt.
+   production: Voraussetzungen ehrlich einordnen, bei Bedarf mit realistischer Alternative.
+3. selection: Wähle die überzeugendste Idee. Kriterien: Eigenständigkeit, JOGA-Handschrift, Relevanz für das Content-Ziel (ein DO-Konzept ohne verständliche Mitmach-Vermittlung erfüllt DO nicht), kreative Integration, tatsächliche Ausarbeitung der tragenden Elemente, Produktionsrealismus, Vorgaben. Bevorzuge nicht automatisch reduzierte, einfache oder ästhetische Konzepte und nichts, nur weil es ungewöhnlich aussieht. Begründe ehrlich, auch was gegen die anderen spricht.`;
 }
 
 const S = { type: 'string' };
@@ -135,29 +150,32 @@ const IDEA = {
     whyWatch: { type: 'string', description: 'Warum jemand das sehen, ausprobieren oder darüber nachdenken will, 1–2 Sätze' },
     goal: { type: 'string', enum: ['WATCH', 'DO', 'THINK'] }, goal2: { type: ['string', 'null'], enum: ['WATCH', 'DO', 'THINK', null] },
     mechanics: { type: 'array', minItems: 1, maxItems: 3, items: S }, narrative: S, tone: S,
-    filmic: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { device: S, function: { type: 'string', description: 'Welche Funktion das Stilmittel für die Idee hat' } }, required: ['device', 'function'] } },
+    filmic: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { device: S, function: { type: 'string', description: 'Funktion für die Idee, ein Satz' } }, required: ['device', 'function'] } },
     expression: { type: 'string', description: 'Visuelle Ausdrucksform, z. B. REDUCED, REAL, ATHLETIC, PLAYFUL, ARTISTIC, PERSONAL oder eigene' },
-    integration: { type: 'string', description: 'Wie sich Mechanik, Erzählweise, Tonalität und filmische Umsetzung gegenseitig verstärken' },
+    integration: { type: 'string', description: 'Ein Satz: wie sich Mechanik, Erzählweise, Tonalität und filmische Umsetzung gegenseitig verstärken' },
     movementUse: { type: 'string', description: 'Welche Rolle die Bewegung spielt; bei vorhandener Sequenz: Ausschnitte, Schnittreihenfolge, verkürzte Wiederholungen' },
     opening: { type: 'object', properties: { kind: { type: 'string', enum: ['visuell', 'sprachlich', 'Text', 'akustisch', 'Bewegung'] }, description: S }, required: ['kind', 'description'] },
-    promise: { type: 'string', description: 'Was der Einstieg verspricht und wie der Beitrag es einlöst' },
+    promise: { type: 'string', description: 'Ein Satz: was der Einstieg verspricht und wie der Beitrag es einlöst' },
     dramaturgy: { type: 'string', description: 'Dramaturgisches Prinzip und Ablauf in 2–3 Sätzen' },
     visual: { type: 'string', description: 'Konkretes Bild: Ort, Licht, Perspektive, Kamerahöhe; mit dem Profil umsetzbar' },
-    layers: { type: 'array', minItems: 9, maxItems: 9, items: { type: 'object', properties: { layer: { type: 'string', enum: LAYERS }, use: { type: 'string', enum: ['verwendet', 'bewusst nicht verwendet'] }, how: { type: 'string', description: 'kurz: wie oder warum nicht' } }, required: ['layer', 'use', 'how'] } },
-    textHook: { type: ['string', 'null'], description: 'Wortlaut, nur wenn der Einstieg Sprache oder Text nutzt' },
-    doseCommunication: { type: ['string', 'null'], description: 'Bei DO: wie Dosierung und tatsächliche Trainingsdauer vermittelt werden' },
+    layers: { type: 'array', minItems: 9, maxItems: 9, items: { type: 'object', properties: { layer: { type: 'string', enum: LAYERS }, use: { type: 'string', enum: ['verwendet', 'bewusst nicht verwendet'] }, how: { type: 'string', description: 'höchstens 10 Wörter' } }, required: ['layer', 'use', 'how'] } },
+    principle: { type: 'string', description: 'Tragender Gedanke oder visuelles Prinzip in einem Satz' },
+    pattern: { type: 'string', description: 'Dramaturgisches Muster in wenigen Wörtern' },
+    keyTexts: { type: 'array', items: { type: 'object', properties: { role: { type: 'string', enum: ['Einstieg', 'Pointe', 'Schlusssatz', 'Dialog', 'Voiceover', 'Overlay', 'End-Card'] }, text: { type: 'string', description: 'Genauer Wortlaut' }, when: { type: 'string', description: 'Wo im Video, kurz' } }, required: ['role', 'text'] } },
+    doseCommunication: { type: ['string', 'null'], description: 'Bei DO: wie Dosierung und tatsächliche Trainingsdauer im Video vermittelt werden' },
+    doseChannel: { type: 'string', enum: ['Sprache', 'Overlay', 'End-Card', 'Bild', 'keiner'] },
     videoSec: { type: 'number' },
-    effort: { type: 'string', enum: ['QUICK', 'CREATIVE', 'SIGNATURE'] }, effortNote: S,
+    effort: { type: 'string', enum: ['QUICK', 'CREATIVE', 'SIGNATURE'] },
+    production: { type: 'object', properties: { needs: { type: 'array', items: { type: 'string', enum: ['vorhandenes Equipment', 'zusätzliches Equipment', 'zusätzliche Person', 'praktische Prüfung'] } }, note: { type: 'string', description: 'Was konkret nötig ist' }, alternative: { type: ['string', 'null'], description: 'Realistische Alternative, die den Kern erhält' } }, required: ['needs', 'note'] },
     props: SA, equipment: { type: 'array', items: S, description: 'Nur aus dem Produktionsprofil' },
-    relevance: { type: 'string', description: 'Relevanz für JOGA' },
-    risks: { type: 'string', description: 'Was die Idee schwächen könnte, ehrlich' },
-    hybrid: { type: ['string', 'null'], description: 'Nur Hinweis: Potenzial für eine spätere Kombination mit einem Mini Statement oder anderem Format' },
+    relevance: { type: 'string', description: 'Relevanz für JOGA, ein Satz' },
+    risks: { type: 'string', description: 'Was die Idee schwächen könnte, ehrlich; bewusste Weiterentwicklung früherer Ideen hier benennen' },
     movementNeed: { type: ['object', 'null'], properties: {
       character: S, start: { type: ['string', 'null'] }, end: { type: ['string', 'null'] }, regions: SA, space: { type: ['string', 'null'] }, props: SA,
-      hard: { type: 'array', items: { type: 'object', properties: { text: S, type: { type: 'string', enum: ['ausschluss', 'requisite', 'position', 'raum', 'equipment', 'charakter', 'ebene', 'sonstiges'] }, excl: { type: ['string', 'null'], enum: ['hand', 'knie', 'spruenge', 'umkehr', 'rueckbeuge', 'balance', null] } }, required: ['text', 'type'] } },
+      hard: { type: 'array', items: { type: 'object', properties: { text: S, type: { type: 'string', enum: ['ausschluss', 'requisite', 'praktisch', 'position', 'raum', 'equipment', 'charakter', 'ebene', 'sonstiges'] }, excl: { type: ['string', 'null'], enum: ['hand', 'knie', 'spruenge', 'umkehr', 'rueckbeuge', 'balance', null] } }, required: ['text', 'type'] } },
       soft: SA }, required: ['character', 'hard', 'soft'] },
   },
-  required: ['key', 'format', 'title', 'premise', 'whyWatch', 'goal', 'mechanics', 'narrative', 'tone', 'filmic', 'expression', 'integration', 'movementUse', 'opening', 'promise', 'dramaturgy', 'visual', 'layers', 'textHook', 'videoSec', 'effort', 'props', 'equipment', 'relevance', 'risks', 'movementNeed'],
+  required: ['key', 'format', 'title', 'principle', 'premise', 'whyWatch', 'goal', 'mechanics', 'narrative', 'tone', 'filmic', 'expression', 'integration', 'movementUse', 'opening', 'promise', 'dramaturgy', 'pattern', 'visual', 'layers', 'keyTexts', 'doseChannel', 'videoSec', 'effort', 'production', 'props', 'equipment', 'relevance', 'risks', 'movementNeed'],
 };
 export const CE_SCHEMAS = {
   ceExplore: {
@@ -170,8 +188,8 @@ export const CE_SCHEMAS = {
     required: ['obvious', 'ideas', 'selection'],
   },
 };
-const MAXTOK = { ceExplore: 9000 };
-const MAXTOK_RETRY = 16000;
+const MAXTOK = { ceExplore: 14000 };
+const MAXTOK_RETRY = 20000;
 
 // Schema-Prüfung (Pflichtfelder, Typen, Arrays, Aufzählungen); bewusst eigene Kopie, damit dieses Modul unabhängig versioniert ist
 const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : typeof v === x && !Array.isArray(v));
@@ -197,7 +215,7 @@ export async function runContent(type, params, { key, fetchImpl = fetch } = {}) 
   const t0 = Date.now();
   const first = await once(type, params, { key, fetchImpl, maxTokens: MAXTOK[type] });
   if (!(first.status === 'error' && first.stage === 'abgeschnitten')) return { ...first, ms: Date.now() - t0, usageParts: first.usage ? [{ note: '', usage: first.usage }] : [] };
-  const second = await once(type, params, { key, fetchImpl, maxTokens: Math.max(MAXTOK_RETRY, (MAXTOK[type] || 0) * 2) });
+  const second = await once(type, params, { key, fetchImpl, maxTokens: MAXTOK_RETRY });
   const parts = [first.usage && { note: 'abgeschnitten', usage: first.usage }, second.usage && { note: 'Wiederholung nach Abschneiden', usage: second.usage }].filter(Boolean);
   return { ...second, ms: Date.now() - t0, usage: addUsage(first.usage, second.usage), usageParts: parts, truncRetry: true, firstError: first.error };
 }

@@ -40,6 +40,14 @@ await t('Abgeschnitten → genau ein zweiter Versuch, beide Anfragen getrennt au
   const k = await runContent('ceExplore', {}, { key: '' }); assert.equal(k.stage, 'konfiguration');
   const u = await runContent('ceUnbekannt', {}, { key: 'k' }); assert.equal(u.stage, 'anfrage');
 });
+await t('Abnahme-Korrekturen im Prompt: Idee vor Inszenierung, Handschrift, tragende Texte, keine erfundenen Angaben, Solo-Produktion, Muster, Status früherer Alternativen, Tokenbudget', async () => {
+  const p = cePrompt('ceExplore', { start: 'frei', profile: '', memory: ['X [frühere Alternative, nicht verworfen]'], patterns: ['Draufsicht (6× in den letzten Läufen)'], pieces: [] });
+  const all = CE_RULES + CE_BRAND + p;
+  ['Idee vor Inszenierung', 'JOGA-Handschrift ohne Vorgabe', 'keyTexts', 'Jahreszahlen', 'Solo-Produktion', 'Zuletzt häufig verwendete Muster', 'nicht verworfen', 'visuelle Aufgaben', 'einzeln prüfbare Bedingung', 'Caption allein reicht nicht'].forEach(w => assert.ok(all.includes(w), w));
+  assert.ok(!/Klappstuhl macht auf|Schattendreher|Der Faden|Hände voll|Gebrauchsanweisung|Kompass|Alles unter Kontrolle/.test(all), 'keine Favoriten aus der Abnahme als Muster im Prompt');
+  const tok = []; let n = 0; await runContent('ceExplore', {}, { key: 'k', fetchImpl: async (u, o) => { tok.push(JSON.parse(o.body).max_tokens); n++; return n === 1 ? reply({}, { stop_reason: 'max_tokens' }) : reply(stub); } });
+  assert.deepEqual(tok, [14000, 20000]);
+});
 await t('Backup und Restore enthalten Konzepte, Konzeptindex und Bewegungs-Snapshots unverändert', async () => {
   const doc = { v: 1, content: [], reels: [], labConcepts: [{ id: 'ce-1', ideas: stub.ideas }], labConceptIndex: [{ id: 'ce-1', premise: 'x' }], labMoveSnaps: { 'r:s': { key: 'r:s', items: [{ id: 'a', n: 'A', d: '5 Sek.' }] } } };
   const raw = JSON.stringify(doc); const b = buildBackup({ raw, entry: { etag: 'e', metadata: { rev: 3 } }, env: 'test', kind: 'manual', now: new Date('2026-12-09T20:00:00Z'), app: {} });

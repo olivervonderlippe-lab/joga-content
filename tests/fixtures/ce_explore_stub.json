@@ -6,14 +6,12 @@
  "ideas": [
   {
    "goal2": null,
-   "hybrid": null,
    "movementNeed": null,
    "doseCommunication": null,
    "props": [],
    "equipment": [
     "iPhone Duo"
    ],
-   "effortNote": "ein Setup",
    "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
    "key": "A",
    "format": "F",
@@ -90,14 +88,23 @@
      "how": "trägt die Idee"
     }
    ],
-   "textHook": null,
    "videoSec": 60,
    "effort": "CREATIVE",
-   "relevance": "Zeigt Bewegung als Qualität, nicht als Leistung."
+   "relevance": "Zeigt Bewegung als Qualität, nicht als Leistung.",
+   "principle": "Der enge Raum macht sichtbar, wie viel Platz Bewegung braucht.",
+   "pattern": "kontinuierlicher Aufbau",
+   "keyTexts": [],
+   "doseChannel": "keiner",
+   "production": {
+    "needs": [
+     "vorhandenes Equipment"
+    ],
+    "note": "Ein Setup im Wohnzimmer",
+    "alternative": null
+   }
   },
   {
    "goal2": "DO",
-   "hybrid": null,
    "movementNeed": null,
    "doseCommunication": null,
    "props": [
@@ -106,7 +113,6 @@
    "equipment": [
     "iPhone Duo"
    ],
-   "effortNote": "ein Setup",
    "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
    "key": "B",
    "format": "F",
@@ -182,21 +188,35 @@
      "how": "würde die Idee überladen"
     }
    ],
-   "textHook": "Mein strengster Kritiker.",
    "videoSec": 45,
    "effort": "QUICK",
-   "relevance": "Humor ohne Anti-Yoga-Pointe."
+   "relevance": "Humor ohne Anti-Yoga-Pointe.",
+   "principle": "Ein stummer Zuschauer bewertet jede Bewegung.",
+   "pattern": "kontinuierlicher Aufbau",
+   "keyTexts": [
+    {
+     "role": "Einstieg",
+     "text": "Mein strengster Kritiker.",
+     "when": "Anfang"
+    }
+   ],
+   "doseChannel": "keiner",
+   "production": {
+    "needs": [
+     "vorhandenes Equipment"
+    ],
+    "note": "Ein Setup im Wohnzimmer",
+    "alternative": null
+   }
   },
   {
    "goal2": null,
-   "hybrid": null,
    "movementNeed": null,
    "doseCommunication": null,
    "props": [],
    "equipment": [
     "iPhone Duo"
    ],
-   "effortNote": "ein Setup",
    "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
    "key": "C",
    "format": "F",
@@ -272,21 +292,29 @@
      "how": "würde die Idee überladen"
     }
    ],
-   "textHook": null,
    "videoSec": 30,
    "effort": "CREATIVE",
-   "relevance": "Bewegung als Beobachtung."
+   "relevance": "Bewegung als Beobachtung.",
+   "principle": "Die Hände erzählen die Ebenen der Sequenz.",
+   "pattern": "kontinuierlicher Aufbau",
+   "keyTexts": [],
+   "doseChannel": "keiner",
+   "production": {
+    "needs": [
+     "vorhandenes Equipment"
+    ],
+    "note": "Ein Setup im Wohnzimmer",
+    "alternative": null
+   }
   },
   {
    "goal2": null,
-   "hybrid": null,
    "movementNeed": null,
    "doseCommunication": "Dosis als Overlay je Bewegung, Trainingsdauer am Anfang.",
    "props": [],
    "equipment": [
     "iPhone Duo"
    ],
-   "effortNote": "ein Setup",
    "risks": "Wirkt nur, wenn das Licht sauber sitzt.",
    "key": "D",
    "format": "F",
@@ -362,10 +390,26 @@
      "how": "würde die Idee überladen"
     }
    ],
-   "textHook": "Einmal mitmachen.",
    "videoSec": 60,
    "effort": "QUICK",
-   "relevance": "Nützlich."
+   "relevance": "Nützlich.",
+   "principle": "Mitmachen in einer Minute.",
+   "pattern": "kontinuierlicher Aufbau",
+   "keyTexts": [
+    {
+     "role": "Einstieg",
+     "text": "Einmal mitmachen.",
+     "when": "Anfang"
+    }
+   ],
+   "doseChannel": "Overlay",
+   "production": {
+    "needs": [
+     "vorhandenes Equipment"
+    ],
+    "note": "Ein Setup im Wohnzimmer",
+    "alternative": null
+   }
   }
  ],
  "selection": {

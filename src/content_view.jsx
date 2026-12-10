@@ -13,7 +13,7 @@ async function ceKi(type, params, jobId) {
 }
 // Ergebnis eines Auftrags abfragen (auch nach Unterbrechung). Startet nie einen neuen Auftrag.
 async function cePoll(jobId, type, opts = {}) {
-  const t0 = Date.now(), limit = opts.timeoutMs || 420000;
+  const t0 = Date.now(), limit = opts.timeoutMs || 600000;
   while (Date.now() - t0 < limit) {
     await labSleep(opts.pollMs || 2000);
     let rec;
@@ -28,8 +28,8 @@ const ceDeps = (save) => ({ ki: ceKi, poll: (id) => cePoll(id, 'ceExplore'), sav
 // Speichern mit Herkunftsmarkierung (Testumgebung) wie bei den Movement-Läufen; Konzept, Index und Bewegungs-Snapshot in einem Schritt
 const ceSaver = (update) => (r0) => { const r = r0 && !r0.env && LABI.testMark().env ? { ...r0, ...LABI.testMark() } : r0; update(s => CE.store(s, r)); };
 const ceKb = (b) => b == null ? '–' : b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(2).replace('.', ',') + ' MB' : (b / 1024).toFixed(1).replace('.', ',') + ' KB';
-const CE_START = [['bewegung', 'MIT BEWEGUNG'], ['idee', 'EIGENE IDEE'], ['visuell', 'VISUELLE AUFGABE']];
-const CE_START_NAME = { bewegung: 'Bewegung → Content', idee: 'Eigene Idee', visuell: 'Visuelle Aufgabe', frei: 'Surprise Me (frei)' };
+const CE_START = [['bewegung', 'MIT BEWEGUNG'], ['idee', 'EIGENE IDEE'], ['visuell', 'VISUELLE AUFGABE'], ['frei', 'FREI']];
+const CE_START_NAME = { bewegung: 'Bewegung → Content', idee: 'Eigene Idee', visuell: 'Visuelle Aufgabe', frei: 'Freier Ausgangsgedanke' };
 const ceTechCol = (st) => ({ gültig: 'var(--ok)', 'gültig mit Hinweisen': LAB_PROV_COL.abgeleitet, ungültig: LAB_PROV_COL.offen })[st]; // erst beim Rendern (LAB_PROV_COL kommt aus lab_view.jsx)
 
 function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
@@ -69,6 +69,7 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
       {(form.start === 'idee' || form.start === 'visuell') && <textarea data-ce-text rows={3} style={{ width: '100%', marginTop: 4 }} value={form.text} onChange={e => f('text', e.target.value)}
         placeholder={form.start === 'idee' ? 'Idee, Beobachtung, Analogie oder Hook, z. B. „Mein Körper ist wie ein alter Klappstuhl“' : 'Visuelle Aufgabe, z. B. „Eine Sequenz mit einem vollen Wasserglas in beiden Händen“'} />}
       {form.start !== 'bewegung' && <><div className="meta">Format</div><div className="row wrap" style={{ margin: '4px 0' }}><Tag on={form.format == null} onClick={() => f('format', null)}>frei</Tag>{LP_FORMATS.map(([v, l]) => <Tag key={v} on={form.format === v} onClick={() => f('format', v)}>{l}</Tag>)}</div></>}
+      {form.start === 'frei' && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Frei: Gezielt entwickelt die Engine eigene Ausgangsgedanken oder visuelle Aufgaben. Beim Überraschen ist die Richtung offen (vorhandene Bewegung oder eigener Ausgangsgedanke).</div>}
       {selRun && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Format {labFmtName(selRun.params.format)} (aus der Sequenz). Die Routine bleibt unverändert.</div>}
       <details style={{ marginTop: 6 }} data-ce-options><summary className="meta">Optionen (alles frei, die KI entscheidet offene Punkte)</summary>
         {CE.PREFS.map(([k, l, opts]) => { const e = form.prefs[k]; return <div key={k} data-ce-pref={k}>
@@ -82,7 +83,7 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
         <span data-ce-go><Btn kind="primary" disabled={busy} onClick={() => go('gezielt')}>{busy ? 'Läuft …' : 'Ideen entwickeln'}</Btn></span>
         <span data-ce-vorgaben><Btn disabled={busy} onClick={() => go('vorgaben')}>Überraschen – Vorgaben bleiben</Btn></span>
         <span data-ce-surprise><Btn disabled={busy} onClick={() => go('komplett')}>Vollständig überraschen</Btn></span></div>
-      <div className="hint" style={{ marginTop: 4 }}>Dauer etwa 1 bis 2 Minuten. Die Steuerung läuft in dieser App: Wird sie geschlossen, rechnet der einzelne KI-Auftrag auf dem Server zu Ende, der Lauf wird beim nächsten Öffnen mit „Fortsetzen“ abgeschlossen, ohne neuen Auftrag.</div>
+      <div className="hint" style={{ marginTop: 4 }}>Dauer etwa 3 bis 5 Minuten. Die Steuerung läuft in dieser App: Wird sie geschlossen, rechnet der einzelne KI-Auftrag auf dem Server zu Ende, der Lauf wird beim nächsten Öffnen mit „Fortsetzen“ abgeschlossen, ohne neuen Auftrag.</div>
     </div>
     {stuck.length > 0 && <div className="card slim" data-ce-stuck style={{ marginTop: 8, borderColor: LAB_PROV_COL.abgeleitet }}><b>Unterbrochene Läufe</b>
       {stuck.map(c => <div key={c.id} className="row between" style={{ margin: '4px 0', fontSize: 13 }}><span>{(c.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[c.params.start]} · {c.status === 'läuft' ? 'KI-Auftrag gestartet, Ergebnis noch nicht abgeholt' : 'Abfrage abgebrochen'}</span>
@@ -99,7 +100,8 @@ const ceList = (a) => (a || []).filter(Boolean).join(' · ');
 function CeIdea({ I, c, state, compact }) {
   const chk = ((c.check || {}).perIdea || {})[I.key] || {};
   return <div data-ce-idea={I.key}>
-    <div style={{ fontSize: 14, marginTop: 4 }}><b>Grundidee:</b> {I.premise}</div>
+    {I.principle && <div style={{ fontSize: 14, marginTop: 4 }}><b>Tragender Gedanke:</b> {I.principle}</div>}
+    <div style={{ fontSize: 14, marginTop: 2 }}><b>Grundidee:</b> {I.premise}</div>
     <div style={{ fontSize: 13, marginTop: 2 }}><b>Warum:</b> {I.whyWatch}</div>
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 2 }}>{ceList([(I.mechanics || []).join(' + '), I.narrative, I.tone, I.expression, (I.filmic || []).map(x => x.device).join(' + ')])}</div>
     {!compact && <>
@@ -109,17 +111,18 @@ function CeIdea({ I, c, state, compact }) {
         <div><b>Rolle der Bewegung:</b> {I.movementUse}</div>
         {c.moveRef && <CeSnap c={c} state={state} />}
         {chk.need && <CeNeed need={chk.need} />}
-        {I.doseCommunication && <div><b>Vermittlung von Dosierung und Trainingsdauer:</b> {I.doseCommunication}</div>}</div></details>
+        {(I.doseCommunication || I.doseChannel) && <div><b>Dosierung und Trainingsdauer im Video{I.doseChannel ? ' (' + I.doseChannel + ')' : ''}:</b> {I.doseCommunication || '–'}</div>}</div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="inszenierung"><summary><b>3 · Inszenierung und Dramaturgie</b></summary><div style={{ fontSize: 13 }}>
         <div><b>Einstieg ({I.opening.kind}):</b> {I.opening.description}</div><div><b>Versprechen und Einlösung:</b> {I.promise}</div>
-        <div><b>Dramaturgie:</b> {I.dramaturgy}</div><div><b>Bild:</b> {I.visual}</div>
+        <div><b>Dramaturgie:</b> {I.dramaturgy}{I.pattern ? ' (Muster: ' + I.pattern + ')' : ''}</div><div><b>Bild:</b> {I.visual}</div>
         <div><b>Filmische Mittel:</b> {(I.filmic || []).map((x, i) => <div key={i}>· {x.device}: {x.function}</div>)}</div>
         <div data-ce-layers><b>Erzählebenen:</b> {(I.layers || []).map(l => <div key={l.layer}>{l.use === 'verwendet' ? '● ' : '○ '}{l.layer}: {l.how}</div>)}</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="plan"><summary><b>4 · Dreh- und Schnittplan</b></summary><div style={{ fontSize: 13 }}>
         <div>Aufwand: {I.effort}{I.effortNote ? ' – ' + I.effortNote : ''}</div><div>Equipment: {(I.equipment || []).join(', ') || '–'} · Requisiten: {(I.props || []).join(', ') || '–'}</div>
+        {I.production && <div data-ce-production><b>Voraussetzungen:</b> {(I.production.needs || []).join(', ') || '–'}{I.production.note ? ' – ' + I.production.note : ''}{I.production.alternative ? <div><b>Realistische Alternative:</b> {I.production.alternative}</div> : null}</div>}
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der vollständige Dreh- und Schnittplan mit Zeitachse entsteht beim Weiterentwickeln (PR 2).</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="text"><summary><b>5 · Text und Gestaltung</b></summary><div style={{ fontSize: 13 }}>
-        <div><b>Text-Hook:</b> {I.textHook ? '„' + I.textHook + '“' : 'keiner (bewusst ohne Text- oder Spracheinstieg)'}</div>
+        <div data-ce-keytexts><b>Tragende Texte:</b> {(I.keyTexts || []).length ? (I.keyTexts || []).map((k, i) => <div key={i}>{k.role}{k.when ? ' (' + k.when + ')' : ''}: „{k.text}“</div>) : (I.textHook ? '„' + I.textHook + '“' : 'keine (Idee ohne Sprache und Text)')}</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Caption, Overlays und Cover folgen mit dem vollständigen Konzept (PR 2).</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="pruefung"><summary><b>6 · Qualitätsprüfung</b></summary><div style={{ fontSize: 13 }}>
         <div style={{ color: ceTechCol(chk.status) }}>Technisch: {chk.status}</div>
@@ -136,10 +139,10 @@ function CeSnap({ c, state }) {
     {snap.items.map((x, i) => <div key={i}>{i + 1}. {x.n} – {x.d}</div>)}</div>;
 }
 function CeNeed({ need }) {
-  const col = { offen: undefined, 'technisch bestätigt': 'var(--ok)', 'fachliche Bestätigung erforderlich': LAB_PROV_COL.abgeleitet, 'nicht erfüllt': LAB_PROV_COL.offen };
+  const col = { offen: undefined, 'technisch bestätigt': 'var(--ok)', 'fachliche Bestätigung erforderlich': LAB_PROV_COL.abgeleitet, 'praktische Prüfung erforderlich': LAB_PROV_COL.abgeleitet, 'nicht erfüllt': LAB_PROV_COL.offen };
   return <div data-ce-need style={{ marginTop: 4 }}><b>Bewegungsanforderung an die Movement Engine</b>
     <div>Charakter: {need.character}{need.start ? ' · Start: ' + need.start : ''}{need.end ? ' · Ende: ' + need.end : ''}{(need.regions || []).length ? ' · Bereiche: ' + need.regions.join(', ') : ''}{need.space ? ' · Raum: ' + need.space : ''}{(need.props || []).length ? ' · Requisiten: ' + need.props.join(', ') : ''}</div>
-    {(need.hard || []).map((h, i) => <div key={i} data-ce-req={h.status}>Hart: {h.text} <span style={{ color: col[h.status] }}>· {h.status === 'offen' ? 'offen, Prüfung mit dem Movement-Lauf' : h.status}</span> <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>({h.check}{h.note ? '; ' + h.note : ''})</span></div>)}
+    {(need.hard || []).map((h, i) => <div key={i} data-ce-req={h.status}>Hart{h.derived ? ' (abgeleitet)' : ''}: {h.text} <span style={{ color: col[h.status] }}>· {h.status === 'offen' ? 'offen, Prüfung mit dem Movement-Lauf' : h.status}</span> <span className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>({h.check}{h.note ? '; ' + h.note : ''})</span></div>)}
     {(need.soft || []).length > 0 && <div>Weich: {need.soft.join(' · ')}</div>}
     {need.poolNote && <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>{need.poolNote}</div>}
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der Movement-Lauf für diese Richtung folgt mit PR 3. Harte Anforderungen werden nie stillschweigend zu Wünschen.</div></div>;
@@ -151,7 +154,7 @@ function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
   const now = () => new Date().toISOString();
   const snap = c.moveRef ? ((state.labMoveSnaps || {})[c.moveRef.snap] || CE.snapFor(state, c.moveRef.runId)) : null;
   return <div className="card" data-ce-concept={c.id} style={{ marginTop: 8 }}>
-    {c.status === 'läuft' && <div data-ce-running>Läuft: {(c.stages || []).filter(s => s.status === 'fertig').map(s => s.name).join(', ') || 'Start'} … (ein KI-Auftrag, etwa 1–2 Min.)</div>}
+    {c.status === 'läuft' && <div data-ce-running>Läuft: {(c.stages || []).filter(s => s.status === 'fertig').map(s => s.name).join(', ') || 'Start'} … (ein KI-Auftrag, etwa 3–5 Min.)</div>}
     {c.status === 'abgebrochen' && <div data-ce-error style={{ color: LAB_PROV_COL.offen }}>Abgebrochen: {c.error}{onRetry && <> <span data-ce-retry><Btn small disabled={busy} onClick={onRetry}>{(c.stages || []).some(s => s.error && ['zeit', 'netz'].includes(s.error.stage)) ? 'Ergebnis erneut abfragen' : 'Erneut versuchen (neuer KI-Auftrag, neue Kosten)'}</Btn></span></>}</div>}
     {I && <>
       <div className="hook" data-ce-title>{I.title}</div>
@@ -193,7 +196,8 @@ function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
         <div><b>Gesamt: {lpSec(c.totalMs)} · {lpCt(c.totalCost || 0)}</b>{c.resumed ? ' · ' + c.resumed + '× fortgesetzt' : ''}</div>
         <div>Content Engine {(c.versions || {}).ce} · Modell {(c.versions || {}).model} · Movement Engine (App) {(c.versions || {}).movement}{c.moveRef ? ' · Sequenz erzeugt mit ' + LABI.engineLabel(c.moveRef.engine) : ''}</div>
         <div>Größe des Datensatzes: {ceKb(c.bytes)}{c.env ? ' · Herkunft: Test' : ''}</div>
-        {c.context && <div>Kontext: {c.context.memory} frühere Konzepte, {c.context.sameSeq} Interpretationen derselben Sequenz, {c.context.pieces} Beiträge aus dem Produktionsplan · Profil: {c.context.profile}{(c.context.hard || []).length ? ' · verbindlich: ' + c.context.hard.map(x => x.join(' ')).join(', ') : ''}{(c.context.soft || []).length ? ' · Präferenz: ' + c.context.soft.map(x => x.join(' ')).join(', ') : ''}{c.context.impulse ? ' · Zufallsimpuls: ' + c.context.impulse : ''}</div>}
+        {c.context && <div>Kontext: {c.context.memory} frühere Konzepte, {c.context.sameSeq} Interpretationen derselben Sequenz, {c.context.pieces} Beiträge aus dem Produktionsplan · Profil: {c.context.profile}{(c.context.hard || []).length ? ' · verbindlich: ' + c.context.hard.map(x => x.join(' ')).join(', ') : ''}{(c.context.soft || []).length ? ' · Präferenz: ' + c.context.soft.map(x => x.join(' ')).join(', ') : ''}{c.context.impulse ? ' · Zufallsimpuls: ' + c.context.impulse : ''}{(c.context.patterns || []).length ? ' · häufige Muster: ' + c.context.patterns.join(', ') : ''}</div>}
+        {c.params.surpriseChoice && <div data-ce-surprise-choice>Surprise Me: {c.params.surpriseChoice.direction}{c.params.surpriseChoice.runId ? ' · Sequenz ' + c.params.surpriseChoice.runId + ' (bisher ' + c.params.surpriseChoice.usedBefore + '× verwendet, ' + c.params.surpriseChoice.candidates + ' zur Wahl)' : ''}</div>}
         {c.params.text && <div>Ausgangstext: „{c.params.text}“</div>}
       </div></details>
   </div>;

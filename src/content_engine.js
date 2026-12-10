@@ -83,21 +83,32 @@ const CE = (() => {
   const describe = (snap) => snap.items.map((x, i) => (i + 1) + '. ' + x.n + ' – ' + (x.d || '–') + (snap.trans[i] ? '\n   ↳ ' + snap.trans[i] : '')).join('\n');
 
   // ---------- Start auflösen (gezielt, Überraschen mit Vorgaben, vollständig überraschen) ----------
-  // form: { start: 'bewegung'|'idee'|'visuell'|null, runId, text, format, prefs: { key: { v, hard } }, wish }
+  // form: { start: 'bewegung'|'idee'|'visuell'|'frei'|null, runId, text, format, prefs: { key: { v, hard } }, wish }
+  // 'frei': gezielt = die Engine entwickelt eigene Ausgangsgedanken oder visuelle Aufgaben; beim Überraschen = Richtung offen.
+  const IMPULSES = ['ein Alltagsgegenstand', 'eine Alltagssituation', 'ein Geräusch', 'ein Ort', 'eine Tageszeit', 'ein verbreitetes Missverständnis über Bewegung', 'ein Vergleich aus Handwerk oder Technik', 'eine Beobachtung über Zeit', 'eine Regel, die gebrochen wird', 'ein Gegenstück aus der Natur', 'eine Frage, die man sich beim Bewegen stellt'];
+  const seqUses = (state) => { const u = {}; (state.labConceptIndex || []).forEach(x => { if (x.seq) u[x.seq] = (u[x.seq] || 0) + 1; }); return u; };
+  // Gewichtete Wahl: seltener verwendete Sequenzen sind deutlich wahrscheinlicher, ohne starre Rotation
+  function pickRun(runs, uses, rnd) {
+    const w = runs.map(r => 1 / Math.pow(1 + (uses[LABI.seqKey(r.result.items)] || 0), 2)); const sum = w.reduce((a, b) => a + b, 0);
+    let x = rnd() * sum; for (let i = 0; i < runs.length; i++) { x -= w[i]; if (x <= 0) return runs[i]; } return runs[runs.length - 1];
+  }
   function resolve(form, mode, state, rnd) {
     rnd = rnd || Math.random;
     const src = mode === 'komplett' ? {} : (form || {});
-    const runs = runsOf(state), usedSeq = new Set((state.labConceptIndex || []).map(x => x.seq).filter(Boolean));
-    let start = src.start || null, runId = src.runId || null;
+    const runs = runsOf(state), uses = seqUses(state);
     const surprise = mode !== 'gezielt';
+    let start = src.start || null, runId = src.start === 'bewegung' ? (src.runId || null) : null, choice = null;
+    if (surprise && start === 'frei') start = null;
     if (!start) {
       if (!surprise) return { error: 'Bitte einen Ausgangspunkt wählen.' };
       start = runs.length && rnd() < 0.5 ? 'bewegung' : 'frei';
+      choice = { direction: start === 'bewegung' ? 'Weg A: vorhandene Bewegung → Content' : 'Weg B: eigener Ausgangsgedanke oder visuelle Aufgabe → Bewegungsanforderung' };
     }
     if (start === 'bewegung' && !runId) {
       if (!surprise) return { error: 'Bitte eine Bewegungssequenz wählen.' };
-      const fresh = runs.filter(r => !usedSeq.has(LABI.seqKey(r.result.items)));
-      const r = pick(fresh.length ? fresh : runs, rnd); if (!r) return { error: 'Keine gültige Bewegungssequenz vorhanden.' }; runId = r.id;
+      if (!runs.length) return { error: 'Keine gültige Bewegungssequenz vorhanden.' };
+      const r = pickRun(runs, uses, rnd); runId = r.id;
+      choice = { ...(choice || { direction: 'Weg A: vorhandene Bewegung → Content' }), runId: r.id, usedBefore: uses[LABI.seqKey(r.result.items)] || 0, candidates: runs.length };
     }
     if ((start === 'idee' || start === 'visuell') && !String(src.text || '').trim()) return { error: start === 'idee' ? 'Bitte die Ausgangsidee eintragen.' : 'Bitte die visuelle Aufgabe eintragen.' };
     const run = start === 'bewegung' ? (state.labEngineRuns || []).find(x => x.id === runId) : null;
@@ -110,48 +121,124 @@ const CE = (() => {
       const label = k === 'videoSec' ? e.v + ' Sek.' : Array.isArray(opts[0]) ? ((opts.find(o => o[0] === e.v) || [e.v, e.v])[1]) : e.v;
       (e.hard ? hard : soft).push([l, label]); });
     const pv = (src.prefs || {}).videoSec;
-    const impulse = surprise ? (rnd() < 0.5 ? 'Mechanik ' + pick(MECHANICS, rnd) : 'visuelle Ausdrucksform ' + pick(EXPRESSIONS, rnd)) : null;
+    // Zufallsimpuls als weicher Ausgangspunkt: inhaltliche Felder und Mechaniken, keine bloße Stilvorgabe
+    const impulse = surprise ? ('Ausgangsfeld: ' + pick(IMPULSES, rnd) + (rnd() < 0.5 ? '; Mechanik: ' + pick(MECHANICS, rnd) : '')) : null;
+    if (choice) choice.impulse = impulse;
     return { mode, start, runId: run ? run.id : runId, seq: snap ? snap.seq : null, text: start === 'idee' || start === 'visuell' ? String(src.text).trim() : null,
       format: format || null, prefs: src.prefs || {}, hard, soft, fixed, impulse, wish: mode === 'komplett' ? '' : String(src.wish || '').trim(),
-      videoHard: pv && pv.hard ? +pv.v : null };
+      videoHard: pv && pv.hard ? +pv.v : null, surpriseChoice: choice };
   }
 
-  // ---------- Context Builder (Stufe 1) ----------
+  // ---------- Kreatives Gedächtnis ----------
+  // Merkmale je Idee: tragender Gedanke, Erlebnis, Mechanik, Erzählweise, Inszenierung, dramaturgisches Muster und erkennbare Inszenierungsmuster.
+  const MOTIFS = [['Draufsicht', /draufsicht|vogelperspektive|top ?shot|von oben|überkopf/i], ['Bodenperspektive', /bodenperspektive|kamera (flach )?am boden|froschperspektive/i],
+    ['Detail ohne Gesicht', /extreme nahaufnahme|makro|kein gesicht|nur (die )?hände|ohne gesicht/i], ['Split Screen', /split ?screen|triptychon/i],
+    ['Kamera bewegt sich um die Person', /umkreist|kamerakreis|mitdrehende kamera|kreist um/i], ['Schatten oder Silhouette', /schatten|silhouette/i],
+    ['Rückwärts oder Loop', /rückwärts|nahtlose[rn]? loop/i], ['Boden als Gegenüber', /der boden (hält|zieht|verlangt|gibt|stellt)/i]];
+  const SENTENCE_END = /schlusssatz|ein(en)? (einzigen? )?satz am ende|am ende (sagt|spricht)|einziger satz/i;
+  function motifsOf(I) {
+    const txt = [I.premise, I.principle, I.visual, I.dramaturgy, I.pattern, (I.filmic || []).map(f => f.device).join(' ')].join(' ');
+    const m = MOTIFS.filter(([, re]) => re.test(txt)).map(x => x[0]);
+    if ((I.keyTexts || []).some(k => k.role === 'Schlusssatz') || SENTENCE_END.test(txt)) m.push('Stille Bewegung plus ein Satz');
+    return m;
+  }
+  const memLine = (x, status) => [(x.t || x.title) ? (x.t || x.title) + ':' : '', clip(x.pc || x.principle || x.pr || x.premise, 160), x.ex || x.experience ? '| Erlebnis: ' + clip(x.ex || x.experience, 90) : '',
+    '| ' + [((x.m || x.mechanics) || []).join('/'), x.n || x.narrative].filter(Boolean).join(', '), x.v || x.visualShort ? '| Inszenierung: ' + clip(x.v || x.visualShort, 90) : '',
+    x.pt || x.pattern ? '| Muster: ' + clip(x.pt || x.pattern, 50) : '', '[' + status + ']'].filter(Boolean).join(' ');
   function memoryOf(state, seq) {
     const idx = (state.labConceptIndex || []).slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));
-    const line = (x) => (x.title ? x.title + ': ' : '') + clip(x.premise, 220) + ' [' + [(x.mechanics || []).join('/'), x.narrative, x.expression].filter(Boolean).join(' · ') + ']';
-    const memory = idx.filter(x => x.premise).slice(0, 20).map(line);
-    const sameSeq = seq ? idx.filter(x => x.seq === seq).flatMap(x => [line(x)].concat((x.alts || []).map(a => (a.t ? a.t + ': ' : '') + clip(a.pr, 160) + ' [' + (a.m || []).join('/') + (a.x ? ' · ' + a.x : '') + ']'))) : [];
+    const st = (x) => x.editorial === 'verworfen' ? 'von Oliver verworfen' : x.editorial === 'gespeichert' ? 'von Oliver gespeichert' : x.pickBy === 'nutzer' ? 'von Oliver gewählt' : 'angezeigt';
+    const all = (x) => (x.premise ? [memLine(x, st(x))] : []).concat((x.alts || []).map(a => memLine(a, 'frühere Alternative, nicht verworfen')));
+    const memory = idx.filter(x => x.premise && x.seq !== seq).slice(0, 12).flatMap(x => [memLine(x, st(x))]);
+    const sameSeq = seq ? idx.filter(x => x.seq === seq).flatMap(all) : [];
+    // Wiederkehrende Muster über alle Sequenzen (letzte 30 Läufe, alle Ideen)
+    const cnt = {}; idx.slice(0, 30).forEach(x => [x.f || []].concat((x.alts || []).map(a => a.f || [])).forEach(fs => fs.forEach(f => { cnt[f] = (cnt[f] || 0) + 1; })));
+    const patterns = Object.entries(cnt).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).map(([f, n]) => f + ' (' + n + '× in den letzten Läufen)');
     const pieces = (state.content || []).filter(c => c && (c.title || c.hook)).slice(-30).reverse().map(c => clip([c.title, c.hook && c.hook !== c.title ? '„' + c.hook + '“' : ''].filter(Boolean).join(' – '), 140));
-    return { memory, sameSeq, pieces, hooks: idx.map(x => x.textHook).filter(Boolean).concat((state.content || []).map(c => c && c.hook).filter(Boolean)), premises: idx.flatMap(x => [{ id: x.id, title: x.title, premise: x.premise }].concat((x.alts || []).map(a => ({ id: x.id, title: a.t, premise: a.pr })))) };
+    const ideas = idx.flatMap(x => [{ id: x.id, title: x.title, premise: x.premise, principle: x.principle, m: x.mechanics, n: x.narrative, pt: x.pattern, f: x.f || [] }]
+      .concat((x.alts || []).map(a => ({ id: x.id, title: a.t, premise: a.pr, principle: a.pc, m: a.m, n: a.n, pt: a.pt, f: a.f || [] }))));
+    return { memory, sameSeq, patterns, pieces, hooks: idx.flatMap(x => [x.textHook].concat(x.keyTexts || [])).filter(Boolean).concat((state.content || []).map(c => c && c.hook).filter(Boolean)), ideas };
   }
   function buildContext(p, state) {
     const pf = profileOf(state), snap = p.start === 'bewegung' ? snapFor(state, p.runId) : null;
     const mem = memoryOf(state, snap ? snap.seq : null);
     const params = { start: p.start, format: p.format, text: p.text, hard: p.hard, soft: p.soft, impulse: p.impulse, wish: p.wish, videoHard: p.videoHard, profile: profileText(pf),
-      memory: mem.memory, sameSeq: mem.sameSeq, pieces: mem.pieces };
+      memory: mem.memory, sameSeq: mem.sameSeq, patterns: mem.patterns, pieces: mem.pieces };
     if (snap) Object.assign(params, { level: ['', 'einfach', 'mittel', 'advanced'][snap.level] || '–', sequence: describe(snap), trainLabel: fmtSec(snap.trainSec), fullVideoLabel: fmtSec(snap.videoSec), moveIdea: snap.moveIdea, moveDescription: snap.description });
-    return { params, snap, mem, summary: { memory: mem.memory.length, sameSeq: mem.sameSeq.length, pieces: mem.pieces.length, profile: pf.source + (state.labProfile ? ' (bearbeitet)' : ''), hard: p.hard, soft: p.soft, impulse: p.impulse } };
+    return { params, snap, mem, summary: { memory: mem.memory.length, sameSeq: mem.sameSeq.length, patterns: mem.patterns, pieces: mem.pieces.length, profile: pf.source + (state.labProfile ? ' (bearbeitet)' : ''), hard: p.hard, soft: p.soft, impulse: p.impulse } };
   }
 
   // ---------- Bewegungsanforderung (Weg B) einordnen ----------
-  // Status je harter Anforderung: offen (noch kein Movement-Lauf) | technisch bestätigt | fachliche Bestätigung erforderlich | nicht erfüllt.
-  // Prüfbarkeit: technisch (Bibliothek kennt Ausschluss/Equipment/Raum; Übergabe an die Engine ab PR 1b), nachträglich technisch
-  // (aus dem Ergebnis ableitbar), fachlich (nicht modelliert, nur durch Oliver bestätigbar). Eine KI-Einschätzung bestätigt nie.
-  const CHECK = { ausschluss: 'technisch prüfbar', equipment: 'technisch prüfbar', raum: 'technisch prüfbar', ebene: 'nachträglich technisch prüfbar', position: 'nachträglich technisch prüfbar', requisite: 'nur fachlich bestätigbar', charakter: 'nur fachlich bestätigbar', sonstiges: 'nur fachlich bestätigbar' };
+  // Status je harter Anforderung: offen (noch kein Movement-Lauf) | technisch bestätigt | fachliche Bestätigung erforderlich |
+  // praktische Prüfung erforderlich | nicht erfüllt. Die Prüfbarkeit folgt aus dem, was das System tatsächlich modelliert, nicht aus dem KI-Typ allein:
+  // Ein Ausschluss ist nur technisch prüfbar, wenn er einen Bibliotheksschlüssel hat UND keine weitere, nicht modellierte Bedingung enthält.
+  // Zusätzliche Absicherung: Begriffe wie Hände/Halten/Requisite/Verschütten machen eine Anforderung nie technisch prüfbar.
+  const CHECK = { ausschluss: 'technisch prüfbar', equipment: 'technisch prüfbar', raum: 'technisch prüfbar', ebene: 'nachträglich technisch prüfbar', position: 'nachträglich technisch prüfbar', requisite: 'nur fachlich bestätigbar', charakter: 'nur fachlich bestätigbar', sonstiges: 'nur fachlich bestätigbar', praktisch: 'erst praktisch überprüfbar' };
+  const HOLD = /\b(hält|halten|gehalten|hand|hände|tragen|trägt|requisit|glas|gegenstand|verschütt|fällt|herunter|balancier)/i;
+  const PURE_EXCL = { hand: /^(kein(e)?|ohne)\s+(hand-?stütz|stütz auf den händen|handstütz)/i };
   function classifyNeed(need, format) {
     if (!need) return null;
-    const excl = [...new Set((need.hard || []).map(h => h.excl).filter(k => EXCL[k]))];
+    const props = (need.props || []).map(x => String(x).toLowerCase());
+    const hard = [];
+    (need.hard || []).forEach(h => {
+      const t = String(h.text || ''); let check = CHECK[h.type] || 'nur fachlich bestätigbar', note = null;
+      const mentionsProp = props.some(p => p && t.toLowerCase().includes(p));
+      const extra = HOLD.test(t) && !(h.type === 'ausschluss' && h.excl && PURE_EXCL[h.excl] && PURE_EXCL[h.excl].test(t.trim()) && !/glas|requisit|halten|hält|trag/i.test(t));
+      if (check.startsWith('technisch') || check.startsWith('nachträglich')) {
+        if (h.type === 'ausschluss' && !h.excl) { check = 'nur fachlich bestätigbar'; note = 'Ausschluss ohne Bibliotheksschlüssel'; }
+        else if (extra || mentionsProp) {
+          // zusammengesetzt: technischer Teil bleibt technisch prüfbar, der nicht modellierte Teil wird eigene Bedingung
+          if (h.type === 'ausschluss' && h.excl) hard.push({ text: EXCL[h.excl] || h.text, type: 'ausschluss', excl: h.excl, check: 'technisch prüfbar', status: 'offen', derived: true, from: t });
+          hard.push({ text: t, type: h.type === 'ausschluss' ? 'requisite' : h.type, excl: null, check: 'nur fachlich bestätigbar', status: 'fachliche Bestätigung erforderlich', note: 'Zusammengesetzte Anforderung: enthält eine nicht modellierte Bedingung (Hände, Halten oder Requisite)', split: true });
+          return;
+        }
+      }
+      const status = check === 'nur fachlich bestätigbar' ? 'fachliche Bestätigung erforderlich' : check === 'erst praktisch überprüfbar' ? 'praktische Prüfung erforderlich' : 'offen';
+      hard.push({ ...h, check, status, ...(note ? { note } : {}) });
+    });
+    const excl = [...new Set(hard.map(h => h.excl).filter(k => EXCL[k]))];
     let pool = null;
     if (excl.length && format) { try { pool = LAB.MOVES.filter(m => (m.fmt || []).includes(format) && LAB.excluded(m, { excl }).length === 0).length; } catch (e) { pool = null; } }
     const tooSmall = pool != null && pool < 8;
-    const hard = (need.hard || []).map(h => { const check = CHECK[h.type] || 'nur fachlich bestätigbar';
-      const status = h.type === 'ausschluss' && h.excl && tooSmall ? 'nicht erfüllt' : check === 'nur fachlich bestätigbar' ? 'fachliche Bestätigung erforderlich' : 'offen';
-      return { ...h, check, status, ...(h.type === 'ausschluss' && !h.excl ? { note: 'Ausschluss ohne Bibliotheksschlüssel: nicht technisch prüfbar' } : {}) }; });
+    if (tooSmall) hard.forEach(h => { if (h.excl) h.status = 'nicht erfüllt'; });
     return { ...need, hard, excl, pool, poolNote: pool == null ? null : 'Nach den Ausschlüssen bleiben ' + pool + ' Bewegungen im Katalog für ' + FORMATS[format] + (tooSmall ? ' – zu wenige für eine Sequenz' : '') + '. Übergabe der Ausschlüsse an die Movement Engine folgt mit PR 1b.' };
   }
 
+  // ---------- Zeitangaben semantisch einordnen ----------
+  // Spannen bleiben Spannen; Art aus dem Umfeld: Trainingsdauer, Videodauer oder dramaturgischer Abschnitt.
+  const TIME = /(\d+(?:[.,]\d+)?)(?:\s*(?:–|-|bis)\s*(\d+(?:[.,]\d+)?))?\s*(Sekunden|Sek\.?|Minuten|Min\.?)(?![a-zäöüß])/gi;
+  function timeClaims(text) {
+    const s = String(text || ''), out = []; let m; TIME.lastIndex = 0;
+    while ((m = TIME.exec(s))) {
+      const f = /^min/i.test(m[3]) ? 60 : 1, a = parseFloat(m[1].replace(',', '.')) * f, b = m[2] ? parseFloat(m[2].replace(',', '.')) * f : a;
+      const ctx = s.slice(Math.max(0, m.index - 60), m.index + m[0].length + 25).toLowerCase();
+      const kind = /routine|training|trainier|insgesamt|dauert|mitmach|komplett|ganze[ns]? (übung|sequenz)|echte[ns]?/.test(ctx) ? 'training' : /video|clip|reel|im film/.test(ctx) ? 'video' : 'abschnitt';
+      out.push({ raw: m[0], lo: Math.min(a, b), hi: Math.max(a, b), kind });
+    }
+    return out;
+  }
+  const fits = (v, c) => v != null && v >= c.lo - Math.max(5, c.lo * 0.1) && v <= c.hi + Math.max(5, c.hi * 0.1);
+
+  // ---------- Produktion: Profil und Inszenierung ----------
+  const normGear = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[\s\-–_.]/g, '');
+  const GEAR = [['Drehteller', /drehteller/i], ['Slider', /\bslider/i], ['Drohne', /drohne/i], ['Kran', /\bkran(fahrt)?\b/i], ['Galgen oder Deckenhalterung', /galgen|deckenhalter|überkopf-?(stativ|halterung)|overhead-?(stativ|arm)/i],
+    ['Teleprompter', /teleprompter/i], ['Projektor', /projektor/i], ['Greenscreen', /greenscreen/i], ['Nebelmaschine', /nebelmaschine|\bnebel\b/i], ['zweite Kamera', /zweite kamera|zwei kameras|zweiter kamerablickwinkel gleichzeitig/i]];
+  function productionHints(I, pf) {
+    const h = [], need = ((I.production || {}).needs || []);
+    const has = (n) => need.includes(n);
+    (I.equipment || []).forEach(x => { const nx = normGear(x); const it = (pf.items || []).find(y => { const ny = normGear(y.name); return ny && nx && (ny.includes(nx) || nx.includes(ny)); });
+      if (!it) { if (!has('zusätzliches Equipment')) h.push('Equipment „' + x + '“ nicht im Produktionsprofil'); } else if (!it.ok) h.push('Equipment „' + x + '“ ist unbestätigt'); });
+    const staging = [I.visual, I.dramaturgy, I.movementUse, (I.filmic || []).map(f => f.device + ' ' + f.function).join(' '), (I.production || {}).note].join(' ');
+    GEAR.forEach(([n, re]) => { if (re.test(staging) && !has('zusätzliches Equipment')) h.push('Inszenierung braucht ' + n + ' (nicht im Profil, nicht als zusätzliches Equipment ausgewiesen)'); });
+    const m = motifsOf(I);
+    if (m.includes('Draufsicht') && !has('zusätzliches Equipment') && !has('praktische Prüfung')) h.push('Draufsicht: Halterung nicht im Profil, nicht als Voraussetzung ausgewiesen');
+    if (m.includes('Kamera bewegt sich um die Person') && !has('zusätzliche Person') && !has('zusätzliches Equipment')) h.push('Bewegte Kamera um die Person bei Solo-Dreh: zusätzliche Person oder Technik nicht ausgewiesen');
+    return h;
+  }
+
   // ---------- Deterministische Prüfung der Ideen (Stufe 6a, Ideenebene) ----------
+  const PLACEHOLDER = /\[[^\]]*\]|\.\.\.|…|\bXY\b|\bTODO\b|\btbd\b/i;
+  const IN_VIDEO = ['Sprache', 'Overlay', 'End-Card', 'Bild'];
   function checkIdeas(json, p, ctx) {
     const ideas = (json.ideas || []), out = {}, global = [];
     const keys = ideas.map(i => i.key);
@@ -161,12 +248,15 @@ const CE = (() => {
     const pf = profileOf(ctx.state || {}), snap = ctx.snap;
     ideas.forEach(I => {
       const e = [], h = []; const E = (t) => e.push(t), H = (t) => h.push(t);
+      const kt = I.keyTexts || [], ktText = kt.map(k => k.text).join(' \n ');
       // Format und Bewegungsbezug
       if (p.start === 'bewegung') { if (I.format !== snap.format) E('Format ' + I.format + ' passt nicht zur Sequenz (' + snap.format + ')'); if (I.movementNeed) H('Bewegungsanforderung trotz vorhandener Sequenz (wird ignoriert)'); }
       else if (!I.movementNeed) E('Bewegungsanforderung fehlt');
       if (p.format && I.format !== p.format) E('Format weicht von der Vorgabe ab');
       const vr = VIDEO_RANGE[I.format]; if (vr && (I.videoSec < vr[0] || I.videoSec > vr[1])) E('Videodauer ' + I.videoSec + ' Sek. außerhalb des Formatrahmens ' + vr[0] + '–' + vr[1] + ' Sek.');
-      if (snap && I.videoSec > snap.videoSec + 15) H('Videodauer ' + I.videoSec + ' Sek. länger als die Sequenz in voller Länge (' + Math.round(snap.videoSec) + ' Sek.)');
+      // Mini Flow in Echtzeit: Video länger als die Sequenz nur mit gedehnter Wiedergabe (Slow Motion, Loop, Wiederholung) erklärbar
+      const stretched = /slow ?motion|zeitlupe|loop|zweimal|wiederhol|freeze/i.test([I.dramaturgy, I.movementUse, (I.filmic || []).map(f => f.device).join(' ')].join(' '));
+      if (snap && snap.format === 'F' && I.videoSec > snap.videoSec + 15 && !stretched) H('Videodauer ' + I.videoSec + ' Sek. länger als der Flow in Echtzeit (' + Math.round(snap.videoSec) + ' Sek.), ohne gedehnte Wiedergabe');
       // Erzählebenen: jede bewusst entschieden
       const L = I.layers || []; const missing = LAYERS.filter(x => !L.some(y => y.layer === x));
       if (missing.length) E('Erzählebenen nicht entschieden: ' + missing.join(', '));
@@ -174,14 +264,23 @@ const CE = (() => {
       const use = (x) => (L.find(y => y.layer === x) || {}).use === 'verwendet';
       if (!use('Bewegung')) E('Bewegung als Erzählebene abgewählt – für Bewegungsformate nicht möglich');
       const verbal = use('Gesprochene Sprache') || use('Text-Overlay');
-      const wantsText = ['sprachlich', 'Text'].includes((I.opening || {}).kind);
-      if (wantsText && !I.textHook) E('Sprachlicher Einstieg ohne Wortlaut');
-      if (I.textHook && !verbal) E('Text-Hook, obwohl Sprache und Text-Overlay bewusst nicht verwendet werden');
-      if (I.textHook && EMOJI.test(I.textHook)) E('Emoji im Text-Hook');
-      if (/#\w/.test(I.textHook || '')) E('Hashtag im Text-Hook');
-      // Vollständigkeit der Pflichtangaben (nur, was das Konzept selbst braucht)
-      ['title', 'premise', 'whyWatch', 'integration', 'movementUse', 'promise', 'dramaturgy', 'visual', 'relevance'].forEach(k => { if (!String(I[k] || '').trim()) E('Leeres Feld: ' + k); });
-      if (I.goal === 'DO' && !String(I.doseCommunication || '').trim()) E('Mitmach-Idee ohne Angabe, wie Dosierung und Trainingsdauer vermittelt werden');
+      // Tragende Texte: ausformuliert, ohne Platzhalter, passend zu den Ebenen
+      if (['sprachlich', 'Text'].includes((I.opening || {}).kind) && !kt.some(k => k.role === 'Einstieg')) E('Sprachlicher Einstieg ohne Wortlaut');
+      if (verbal && !kt.length) E('Sprache oder Text-Overlay verwendet, aber kein tragender Text ausformuliert');
+      if (verbal && /satz|pointe|monolog|voiceover|einblendung|sagt|spricht/i.test([I.premise, I.dramaturgy].join(' ')) && !kt.some(k => ['Pointe', 'Schlusssatz', 'Voiceover', 'Dialog', 'Overlay', 'End-Card', 'Einstieg'].includes(k.role))) E('Wirkung hängt von einem Satz ab, der nicht ausformuliert ist');
+      if (kt.length && !verbal) E('Tragender Text, obwohl Sprache und Text-Overlay bewusst nicht verwendet werden');
+      kt.forEach(k => { if (!String(k.text || '').trim() || PLACEHOLDER.test(k.text)) E('Text „' + clip(k.text, 40) + '“ (' + k.role + ') nicht ausformuliert'); });
+      if (EMOJI.test(ktText)) E('Emoji in einem tragenden Text');
+      if (/#\w/.test(ktText)) E('Hashtag in einem tragenden Text');
+      // Persönliche Angaben: nichts erfinden
+      const allTxt = [ktText, I.premise, I.dramaturgy, I.promise].join(' ');
+      if (/\b19[2-9]\d\b|baujahr|jahrgang|geboren/i.test(ktText)) E('Unbestätigte persönliche Angabe (Jahreszahl oder Herkunft) in einem tragenden Text');
+      else if (/\b19[2-9]\d\b|baujahr|jahrgang/i.test(allTxt)) H('Mögliche unbestätigte persönliche Angabe (Jahreszahl)');
+      if (/\b[2-9]\d\s*jahre?\b|\bmit [4-7]\d\b/i.test(allTxt)) H('Altersangabe: nur bestätigt und nur, wenn die Idee sie braucht');
+      // Vollständigkeit der Pflichtangaben
+      ['title', 'principle', 'premise', 'whyWatch', 'integration', 'movementUse', 'promise', 'dramaturgy', 'visual', 'relevance'].forEach(k => { if (!String(I[k] || '').trim()) E('Leeres Feld: ' + k); });
+      // Mitmachen: Dosis und Trainingsdauer im Video
+      if (I.goal === 'DO' && (!IN_VIDEO.includes(I.doseChannel) || !String(I.doseCommunication || '').trim())) E('Mitmach-Idee vermittelt Dosierung und Trainingsdauer nicht im Video');
       // Verbindliche Vorgaben
       const pr = p.prefs || {}, hardV = (k) => pr[k] && pr[k].hard && pr[k].v != null && pr[k].v !== '' ? pr[k].v : null;
       if (hardV('goal') && I.goal !== hardV('goal')) E('Vorgabe Ziel ' + hardV('goal') + ' nicht erfüllt');
@@ -192,30 +291,36 @@ const CE = (() => {
       if (hardV('filmic') && !has((I.filmic || []).map(f => f.device), hardV('filmic'))) E('Vorgabe filmische Umsetzung „' + hardV('filmic') + '“ nicht erfüllt');
       if (hardV('effort') && I.effort !== hardV('effort')) E('Vorgabe Produktionsaufwand ' + hardV('effort') + ' nicht erfüllt');
       if (hardV('videoSec') && +I.videoSec !== +hardV('videoSec')) E('Vorgabe Videodauer ' + hardV('videoSec') + ' Sek. nicht erfüllt');
-      // Zeit- und Dosisangaben gegen die Sequenz (Weg A): öffentliche Texte hart, interne Beschreibung als Hinweis
-      if (snap) {
-        const allowed = [snap.trainSec, snap.videoSec, I.videoSec].concat(snap.items.map(x => { const m = /^(\d+)\s*Sek/.exec(x.d || ''); return m ? +m[1] : null; })).filter(x => x != null);
-        [['textHook', true], ['doseCommunication', true], ['premise', false], ['promise', false], ['dramaturgy', false]].forEach(([k, strict]) => {
-          let claims = []; try { claims = LAB.timeClaims(I[k] || ''); } catch (x) { claims = []; }
-          claims.forEach(c => { if (!allowed.some(v => Math.abs(c.sec - v) <= Math.max(2, v * 0.1))) (strict ? E : H)('Zeitangabe „' + c.raw + '“ (' + k + ') passt nicht zur Sequenz (Training ' + fmtSec(snap.trainSec) + ', Video ' + fmtSec(snap.videoSec) + ')'); });
-        });
-      }
-      // Equipment gegen das Profil
-      (I.equipment || []).forEach(x => { const it = (pf.items || []).find(y => y.name.toLowerCase().includes(String(x).toLowerCase()) || String(x).toLowerCase().includes(y.name.toLowerCase().split(' (')[0]));
-        if (!it) H('Equipment „' + x + '“ nicht im Produktionsprofil'); else if (!it.ok) H('Equipment „' + x + '“ ist unbestätigt'); });
-      // Gedächtnis: Ähnlichkeit zu früheren Konzepten und identische Hooks (Hinweise, keine Sperre)
-      const mem = ctx.mem || { premises: [], hooks: [] };
-      const near = mem.premises.map(m => ({ m, s: similar(I.premise, m.premise) })).filter(x => x.s >= SIM).sort((a, b) => b.s - a.s)[0];
-      if (near) H('Ähnlich zu früherem Konzept „' + (near.m.title || near.m.id) + '“');
-      if (I.textHook && mem.hooks.some(x => normHook(x) === normHook(I.textHook))) H('Identischer Hook wurde schon verwendet');
-      out[I.key] = { errors: e, hints: h, status: e.length ? 'ungültig' : h.length ? 'gültig mit Hinweisen' : 'gültig', need: classifyNeed(I.movementNeed, I.format) };
+      // Zeitangaben semantisch: Trainingsdauer gegen die Sequenz, Videodauer gegen das Video, Abschnitte nur gegen die Videodauer
+      const fields = [['keyTexts', ktText, true], ['doseCommunication', I.doseCommunication, true], ['premise', I.premise, false], ['promise', I.promise, false], ['dramaturgy', I.dramaturgy, false], ['movementUse', I.movementUse, false]];
+      fields.forEach(([k, t, strict]) => timeClaims(t).forEach(c => {
+        const F = strict ? E : H;
+        if (c.kind === 'training') { if (!snap) H('Trainingszeit „' + c.raw + '“ (' + k + ') ist ein Zielwert: die Sequenz existiert noch nicht');
+          else if (!fits(snap.trainSec, c)) F('Trainingsdauer „' + c.raw + '“ (' + k + ') passt nicht zur Sequenz (' + fmtSec(snap.trainSec) + ')'); }
+        else if (c.kind === 'video') { if (!fits(I.videoSec, c)) F('Videodauer „' + c.raw + '“ (' + k + ') passt nicht zur Idee (' + I.videoSec + ' Sek.)'); }
+        else if (c.lo > (I.videoSec || 0) + 5 && !(snap && fits(snap.trainSec, c))) H('Abschnitt „' + c.raw + '“ (' + k + ') länger als das Video (' + I.videoSec + ' Sek.)');
+      }));
+      // Produktion: Profil und beschriebene Inszenierung
+      productionHints(I, pf).forEach(H);
+      // Gedächtnis: gleicher tragender Gedanke oder gleiche Merkmalskombination (Hinweise, keine Sperre)
+      const mem = ctx.mem || { ideas: [], hooks: [] }, mine = motifsOf(I);
+      const near = mem.ideas.map(m => { let s = 0; const why = [];
+        const sp = Math.max(similar(I.principle || I.premise, m.principle || m.premise), similar(I.premise, m.premise)); if (sp >= SIM) { s += 2; why.push('ähnlicher tragender Gedanke'); }
+        const mf = (m.f || []).filter(f => mine.includes(f)); if (mf.length) { s += mf.length; why.push('gleiches Muster: ' + mf.join(', ')); }
+        if ((m.m || [])[0] && (I.mechanics || [])[0] === (m.m || [])[0] && m.n && I.narrative === m.n) { s += 1; why.push('gleiche Mechanik und Erzählweise'); }
+        return { m, s, why }; }).filter(x => x.s >= 2).sort((a, b) => b.s - a.s)[0];
+      if (near) H('Ähnlich zu früherer Idee „' + (near.m.title || near.m.id) + '“: ' + near.why.join('; '));
+      if (kt.some(k => mem.hooks.some(x => normHook(x) === normHook(k.text)))) H('Identischer Text wurde schon verwendet');
+      out[I.key] = { errors: e, hints: h, status: e.length ? 'ungültig' : h.length ? 'gültig mit Hinweisen' : 'gültig', need: classifyNeed(I.movementNeed, I.format), motifs: mine };
       if (out[I.key].need && out[I.key].need.hard.some(x => x.status === 'nicht erfüllt')) { out[I.key].errors.push('Bewegungsanforderung im Katalog nicht erfüllbar'); out[I.key].status = 'ungültig'; }
+      if (out[I.key].need && out[I.key].need.hard.some(x => x.split)) out[I.key].hints.push('Zusammengesetzte Bewegungsanforderung wurde in einzeln prüfbare Bedingungen zerlegt');
+      if (out[I.key].status === 'gültig' && out[I.key].hints.length) out[I.key].status = 'gültig mit Hinweisen';
     });
     // Unterscheidbarkeit der Ideen untereinander (deterministischer Hinweis)
     for (let i = 0; i < ideas.length; i++) for (let j = i + 1; j < ideas.length; j++) {
-      const a = ideas[i], b = ideas[j];
-      const same = (a.mechanics || [])[0] === (b.mechanics || [])[0] && a.narrative === b.narrative && a.expression === b.expression;
-      if (same || similar(a.premise, b.premise) >= SIM) global.push({ level: 'hinweis', text: 'Ideen ' + a.key + ' und ' + b.key + ' sind sich ähnlich' + (same ? ' (gleiche Mechanik, Erzählweise und Ausdrucksform)' : '') });
+      const a = ideas[i], b = ideas[j], ma = out[a.key].motifs, mb = out[b.key].motifs;
+      const shared = ma.filter(x => mb.includes(x));
+      if (similar(a.principle || a.premise, b.principle || b.premise) >= SIM || (shared.length && (a.mechanics || [])[0] === (b.mechanics || [])[0])) global.push({ level: 'hinweis', text: 'Ideen ' + a.key + ' und ' + b.key + ' sind sich ähnlich' + (shared.length ? ' (' + shared.join(', ') + ')' : '') });
     }
     return { perIdea: out, global };
   }
@@ -238,7 +343,7 @@ const CE = (() => {
     const run = snap ? (state.labEngineRuns || []).find(r => r.id === p.runId) : null;
     return { id: 'ce-' + deps.uid(), created: deps.now(), kind: 'concept', status: 'läuft',
       versions: { ce: VERSION, model: MODEL, movement: (typeof LABI !== 'undefined' && LABI.ENGINE_VERSION) || null, movementOfSequence: snap ? snap.engine : null },
-      params: { mode: p.mode, start: p.start, runId: p.runId || null, text: p.text, format: p.format, prefs: p.prefs, hard: p.hard, soft: p.soft, impulse: p.impulse, wish: p.wish, videoHard: p.videoHard },
+      params: { mode: p.mode, start: p.start, runId: p.runId || null, text: p.text, format: p.format, prefs: p.prefs, hard: p.hard, soft: p.soft, impulse: p.impulse, wish: p.wish, videoHard: p.videoHard, ...(p.surpriseChoice ? { surpriseChoice: p.surpriseChoice } : {}) },
       moveRef: snap ? { runId: snap.runId, seq: snap.seq, engine: snap.engine, snap: snap.key, inFullRuns: !!run } : null,
       stages: STAGES.map(name => ({ name, status: 'offen' })), quality: { editorial: { status: 'offen', history: [] } } };
   }
@@ -307,13 +412,18 @@ const CE = (() => {
   const ideaOf = (rec, key) => (rec.ideas || []).find(i => i.key === (key || (rec.pick || {}).key)) || null;
   function indexEntry(rec) {
     const I = ideaOf(rec) || {}, tech = (rec.quality || {}).tech || {};
+    const kt = (I.keyTexts || []), hook = (kt.find(k => k.role === 'Einstieg') || {}).text || I.textHook || null;
     return { id: rec.id, created: rec.created, finishedAt: rec.finishedAt || null, ...(rec.env ? { env: rec.env } : {}), ce: (rec.versions || {}).ce, movement: (rec.versions || {}).movement,
       start: rec.params.start, mode: rec.params.mode, runId: (rec.moveRef || {}).runId || null, seq: (rec.moveRef || {}).seq || null, snap: (rec.moveRef || {}).snap || null,
+      ...(rec.params.surpriseChoice ? { surprise: rec.params.surpriseChoice.direction } : {}),
       status: rec.status, error: rec.error || null, pick: (rec.pick || {}).key || null, pickBy: (rec.pick || {}).by || null,
-      format: I.format || rec.params.format || null, title: I.title || null, premise: clip(I.premise, 300), goal: I.goal || null, mechanics: I.mechanics || [], narrative: I.narrative || null, tone: I.tone || null,
-      expression: I.expression || null, filmic: (I.filmic || []).map(f => f.device), textHook: I.textHook || null, effort: I.effort || null, videoSec: I.videoSec || null,
+      format: I.format || rec.params.format || null, title: I.title || null, principle: clip(I.principle, 200) || null, premise: clip(I.premise, 300), experience: clip(I.whyWatch, 120) || null,
+      goal: I.goal || null, mechanics: I.mechanics || [], narrative: I.narrative || null, tone: I.tone || null, expression: I.expression || null, visualShort: clip(I.visual, 120) || null,
+      pattern: clip(I.pattern, 60) || null, filmic: (I.filmic || []).map(f => f.device), f: I.title ? motifsOf(I) : [], textHook: hook, keyTexts: kt.slice(0, 3).map(k => clip(k.text, 120)),
+      effort: I.effort || null, videoSec: I.videoSec || null,
       tech: tech.status || null, editorial: ((rec.quality || {}).editorial || {}).status || 'offen', ideas: (rec.ideas || []).length,
-      alts: (rec.ideas || []).filter(i => i.key !== I.key).map(i => ({ k: i.key, t: i.title, pr: clip(i.premise, 160), m: i.mechanics || [], x: i.expression || null })),
+      alts: (rec.ideas || []).filter(i => i.key !== I.key).map(i => ({ k: i.key, t: i.title, pc: clip(i.principle, 120) || null, pr: clip(i.premise, 140), ex: clip(i.whyWatch, 80) || null, m: i.mechanics || [], n: i.narrative || null,
+        x: i.expression || null, v: clip(i.visual, 80) || null, pt: clip(i.pattern, 50) || null, f: motifsOf(i) })),
       cost: rec.totalCost != null ? rec.totalCost : null, ms: rec.totalMs != null ? rec.totalMs : null, bytes: rec.bytes || null, resumed: rec.resumed || 0 };
   }
   const upsertIndex = (index, rec) => rec.status === 'läuft' ? (index || []) : [indexEntry(rec), ...(index || []).filter(x => x.id !== rec.id)];
@@ -333,6 +443,6 @@ const CE = (() => {
   const storage = (s) => ({ concepts: (s.labConcepts || []).length, conceptBytes: bytes(s.labConcepts || []), index: (s.labConceptIndex || []).length, indexBytes: bytes(s.labConceptIndex || []), snaps: Object.keys(s.labMoveSnaps || {}).length, snapBytes: bytes(s.labMoveSnaps || {}), indexOnly: indexOnly(s) });
 
   return { BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
-    profileOf, profileText, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, buildContext, classifyNeed, checkIdeas, choose,
+    profileOf, profileText, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, buildContext, classifyNeed, checkIdeas, choose,
     newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage };
 })();
