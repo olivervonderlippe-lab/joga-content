@@ -5763,7 +5763,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
         <div style={{ fontWeight: 900, fontSize: 20, letterSpacing: '.02em' }}>JOGA. LAB.</div>
         <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Was drehen wir heute?</div>
         {(() => { const rv = state.labReview || {}; const p1 = LAB.MOVES.filter(m => m.prio === 1); const fr = p1.filter(m => LAB.eff(m.id, rv).review === 'frei').length;
-          return <div className="row wrap" style={{ marginTop: 8 }} data-lab-entry><Btn kind="primary" onClick={() => gotoLab('surprise')}>SURPRISE ME</Btn><Btn small onClick={() => gotoLab('gen')}>Gezielt generieren</Btn><Btn small onClick={() => gotoLab('pruefen')}>Bewegungen prüfen ({fr}/{p1.length})</Btn></div>; })()}
+          return <div className="row wrap" style={{ marginTop: 8 }} data-lab-entry><Btn kind="primary" onClick={() => gotoLab('surprise')}>SURPRISE ME</Btn><Btn kind="primary" onClick={() => gotoLab('ce-surprise')}>CONTENT SURPRISE ME</Btn><Btn small onClick={() => gotoLab('gen')}>Gezielt generieren</Btn><Btn small onClick={() => gotoLab('pruefen')}>Bewegungen prüfen ({fr}/{p1.length})</Btn></div>; })()}
       </div>
       <div className="sheet" data-heute-prod style={{ padding: 10, marginBottom: 10 }}><b>Produktion heute</b><ProdDay state={state} update={update} gotoContent={gotoContent} d={today} items={cycleItems(state)} compact /></div>
       {sec('A', 'Heute posten', A.length ? A.length + ' Piece' + (A.length > 1 ? 's' : '') : null, A.length === 0 ? <div className="meta" data-empty>Heute ist nichts zum Posten geplant.</div> : A.map(p => (
@@ -6743,7 +6743,7 @@ function Hooks({ state, update, ctx, setCtx }) {
 // ---------- Speicherstatus, Warnungen und Speicheranzeige (Schritt A) ----------
 const SYNC_LABEL = { 'lädt': 'lädt …', gespeichert: 'gespeichert', speichert: 'Speicherung läuft', ausstehend: 'nicht gespeichert', fehler: 'Speicherfehler', konflikt: 'Konflikt', 'zugroß': 'nicht gespeichert: zu groß', PIN: 'PIN', kopiert: 'kopiert …', veraltet: 'Tab veraltet' };
 const syncTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
-const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
+const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', labConcepts: 'LAB: Content-Konzepte (volle Details)', labConceptIndex: 'LAB: Konzeptindex', labMoveSnaps: 'LAB: Bewegungs-Snapshots', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
 function SyncBanner({ s, open, setOpen }) {
   const { sync, info } = s; const err = info.error, cf = info.conflict, loc = info.local, sz = info.sizes;
   const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false), [ow, setOw] = useState(false);
@@ -6873,7 +6873,7 @@ function RestoreDialog({ s, src, rule, onClose, onUndo }) {
 }
 // Schritt E: Neubefüllung der Testumgebung aus Live. Auswahl (Standard wie vereinbart), Vorschau je Bereich, Admin-PIN.
 // Vorher sichert der Server den bisherigen Teststand („Vor Live-Kopie“); Rückkehr über diese Sicherung.
-const SEED_OPTS = [['review', 'Freigaben und Prüfstände behalten', true], ['runs', 'Testläufe behalten (Laufindex)', true], ['feedback', 'Testbewertungen behalten', true], ['engineRuns', 'Volle Laufdetails behalten (neueste 40)', true], ['ideas', 'Testideen übernehmen', false], ['pieces', 'Test-Pieces übernehmen', false]];
+const SEED_OPTS = [['review', 'Freigaben und Prüfstände behalten', true], ['runs', 'Testläufe behalten (Laufindex)', true], ['feedback', 'Testbewertungen behalten', true], ['engineRuns', 'Volle Laufdetails behalten (neueste 40)', true], ['concepts', 'Test-Konzepte der Content Engine behalten', true], ['ideas', 'Testideen übernehmen', false], ['pieces', 'Test-Pieces übernehmen', false]];
 function SeedDialog({ s, run, onClose }) {
   const [o, setO] = useState(() => Object.fromEntries(SEED_OPTS.map(x => [x[0], x[2]])));
   const [pv, setPv] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [done, setDone] = useState(null), [undo, setUndo] = useState(null);
@@ -6980,7 +6980,7 @@ function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
   const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
-  const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'gen' | 'pruefen'
+  const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'ce-surprise' | 'gen' | 'pruefen'
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',
     prodSec: 'uebersicht', prodView: 'liste', pf: { world: 'Alle', fn: 'Alle', prodType: 'Alle', platform: 'Alle', format: 'Alle', status: 'Alle', series: 'Alle' }, anaSeries: 'Alle',

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "dev": "node build.js && npx serve .",
-    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs && node tests/lab_ai.test.mjs && node tests/lab_engine.test.js && node tests/lab_pipeline_regression.test.js && node tests/lab_pipeline_regression_pr32.test.js && node tests/lab_pipeline_regression_1206.test.js && node tests/lab_insights.test.js && node tests/store_sync.test.js && node tests/backup.test.mjs && node tests/live_restore.test.mjs && node tests/preview_seed.test.mjs"
+    "test": "node tests/lab_core.test.js && node tests/data_env.test.mjs && node tests/lab_ai.test.mjs && node tests/lab_engine.test.js && node tests/lab_pipeline_regression.test.js && node tests/lab_pipeline_regression_pr32.test.js && node tests/lab_pipeline_regression_1206.test.js && node tests/lab_insights.test.js && node tests/store_sync.test.js && node tests/backup.test.mjs && node tests/live_restore.test.mjs && node tests/preview_seed.test.mjs && node tests/content_ai.test.mjs && node tests/content_engine.test.js"
   },
   "keywords": [],
   "author": "",

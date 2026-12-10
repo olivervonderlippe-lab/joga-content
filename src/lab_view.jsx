@@ -356,17 +356,17 @@ function LabCheckList({ check }) {
   </div>;
 }
 // GENERIEREN: Movement Engine als Haupteinstieg, bisheriger Generator als gekennzeichnete Rückfalloption (unverändert, inkl. Mini Statement)
-function LabGenMain({ state, update, gotoContent, autoStart, onAutoStarted, openIdea }) {
+function LabGenMain({ state, update, gotoContent, autoStart, onAutoStarted, openIdea, onContent }) {
   const [legacy, setLegacy] = useState(false);
   return <div data-lab-genmain>
     <div className="row wrap" style={{ marginTop: 8 }}><Tag on={!legacy} onClick={() => setLegacy(false)}>MOVEMENT ENGINE</Tag><Tag on={legacy} onClick={() => setLegacy(true)}>BISHERIGER GENERATOR (RÜCKFALL)</Tag></div>
     {legacy ? <><div className="hint" data-lab-legacy>Rückfalloption: der bisherige Generator mit allen Funktionen, unverändert. Mini Statements gibt es vorerst nur hier. Seine Ergebnisse erscheinen nicht in INSIGHTS.</div>
       <LabGenerate state={state} update={update} gotoContent={gotoContent} start={null} /></>
-      : <LabPipeline state={state} update={update} gotoContent={gotoContent} main autoStart={autoStart} onAutoStarted={onAutoStarted} openIdea={openIdea} />}
+      : <LabPipeline state={state} update={update} gotoContent={gotoContent} main autoStart={autoStart} onAutoStarted={onAutoStarted} openIdea={openIdea} onContent={onContent} />}
   </div>;
 }
 function LabView({ state, update, onClose, gotoContent, start }) {
-  const [sub, setSub] = useState(start === 'pruefen' ? 'pruefen' : 'gen');
+  const [sub, setSub] = useState(start === 'pruefen' ? 'pruefen' : start === 'ce-surprise' ? 'content' : 'gen');
   const [prio, setPrio] = useState(1);
   const [st, setSt] = useState('ungeprüft');
   const [q, setQ] = useState('');
@@ -374,6 +374,9 @@ function LabView({ state, update, onClose, gotoContent, start }) {
   const [picked, setPicked] = useState([]);
   const [ideaOpen, setIdeaOpen] = useState(null);
   const [pendingStart, setPendingStart] = useState(start === 'surprise' ? 'komplett' : null); // wird beim ersten Start verbraucht
+  // Content Engine: Surprise Me von HEUTE (einmalig) und Start aus einem Movement-Ergebnis
+  const [ceStart, setCeStart] = useState(start === 'ce-surprise' ? 'komplett' : null); const [ceRun, setCeRun] = useState(null);
+  const toContent = (runId) => { setCeRun(runId); setSub('content'); };
   // Laufindex nachtragen: abgeschlossene Läufe, die noch nicht im dauerhaften Index stehen (rein additiv)
   useEffect(() => { if (LABI.syncIndex(state.labRunIndex, state.labEngineRuns)) update(s => { const n = LABI.syncIndex(s.labRunIndex, s.labEngineRuns); return n ? { ...s, labRunIndex: n } : s; }); }, [(state.labEngineRuns || []).length]);
   const openIdea = (id) => { setIdeaOpen(id); setSub('ideen'); };
@@ -405,13 +408,15 @@ function LabView({ state, update, onClose, gotoContent, start }) {
       <div className="hint" style={{ marginTop: 2 }}>Was drehen wir heute?</div>
       <div className="row wrap lab-nav" style={{ marginTop: 8 }}>
         <Tag on={sub === 'gen'} onClick={() => setSub('gen')}>GENERIEREN</Tag>
+        <Tag on={sub === 'content'} onClick={() => setSub('content')}>CONTENT</Tag>
         <Tag on={sub === 'ideen'} onClick={() => setSub('ideen')}>MEINE IDEEN ({(state.labIdeas || []).length})</Tag>
         <Tag on={sub === 'pruefen'} onClick={() => setSub('pruefen')}>BEWEGUNGEN PRÜFEN</Tag>
         <Tag on={sub === 'trans'} onClick={() => setSub('trans')}>ÜBERGÄNGE ({Object.values(state.labEdgeReview || {}).filter(x => x.status === 'frei').length}/{Object.keys(LAB.EDGE_DIR).length})</Tag>
         <Tag on={sub === 'insights'} onClick={() => setSub('insights')}>INSIGHTS</Tag>
         <Tag on={sub === 'kosten'} onClick={() => setSub('kosten')}>KOSTEN</Tag>
       </div>
-      {sub === 'gen' && <LabGenMain state={state} update={update} gotoContent={gotoContent} autoStart={pendingStart} onAutoStarted={() => setPendingStart(null)} openIdea={openIdea} />}
+      {sub === 'gen' && <LabGenMain state={state} update={update} gotoContent={gotoContent} autoStart={pendingStart} onAutoStarted={() => setPendingStart(null)} openIdea={openIdea} onContent={toContent} />}
+      {sub === 'content' && <CeView key={ceRun || 'ce'} state={state} update={update} autoStart={ceStart} onAutoStarted={() => setCeStart(null)} initialRun={ceRun} />}
       {sub === 'ideen' && <LabIdeas key={ideaOpen || 'list'} state={state} update={update} gotoContent={gotoContent} initial={ideaOpen} />}
       {sub === 'insights' && <LabInsights state={state} update={update} />}
       {sub === 'kosten' && <LabCosts state={state} />}

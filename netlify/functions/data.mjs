@@ -123,7 +123,7 @@ export function makeHandler(getStore, opts = {}) {
 const parseOr = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
 // Live-Daten übernehmen, Prüfstände und Protokolle der Testumgebung behalten
 // Bisherige Regel (nur Freigaben und Prüfstände), für bestehende Aufrufer und Tests
-export function mergeKeepReview(live, test) { const r = seedMerge(live, test, { review: true, runs: false, feedback: false, engineRuns: false, ideas: false, pieces: false }); return { data: r.data, kept: r.kept, conflicts: r.conflicts }; }
+export function mergeKeepReview(live, test) { const r = seedMerge(live, test, { review: true, runs: false, feedback: false, engineRuns: false, concepts: false, ideas: false, pieces: false }); return { data: r.data, kept: r.kept, conflicts: r.conflicts }; }
 
 export default makeHandler(storeFactory(blobStore));
 

@@ -4,12 +4,13 @@
 //   runs       Laufindex (Standard an): Vereinigung über die Lauf-ID
 //   feedback   Bewertungen (Standard an): je Lauf Vereinigung über die Ereignis-ID, keine Bewertung geht verloren
 //   engineRuns volle Laufdetails (Standard an): Vereinigung, die neuesten 40 aus beiden Beständen
+//   concepts   Content Engine (Standard an): Konzepte, Konzeptindex und Bewegungs-Snapshots, Vereinigung über ID bzw. Schlüssel
 //   ideas      Testideen (Standard aus): nur auf ausdrücklichen Wunsch
 //   pieces     Test-Pieces (Standard aus): nur auf ausdrücklichen Wunsch
 // Einträge, die nur im Teststand existieren, tragen env: 'test' (Herkunft). Gleiche IDs werden nie doppelt übernommen;
 // bei gleicher ID gilt der Live-Eintrag (Ausnahme: Freigaben, dort gilt wie bisher der Teststand).
-export const SEED_DEFAULTS = { review: true, runs: true, feedback: true, engineRuns: true, ideas: false, pieces: false };
-export const SEED_AREAS = { review: 'Freigaben und Prüfstände', runs: 'LAB: Laufindex', feedback: 'LAB: Bewertungen', engineRuns: 'LAB: volle Laufdetails', ideas: 'LAB: Testideen', pieces: 'Test-Pieces' };
+export const SEED_DEFAULTS = { review: true, runs: true, feedback: true, engineRuns: true, concepts: true, ideas: false, pieces: false };
+export const SEED_AREAS = { review: 'Freigaben und Prüfstände', runs: 'LAB: Laufindex', feedback: 'LAB: Bewertungen', engineRuns: 'LAB: volle Laufdetails', concepts: 'LAB: Content-Konzepte', ideas: 'LAB: Testideen', pieces: 'Test-Pieces' };
 const REVIEW_KEYS = ['labReview', 'labLibReview', 'labEdgeReview'];
 const KEEP_KEYS = ['labReviewBackups', 'labImportLog'];
 const FULL_RUNS = 40;
@@ -56,6 +57,19 @@ export function seedMerge(live, test, options) {
   };
   listArea('runs', 'labRunIndex', o.runs, (l) => l.slice().sort((a, b) => String(b.created || '').localeCompare(String(a.created || ''))));
   listArea('engineRuns', 'labEngineRuns', o.engineRuns, (l) => l.slice().sort((a, b) => String(b.created || '').localeCompare(String(a.created || ''))).slice(0, FULL_RUNS));
+  // Content Engine: Konzepte und Index wie Läufe (Testeinträge markiert, keine Duplikate), Snapshots je Schlüssel (Live hat Vorrang)
+  { const byCreated = (l) => l.slice().sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+    const keys = ['labConcepts', 'labConceptIndex', 'labMoveSnaps'];
+    if (!o.concepts) { const have = new Set((live.labConceptIndex || []).map(x => x && x.id)); report.concepts = { on: false, fromLive: count(live.labConceptIndex), kept: 0, dropped: (T.labConceptIndex || []).filter(x => x && !have.has(x.id)).length }; }
+    else if (keys.some(k => live[k] !== undefined || T[k] !== undefined)) {
+      const c = unionById(live.labConcepts, T.labConcepts), ix = unionById(live.labConceptIndex, T.labConceptIndex);
+      if (live.labConcepts !== undefined || c.kept) data.labConcepts = byCreated(c.list);
+      if (live.labConceptIndex !== undefined || ix.kept) data.labConceptIndex = byCreated(ix.list);
+      const ls = live.labMoveSnaps || {}, ts = T.labMoveSnaps || {}, snaps = { ...ls }; let sk = 0;
+      Object.entries(ts).forEach(([k, v]) => { if (!(k in ls)) { snaps[k] = mark(v); sk++; } });
+      if (live.labMoveSnaps !== undefined || sk) data.labMoveSnaps = snaps;
+      report.concepts = { on: true, fromLive: count(live.labConceptIndex), kept: ix.kept, dropped: 0, duplicates: ix.same, conceptsKept: c.kept, snapsKept: sk };
+    } else report.concepts = { on: true, fromLive: 0, kept: 0, dropped: 0 }; }
   listArea('ideas', 'labIdeas', o.ideas);
   listArea('pieces', 'content', o.pieces);
   // Bewertungen: je Lauf Vereinigung der Ereignisse

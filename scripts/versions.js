@@ -1,0 +1,12 @@
+// Versionskennungen der Engines aus ihren generierungsrelevanten Quellen (gemeinsam für build.js und die Prüfskripte).
+// Movement Engine: Bibliothek, Kern, Engine, KI-Prompts und der Engine-Teil von lab_pipeline.jsx (bis „Export der gespeicherten Läufe“).
+// Content Engine: src/content_engine.js und netlify/lib/content-ai.mjs (eigenes Markenmodul, eigene Prompts, eigener Aufruf).
+const crypto = require('crypto');
+const MOVEMENT_PHASE = 'P1-d', CONTENT_PHASE = 'CE1-a';
+const MOVEMENT_FILES = ['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'netlify/lib/lab-ai.mjs'];
+const CONTENT_FILES = ['src/content_engine.js', 'netlify/lib/content-ai.mjs'];
+const h8 = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8);
+// read(f) liefert den Dateiinhalt (Arbeitskopie oder ein Git-Stand)
+const movementHash = (read) => h8(MOVEMENT_FILES.map(read).concat([read('src/lab_pipeline.jsx').split('// Export der gespeicherten Läufe')[0]]).join('\n').replace(/\r\n/g, '\n'));
+const contentHash = (read) => h8(CONTENT_FILES.map(read).join('\n').replace(/\r\n/g, '\n'));
+module.exports = { MOVEMENT_PHASE, CONTENT_PHASE, MOVEMENT_FILES, CONTENT_FILES, movementHash, contentHash };

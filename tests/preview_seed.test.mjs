@@ -36,8 +36,8 @@ const call = (s, action, body, extra = {}) => D(s)(new Request(PREVIEW + 'data?a
 const seed = (s, body, base = '"T"') => call(s, 'seed-from-live', body, { 'x-joga-admin': 'admin-geheim', 'x-joga-base-etag': base });
 const testDoc = (s) => JSON.parse(s.data['joga-content-test']['state.json']);
 
-await t('Standard: Freigaben, Laufindex, Bewertungen, volle Läufe bleiben; Testideen und Test-Pieces nicht', async () => {
-  assert.deepEqual(SEED_DEFAULTS, { review: true, runs: true, feedback: true, engineRuns: true, ideas: false, pieces: false });
+await t('Standard: Freigaben, Laufindex, Bewertungen, volle Läufe, Content-Konzepte bleiben; Testideen und Test-Pieces nicht', async () => {
+  assert.deepEqual(SEED_DEFAULTS, { review: true, runs: true, feedback: true, engineRuns: true, concepts: true, ideas: false, pieces: false });
   const { data, report, conflicts } = seedMerge(J(LIVE), J(TEST));
   assert.deepEqual(data.labRunIndex.map(x => x.id), ['rT', 'r1']); assert.equal(data.labRunIndex[0].env, 'test'); assert.equal(data.labRunIndex[1].env, undefined);
   assert.deepEqual(data.labEngineRuns.map(x => x.id + ':' + (x.env || 'live')), ['rT:test', 'r1:live']);
@@ -47,6 +47,19 @@ await t('Standard: Freigaben, Laufindex, Bewertungen, volle Läufe bleiben; Test
   assert.deepEqual(data.labSettings, { breath: { a: 1 } });
   assert.deepEqual(data.content, LIVE.content, 'Test-Pieces nicht übernommen, Live-Piece unverändert'); assert.deepEqual(data.labIdeas, LIVE.labIdeas);
   assert.equal(report.pieces.dropped, 1); assert.equal(report.ideas.dropped, 1); assert.equal(report.runs.kept, 1); assert.equal(report.runs.duplicates, 1); assert.equal(report.feedback.kept, 2); assert.equal(report.feedback.duplicates, 1);
+});
+await t('Content Engine: Test-Konzepte, Index und Snapshots bleiben markiert, ohne Duplikate; Live hat Vorrang; abwählbar', async () => {
+  const L = { ...J(LIVE), labConcepts: [{ id: 'c1', created: '2026-12-09T10:00:00Z' }], labConceptIndex: [{ id: 'c1', created: '2026-12-09T10:00:00Z' }], labMoveSnaps: { 'r1:s1': { key: 'r1:s1', runId: 'r1' } } };
+  const T = { ...J(TEST), labConcepts: [{ id: 'c1', created: '2026-12-09T10:00:00Z', title: 'im Test' }, { id: 'cT', created: '2026-12-09T11:00:00Z' }],
+    labConceptIndex: [{ id: 'c1', created: '2026-12-09T10:00:00Z' }, { id: 'cT', created: '2026-12-09T11:00:00Z' }], labMoveSnaps: { 'r1:s1': { key: 'r1:s1', runId: 'r1', x: 1 }, 'rT:s2': { key: 'rT:s2', runId: 'rT' } } };
+  const { data, report } = seedMerge(J(L), J(T));
+  assert.deepEqual(data.labConcepts.map(c => c.id + ':' + (c.env || 'live')), ['cT:test', 'c1:live']); assert.equal(data.labConcepts[1].title, undefined, 'gleiche ID: Live gilt');
+  assert.deepEqual(data.labConceptIndex.map(c => c.id + ':' + (c.env || 'live')), ['cT:test', 'c1:live']);
+  assert.deepEqual(Object.keys(data.labMoveSnaps).sort(), ['r1:s1', 'rT:s2']); assert.equal(data.labMoveSnaps['r1:s1'].x, undefined); assert.equal(data.labMoveSnaps['rT:s2'].env, 'test');
+  assert.equal(report.concepts.kept, 1); assert.equal(report.concepts.duplicates, 1); assert.equal(report.concepts.snapsKept, 1);
+  const again = seedMerge(data, data); assert.equal(again.data.labConcepts.length, 2, 'zweite Neubefüllung ohne Duplikate'); assert.equal(again.data.labConceptIndex.length, 2);
+  const off = seedMerge(J(L), J(T), { concepts: false }); assert.deepEqual(off.data.labConceptIndex, L.labConceptIndex); assert.equal(off.report.concepts.dropped, 1);
+  const none = seedMerge(J(LIVE), J(TEST)); assert.equal(none.data.labConcepts, undefined, 'ohne Konzepte entsteht kein neuer Bereich');
 });
 await t('Testideen und Test-Pieces nur auf ausdrücklichen Wunsch, markiert, ohne Duplikate', async () => {
   const { data, report } = seedMerge(J(LIVE), J(TEST), { ideas: true, pieces: true });
