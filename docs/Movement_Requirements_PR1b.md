@@ -13,7 +13,7 @@ Die Content Engine ist unverändert (CE1-a+c6aea804).
 
 | | vorher | nachher |
 |---|---|---|
-| Movement Engine | P1-d+876be5ec | P1-d+<neu, siehe Build> |
+| Movement Engine | P1-d+876be5ec | P1-d+e20ae801 |
 | Content Engine | CE1-a+c6aea804 | CE1-a+c6aea804 (unverändert) |
 
 Die neue Movement-Version ist **nicht** technisch gleichwertig mit P1-d+876be5ec: Das Verhalten bei aktiven
