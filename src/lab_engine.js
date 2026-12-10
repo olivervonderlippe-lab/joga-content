@@ -102,6 +102,8 @@ const LABE = (() => {
   }
   // Teilsequenzen: zusammenhängend, mindestens 2 Schritte, keine offenen/gesperrten Schritte, technisch gültig.
   // Bei einseitigen Ausschnitten gespiegelter Kombinationen: spiegelbar (die Engine ergänzt die Gegenseite).
+  // Aktive Bewegungseinschränkungen (PR 1b) für interne Prüfungen; ohne Einschränkungen leer (bisheriges Verhalten)
+  const rq = (opt) => { const o = {}; if (opt && opt.excl && opt.excl.length) o.excl = opt.excl; if (opt && opt.equip && opt.equip.length) o.equip = opt.equip; if (opt && opt.space) o.space = opt.space; return o; };
   function seqBlocks(opt, review, libReview) {
     const out = [];
     L.COMBOS.forEach(c => {
@@ -112,7 +114,7 @@ const LABE = (() => {
       ranges.forEach(([a, b]) => {
         const sub = items.slice(a, b);
         const sides = new Set(sub.map(x => x.side).filter(Boolean));
-        const v = L.validate(sub, { format: opt.format || 'F', realtime: true, level: 3, oneSide: sides.size === 1 }, review);
+        const v = L.validate(sub, { format: opt.format || 'F', realtime: true, level: 3, oneSide: sides.size === 1, ...rq(opt) }, review);
         if (v.issues.some(x => x.status === 'nicht zulässig')) return;
         const first = L.effItem(sub[0], review), last = L.effItem(sub[sub.length - 1], review);
         out.push({ kind: 'seq', key: c.id + (a === 0 && b === n ? '' : '[' + (a + 1) + '–' + b + ']'), combo: c.id, name: c.name + (a === 0 && b === n ? '' : ' (Schritte ' + (a + 1) + '–' + b + ')'),
@@ -123,7 +125,7 @@ const LABE = (() => {
     return out;
   }
   function blocks(opt, review, libReview) {
-    const k = JSON.stringify([opt.format, opt.level, opt.excl || null]);
+    const k = JSON.stringify([opt.format, opt.level, L.reqKey(opt)]);
     if (!review && !libReview && BCACHE.has(k)) return BCACHE.get(k);
     const r = { moves: moveBlocks(opt, review), seqs: seqBlocks(opt, review, libReview) };
     if (!review && !libReview) BCACHE.set(k, r);
@@ -134,11 +136,12 @@ const LABE = (() => {
   // Prüft den Übergang vom Ende eines Bausteins zum Anfang des nächsten mit der Validierung des Kerns.
   function compat(aItems, bItems, opt, review) {
     const a = aItems[aItems.length - 1], b = bItems[0];
-    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F', noLeadDetour: true }, review);
+    const v = L.validate([a, b], { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, keepPlane: (opt.format || 'F') !== 'F', noLeadDetour: true, ...rq(opt) }, review);
     const t = v.trans[0] || {};
     const qs = (t.steps || []).map(s => s.q || 2);
     const awkward = qs.some(q => q === 3);
-    const blocked = !t.route || v.issues.some(x => x.i === 1 && x.status === 'nicht zulässig' && x.cat === 'uebergang' && !/Belastung/.test(x.text));
+    const blocked = !t.route || v.issues.some(x => x.i === 1 && x.status === 'nicht zulässig' && x.cat === 'uebergang' && !/Belastung/.test(x.text))
+      || (L.normReq(opt) && v.issues.some(x => x.i === 1 && x.cat === 'ausschluss' && !/nicht für/.test(x.text)));
     const hardF = (opt.format || 'F') === 'F' && awkward;
     return { ok: !blocked && !hardF, route: t.route || null, steps: t.steps || [], free: !!t.free, sideSwitch: !!t.sideSwitch, sec: v.timeline[1] ? v.timeline[1].trans + v.timeline[1].side : null, awkward, reason: blocked ? 'kein ausführbarer Weg' : hardF ? 'umständlicher Übergang im Mini Flow' : '' };
   }
@@ -160,9 +163,10 @@ const LABE = (() => {
     const via = (id, type, text) => {
       const tt = tierOf({ id }, review); if (tt.tier === 'C') return;
       if (opt.format && (!(tt.m.fmt || []).includes(opt.format))) return;
+      if (L.normReq(opt) && L.excluded(tt.m, { ...rq(opt) }).length) return;
       const a = compat(fromItems, [{ id }], opt, review), b = compat([{ id }], toItems, opt, review); if (!a.ok || !b.ok) return;
       const seq = [fromItems[fromItems.length - 1], { id }, toItems[0]];
-      const v = L.validate(seq, { format: opt.format || 'F', realtime: true, level: 3, oneSide: true }, review);
+      const v = L.validate(seq, { format: opt.format || 'F', realtime: true, level: 3, oneSide: true, ...rq(opt) }, review);
       if (v.issues.some(x => x.status === 'nicht zulässig') || v.trans.some(t => !t.route)) return;
       res.push({ type, text: text + tt.m.name, insert: [{ id }], c: { steps: a.steps.concat(b.steps), states: [a.route, b.route] } });
     };
@@ -529,9 +533,9 @@ const LABE = (() => {
     const cnt = { R: 0, L: 0 }; its.forEach(x => { if (x.side) cnt[x.side]++; });
     if (cnt.R && cnt.L && cnt.R !== cnt.L) return { ok: false, why: 'Block enthält beide Seiten ungleich oft' };
     if (!ms.some((m, i) => m && isDynamic(m, its[i]))) { // nur gehaltene Positionen: wiederholbar, wenn sie im Fluss durchlaufen werden (je höchstens ein Atemzug)
-      const fmt = (opt || {}).format || 'F', v = L.validate(its, { format: fmt, realtime: true, level: 3, oneSide: true }, review), cyc = L.breathSec(null, { format: fmt }, review);
+      const fmt = (opt || {}).format || 'F', v = L.validate(its, { format: fmt, realtime: true, level: 3, oneSide: true, ...rq(opt) }, review), cyc = L.breathSec(null, { format: fmt }, review);
       if (v.timeline.some(z => z.move > cyc)) return { ok: false, why: 'Kette gehaltener Positionen, Wiederholung ohne Bewegungsgewinn' }; }
-    const c = compat([last], [first], { format: (opt || {}).format || 'F' }, review);
+    const c = compat([last], [first], { format: (opt || {}).format || 'F', ...rq(opt) }, review);
     if (!c.ok) return { ok: false, why: 'Ausstieg passt nicht zum Einstieg (' + (c.reason || 'kein Weg') + ')' };
     if (c.steps.length > 1 || c.awkward) return { ok: false, why: 'Rückweg zum Einstieg zu lang (' + c.steps.length + ' Positionsschritte)' };
     return { ok: true, why: c.steps.length ? 'ein Positionsschritt zurück zum Einstieg (' + c.steps[0].text + ')' : 'Ausstieg = Einstieg' };
@@ -634,6 +638,7 @@ const LABE = (() => {
       for (const br of bridges) {
         if (tierOf(br, review).tier === 'C') continue;
         const brm = L.effItem(br, review); if (opt.format && !(brm.fmt || []).includes(opt.format)) continue;
+        if (L.normReq(opt) && L.excluded(brm, { ...rq(opt) }).length) continue;
         const c1 = compat(a, [br], opt, review), c2 = compat([br], b, opt, review);
         if (c1.ok && c2.ok) { const prev = L.effItem(a[a.length - 1], review), next = L.effItem(b[0], review);
           list = a.concat([{ ...br, fn: 'Verbindung', repair: true }], b);

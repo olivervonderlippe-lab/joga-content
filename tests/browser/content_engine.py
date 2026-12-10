@@ -56,7 +56,7 @@ async def main():
         d=await srvdoc(A)
         ok('Server: Konzept, Index und ein Snapshot gespeichert, als Test markiert', len(d.get('labConcepts',[]))==1 and len(d.get('labConceptIndex',[]))==1 and len(d.get('labMoveSnaps',{}))==1 and d['labConcepts'][0].get('env')=='test' and d['labConceptIndex'][0].get('env')=='test')
         cpt=d['labConcepts'][0]
-        ok('   Versionen beider Engines und Größe erfasst', cpt['versions']['ce'].startswith('CE1-a+') and cpt['versions']['movement']=='P1-d+876be5ec' and cpt['bytes']>2000, cpt['versions'])
+        ok('   Versionen beider Engines und Größe erfasst', cpt['versions']['ce'].startswith('CE1-a+') and cpt['versions']['movement']==await A.evaluate('LABI.ENGINE_VERSION') and cpt['versions']['ce']=='CE1-a+c6aea804' and cpt['bytes']>2000, cpt['versions'])
         ok('   Präferenz bleibt Präferenz (keine Prüfregel)', cpt['params']['soft']==[['Tonalität','Ruhig']] and cpt['params']['hard']==[['Format', {'F':'Mini Flow','M':'Daily Moves','S':'Daily Stretch'}[cpt['params']['format']]]])
         # Redaktion
         await A.locator('[data-ce-pick="C"] button').click(); await A.wait_for_timeout(400)

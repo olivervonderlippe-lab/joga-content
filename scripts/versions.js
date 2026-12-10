@@ -1,9 +1,10 @@
 // Versionskennungen der Engines aus ihren generierungsrelevanten Quellen (gemeinsam für build.js und die Prüfskripte).
-// Movement Engine: Bibliothek, Kern, Engine, KI-Prompts und der Engine-Teil von lab_pipeline.jsx (bis „Export der gespeicherten Läufe“).
+// Movement Engine: Bibliothek, Kern (inkl. Prüfstand-Aufbau reviewState), Engine, KI-Prompts, brain.mjs und der Engine-Teil von lab_pipeline.jsx (bis „Export der gespeicherten Läufe“).
 // Content Engine: src/content_engine.js und netlify/lib/content-ai.mjs (eigenes Markenmodul, eigene Prompts, eigener Aufruf).
 const crypto = require('crypto');
 const MOVEMENT_PHASE = 'P1-d', CONTENT_PHASE = 'CE1-a';
-const MOVEMENT_FILES = ['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'netlify/lib/lab-ai.mjs'];
+// PR 1b: brain.mjs steht im System-Prompt jedes Movement-KI-Aufrufs und ist daher generierungsrelevant.
+const MOVEMENT_FILES = ['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'netlify/lib/lab-ai.mjs', 'netlify/lib/brain.mjs'];
 const CONTENT_FILES = ['src/content_engine.js', 'netlify/lib/content-ai.mjs'];
 const h8 = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8);
 // read(f) liefert den Dateiinhalt (Arbeitskopie oder ein Git-Stand)

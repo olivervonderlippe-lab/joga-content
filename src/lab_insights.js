@@ -71,6 +71,8 @@ const LABI = (() => {
       aiScore: (r.finalReview || {}).score != null ? r.finalReview.score : null, readiness: (r.readiness || {}).level || null,
       seq: res ? seqKey(res.items) : null, items: res ? compactItems(res.items) : [],
       altSeq: other ? seqKey(other.items) : null, altKind: other ? ((r.selection || {}).pick === 'revision' ? 'Ursprünglicher Entwurf' : 'Revision (nicht gewählt)') : null,
+      // Bewegungseinschränkungen (PR 1b): nur bei Läufen mit aktiven Einschränkungen, damit sie in INSIGHTS unterscheidbar bleiben
+      ...(p.req ? { req: p.req, reqStatus: ((res || {}).requirements || []).map(x => x.key + ':' + x.status) } : {}),
     };
   }
   // Index mit den vollen Läufen abgleichen. Gibt null zurück, wenn nichts zu ergänzen ist (keine unnötigen Speichervorgänge).
