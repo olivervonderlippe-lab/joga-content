@@ -1,0 +1,289 @@
+// Content Engine PR 2, Creative Development: Übernahme, Ausarbeitung, Varianten, Prüfung, Review, Revision, Versionen,
+// Wiederaufnahme, Serverbestätigung, Status, Familie, Alternative, Speicher. Ohne Netz und ohne Kosten.
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ctx = { console, TextEncoder }; vm.createContext(ctx);
+vm.runInContext(['src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/content_engine.js', 'src/content_dev.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n') + ';this.CE=CE;this.CD=CD;this.LABI=LABI;', ctx);
+const CE = ctx.CE, CD = ctx.CD, LABI = ctx.LABI;
+const J = (x) => JSON.parse(JSON.stringify(x));
+const runs = J(require('./fixtures/pipeline_runs_2026-12-06.json').runs);
+const STUB = require('./fixtures/ce_explore_stub.json'), DEV = require('./fixtures/ce_develop_stub.json'), REV = require('./fixtures/ce_review_stub.json');
+let n = 0; const t = async (name, fn) => { try { await fn(); n++; console.log('ok ', name); } catch (e) { console.error('FEHLER:', name); throw e; } };
+const valid = (f) => runs.find(r => r.params.format === f && r.result && r.result.valid);
+const mark = (x) => { const o = J(x); ['text', 'staging', 'lead', 'principle', 'why'].forEach(k => { if (typeof o[k] === 'string') o[k] += ' (überarbeitet)'; }); return o; };
+// KI-Ersatz: Ausarbeitung, Review, selektive Änderungen (liefert zusätzlich einen eigenmächtig geänderten Titel, der ignoriert werden muss)
+function ai(over = {}) {
+  return (type, p) => {
+    if (type === 'ceReview') return J(over.review || REV);
+    const j = J(over.develop || DEV); const v = p.format === 'F' ? 60 : 30; j.concept.videoSec = v; j.dramaturgy.flow[1].to = v; j.minimal.shots[0].to = v; if (j.enhanced && j.enhanced.shots) j.enhanced.shots[1].to = v;
+    if (['regen', 'apply', 'revision'].includes(p.mode)) { const o = { claims: [], followUps: [], changeNote: 'Überarbeitet', concept: { ...p.concept.concept, title: 'Eigenmächtig geänderter Titel' } };
+      (p.targets || []).forEach(k => { o[k] = over.regen && over.regen[k] ? J(over.regen[k]) : mark(p.concept[k]); }); return o; }
+    if (p.mode === 'alternative') { j.concept.title = 'Alternative'; j.concept.expression = 'PLAYFUL'; }
+    if (p.mode === 'family') { j.concept.title = 'Familienmitglied'; j.sharedFootage = { shared: ['Einstellung 1'], extraShots: ['Detail'], extraEffort: '5 Min.', worth: 'ja' }; }
+    return j;
+  };
+}
+// Umgebung: synchroner Datensatz-Speicher (wie in der Oberfläche), zählende KI-Aufrufe, Serverbestätigung steuerbar
+async function env(format = 'M', over = {}) {
+  let S = { labEngineRuns: J(runs), labConcepts: [], labConceptIndex: [], labMoveSnaps: {}, content: [] };
+  if (over.runPatch) over.runPatch(S.labEngineRuns.find(r => r.id === valid(format).id));
+  let u = 0, clock = Date.parse('2026-12-12T16:00:00Z');
+  const calls = { ki: 0, poll: 0, types: [], ensure: 0, params: {} };
+  const answer = ai(over);
+  const d = { calls, get S() { return S; }, set S(v) { S = v; },
+    get: (id) => (S.labConcepts || []).find(c => c.id === id), state: () => S,
+    patch: (id, fn) => { const cur = J((S.labConcepts || []).find(c => c.id === id)); const nx = fn(cur); S = CE.store(S, nx); return nx; },
+    ensureSaved: async (pred) => { calls.ensure++; if (over.noSync) return 'zeit'; return pred(S) ? 'ok' : 'nicht im Zustand'; },
+    ki: async (type, params, jobId) => { calls.ki++; calls.types.push(type + (type === 'ceDevelop' ? ':' + params.mode : '')); calls.params[type] = params; calls.lastJob = jobId;
+      const e = over.kiErr && over.kiErr(type, params, calls); if (e) throw e;
+      return { json: answer(type, params), usage: { input_tokens: 5000, output_tokens: 3000 }, ms: 1000 }; },
+    poll: async (jobId, type) => { calls.poll++; const p = calls.params[type] || {}; return { json: answer(type, p), usage: { input_tokens: 5000, output_tokens: 3000 }, ms: 1000 }; },
+    uid: () => 'u' + (++u), now: () => new Date(clock += 1000).toISOString(),
+    usage: (type, x, phase, run) => x && x.usage ? [{ type, phase, run, in: x.usage.input_tokens || 0, out: x.usage.output_tokens || 0, cr: 0, cw: 0 }] : [],
+    cost: (l) => (l || []).reduce((s, e) => s + (e.in * 3 + e.out * 15) / 1e6, 0) };
+  // Creative-Core-Lauf Weg A für die Sequenz
+  const j = J(STUB); j.ideas.forEach(i => { i.format = format; i.videoSec = format === 'F' ? 60 : 30; });
+  const ceDeps = { ki: async () => ({ json: J(j), usage: { input_tokens: 1, output_tokens: 1 }, ms: 1 }), poll: async () => ({ json: J(j) }), save: (r) => { S = CE.store(S, r); }, uid: d.uid, now: d.now, usage: d.usage, cost: d.cost };
+  const p = CE.resolve({ start: 'bewegung', runId: valid(format).id }, 'gezielt', S);
+  const rec = await CE.run(p, S, ceDeps);
+  return { d, recId: rec.id };
+}
+const devOf = (d, recId, devId) => CD.devOf(d.get(recId), devId);
+
+(async () => {
+await t('Version: CE2-a, content_dev.js in der Content-Version; Movement-Version unverändert P1-d+2a866393', () => {
+  const V = require('../scripts/versions.js');
+  assert.equal(V.CONTENT_PHASE, 'CE2-a'); assert.ok(V.CONTENT_FILES.includes('src/content_dev.js')); assert.ok(!V.MOVEMENT_FILES.includes('src/content_dev.js'));
+  assert.equal(V.MOVEMENT_PHASE + '+' + V.movementHash((f) => fs.readFileSync(f, 'utf8')), 'P1-d+2a866393');
+});
+await t('Produktionsprofil: falsche Geräte entfernt, neue Ausstattung, Räume, Setups, Kamerabewegungen, Drohne nicht freigegeben', () => {
+  const pf = CE.PROFILE_DEFAULT, names = pf.items.map(x => x.name).join(' | ');
+  assert.ok(!/pocket|iphone duo|dji mic|weitere insta/i.test(names), names);
+  ['iPhone', 'Insta360 Luna Pro', 'Insta360 GO Ultra', 'DJI Neo 2', 'iFootage Pico Pro', 'C-Rope CreatorPod', 'Pro-Mikrofon', 'ChillBeam', 'NEEWER 80 W', 'Softbox', '72-Wh', '100-W'].forEach(x => assert.ok(names.includes(x), x));
+  const drone = pf.items.find(x => /Neo 2/.test(x.name)), slider = pf.items.find(x => /Pico Pro/.test(x.name));
+  assert.equal(drone.uses.length, 0); assert.ok(drone.safety); assert.ok(drone.open.some(o => /autonom/.test(o))); assert.equal(slider.uses.length, 0); assert.ok(slider.open.some(o => /Kompatibilität/.test(o)));
+  const txt = CE.profileText(pf); assert.match(txt, /3,60 m/); assert.match(txt, /Doppelflügeltür/); assert.match(txt, /JOGA REVEAL/); assert.match(txt, /Setup|Klassische Ganzkörperaufnahme/); assert.match(txt, /keine Anwendung praktisch bestätigt/);
+  // bearbeitetes v1-Profil verliert nur die nachweislich falschen Geräte
+  const m = CE.profileOf({ labProfile: { v: 1, items: [{ kind: 'Kamera', name: 'DJI Pocket 3', ok: true }, { kind: 'Requisite', name: 'Klappbarer Hocker', ok: true }] } });
+  assert.ok(!m.items.some(x => /Pocket/.test(x.name))); assert.ok(m.items.some(x => x.name === 'Klappbarer Hocker')); assert.equal(m.migratedFrom, 1);
+});
+await t('Produktionsstufen: neue Korridore QUICK 5–10, CREATIVE 10–25, SIGNATURE 25–60 Min.', () => {
+  assert.deepEqual(J(CE.EFFORT_MIN), { QUICK: [5, 10], CREATIVE: [10, 25], SIGNATURE: [25, 60] });
+  assert.match(CE.EFFORT.map(x => x[1]).join(' '), /QUICK \(ca\. 5–10 Min\.\).*CREATIVE \(ca\. 10–25 Min\.\).*SIGNATURE \(ca\. 25–60 Min\.\)/);
+});
+await t('Snapshot: Anforderungen „nicht erfasst“ bei Läufen vor PR 1b, sonst Quelle und Status; Pausen', () => {
+  const r = J(valid('M')); assert.equal(CE.snapOf(r).req.state, 'nicht erfasst');
+  r.engineVersion = 'P1-d+2a866393'; assert.equal(CE.snapOf(r).req.state, 'keine');
+  r.params.req = { excl: ['hand'], equip: [], space: null }; r.params.reqSource = { kind: 'manuell' }; r.result.requirements = [{ key: 'hand', label: 'ohne Handstütz', status: 'fachliche Bestätigung erforderlich' }];
+  const q = CE.snapOf(r).req; assert.equal(q.state, 'erfasst'); assert.deepEqual(J(q.excl), ['hand']); assert.equal(q.status[0].status, 'fachliche Bestätigung erforderlich'); assert.equal(q.source.kind, 'manuell');
+  assert.ok('rest' in CE.snapOf(r)); assert.equal(CE.reqOfSnap({}).state, 'nicht erfasst');
+});
+await t('Übernahme: nur Konzepte mit Bewegungssequenz; Idee bleibt unverändert, Referenz und Snapshot', async () => {
+  const { d, recId } = await env('M'); const rec = d.get(recId);
+  assert.ok(CD.canDevelop(rec, d.S).ok); assert.ok(!CD.canDevelop({ ...rec, moveRef: null }, d.S).ok);
+  const before = J(rec.ideas); const r = await CD.develop(recId, {}, d); assert.ok(r.devId);
+  assert.deepEqual(J(d.get(recId).ideas), before, 'Creative-Core-Ideen unverändert');
+  const dev = devOf(d, recId, r.devId); assert.equal(dev.ideaKey, rec.pick.key); assert.equal(dev.moveRef.snap, rec.moveRef.snap); assert.equal(dev.idea.title, CE.ideaOf(rec).title);
+});
+await t('Standardablauf: genau zwei KI-Aufrufe (Ausarbeitung + Review), MINIMAL Standard, Varianten im selben Aufruf, Serverbestätigung vor jedem Start', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d); const dev = devOf(d, recId, r.devId);
+  assert.deepEqual(d.calls.types, ['ceDevelop:develop', 'ceReview']); assert.equal(d.calls.ensure, 2);
+  assert.equal(dev.versions.length, 1); assert.equal(dev.selected, 1); assert.equal(dev.variant, 'MINIMAL'); assert.equal(dev.settings.effort, 'QUICK'); assert.equal(dev.settings.autoRevision, false);
+  const v = dev.versions[0]; assert.ok(CD.isVariant(v.areas.minimal) && CD.isVariant(v.areas.enhanced));
+  assert.equal(v.tech.perVariant.MINIMAL.status, 'technisch bereit'); assert.equal(v.tech.perVariant.ENHANCED.status, 'Voraussetzungen offen');
+  assert.ok(v.tech.perVariant.ENHANCED.prereq.some(p => /Mechanische Kompatibilität/.test(p.kind)));
+  assert.ok(v.tech.perVariant.ENHANCED.hints.some(h => /Abweichung: CREATIVE statt QUICK/.test(h)));
+  assert.equal(v.review.verdict, 'Verbesserungsbedarf'); assert.equal(v.review.forHash, CD.versionHash(v)); assert.equal(CD.creativeOf(dev, 1).status, 'Verbesserungsbedarf');
+  assert.equal(dev.editorial.status, 'entwurf', 'keine automatische Freigabe'); assert.equal(CD.readiness(dev, 1, 'MINIMAL').status, 'technisch bereit, redaktionell nicht freigegeben');
+  assert.ok(dev.ops.every(o => o.status === 'fertig' && o.cost > 0 && /^cd-/.test(o.jobId)) && dev.ops.length === 2); assert.ok(dev.chain.done);
+});
+await t('Parameter und Prompts: Review ohne Selbsteinschätzung; Sequenz, Anforderungen, Profil; keine Referenzbeispiele als Vorlage', async () => {
+  const { d, recId } = await env('M'); await CD.develop(recId, {}, d);
+  const pd = d.calls.params.ceDevelop, pr = d.calls.params.ceReview;
+  assert.match(pd.sequence, /^1\. /); assert.ok(pd.profile.includes('Pico Pro')); assert.equal(pd.requirements.state, 'nicht erfasst'); assert.equal(pd.settings.effort, 'QUICK');
+  assert.ok(!JSON.stringify(pr).includes(DEV.selfAssessment), 'Selbsteinschätzung nicht im Review'); assert.ok(pr.concept.minimal && pr.concept.enhanced && pr.tech.variants.ENHANCED);
+  const ai = await import('../netlify/lib/content-ai.mjs');
+  const all = ai.CE_DEV_RULES + ai.CE_REVIEW_RULES + ai.cePrompt('ceDevelop', pd) + ai.cePrompt('ceReview', pr);
+  assert.ok(!/Klappstuhl|Kühlschrank|DIE ACHSE/i.test(all), 'keine Referenzbeispiele');
+  assert.match(ai.CE_DEV_RULES, /minimal/); assert.match(ai.CE_DEV_RULES, /enhanced\.skip/); assert.match(ai.CE_DEV_RULES, /Drohne/); assert.match(ai.CE_REVIEW_RULES, /MINIMAL und ENHANCED/);
+  assert.match(ai.cePrompt('ceReview', pr), /beider Produktionsvarianten in diesem einen Review/);
+});
+await t('Serverbestätigung fehlt: kein KI-Auftrag, keine Kosten, Auftrag als „nicht gestartet“ sichtbar', async () => {
+  const { d, recId } = await env('M', { noSync: true }); const r = await CD.develop(recId, {}, d); const dev = devOf(d, recId, r.devId);
+  assert.equal(d.calls.ki, 0); assert.equal(dev.ops[0].status, 'nicht gestartet'); assert.match(dev.ops[0].error.error, /keine Kosten/); assert.ok(!dev.ops[0].cost);
+});
+await t('Review schlägt fehl: Ausarbeitung bleibt erhalten, keine erneute Ausarbeitung', async () => {
+  const { d, recId } = await env('M', { kiErr: (type) => type === 'ceReview' ? Object.assign(new Error('x'), { rec: { stage: 'api', error: 'Testfehler', usage: { input_tokens: 10, output_tokens: 0 } } }) : null });
+  const r = await CD.develop(recId, {}, d); const dev = devOf(d, recId, r.devId);
+  assert.deepEqual(d.calls.types, ['ceDevelop:develop', 'ceReview']); assert.equal(dev.versions.length, 1); assert.equal(dev.selected, 1);
+  assert.equal(dev.ops[1].status, 'Fehler'); assert.ok(dev.chain.done); assert.match(dev.chain.note, /Ausarbeitung bleibt erhalten/); assert.equal(CD.creativeOf(dev, 1).status, 'nicht geprüft');
+});
+await t('Wiederaufnahme: unterbrochener Auftrag wird nur abgefragt, kein neuer Auftrag, Kette läuft weiter', async () => {
+  let first = true; const { d, recId } = await env('M', { kiErr: (type) => { if (type === 'ceDevelop' && first) { first = false; return Object.assign(new Error('z'), { rec: { stage: 'zeit', error: 'Keine Antwort' } }); } return null; } });
+  const r = await CD.develop(recId, {}, d); let dev = devOf(d, recId, r.devId);
+  assert.equal(dev.ops[0].status, 'Fehler'); assert.equal(dev.ops[0].error.stage, 'zeit'); assert.ok(!dev.ops[0].cost, 'keine Kosten für einen evtl. noch laufenden Auftrag');
+  const job = dev.ops[0].jobId; await CD.resume(recId, r.devId, d); dev = devOf(d, recId, r.devId);
+  assert.equal(d.calls.poll, 1); assert.deepEqual(d.calls.types, ['ceDevelop:develop', 'ceReview']); assert.equal(dev.ops[0].jobId, job); assert.equal(dev.ops[0].status, 'fertig'); assert.equal(dev.versions.length, 1);
+  await CD.resume(recId, r.devId, d); assert.equal(d.calls.poll, 1); assert.equal(d.calls.ki, 2, 'doppelte Wiederaufnahme startet nichts');
+});
+await t('Automatische Revision: höchstens eine je Ausarbeitung, danach erneutes Review; Revision nur gewählt, wenn nicht schwächer', async () => {
+  const good = J(REV); good.verdict = 'überzeugend'; let rv = 0;
+  const { d, recId } = await env('M', {}); const answerReview = () => (++rv === 1 ? J(REV) : good);
+  const ki0 = d.ki; d.ki = async (type, p, id) => type === 'ceReview' ? (d.calls.ki++, d.calls.types.push(type), { json: answerReview(), usage: { input_tokens: 1, output_tokens: 1 }, ms: 1 }) : ki0(type, p, id);
+  const r = await CD.develop(recId, { settings: { autoRevision: true } }, d); const dev = devOf(d, recId, r.devId);
+  assert.deepEqual(d.calls.types, ['ceDevelop:develop', 'ceReview', 'ceDevelop:revision', 'ceReview']);
+  assert.equal(dev.versions.length, 2); assert.deepEqual(J(dev.versions[1].changed), ['caption']); assert.equal(dev.selected, 2); assert.match(dev.chain.note, /Revision gewählt/);
+  // Standard: ohne Automatik keine Revision
+  const e2 = await env('M'); await CD.develop(e2.recId, {}, e2.d); assert.equal(e2.d.calls.types.length, 2);
+});
+await t('Ungültige Revision verdrängt nie die gültige Fassung', async () => {
+  const { d, recId } = await env('M', { regen: { caption: { text: 'Mit Emoji 😀', hashtags: [], keywords: [] } } });
+  const r = await CD.develop(recId, { settings: { autoRevision: true } }, d); const dev = devOf(d, recId, r.devId);
+  assert.equal(dev.versions[1].tech.status, 'ungültig'); assert.equal(dev.selected, 1); assert.match(dev.chain.note, /ungültig/); assert.deepEqual(d.calls.types, ['ceDevelop:develop', 'ceReview', 'ceDevelop:revision']);
+});
+await t('Selektive Regenerierung: nur Zielbereiche ändern sich, eigenmächtige Änderungen werden ignoriert, Review veraltet', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d); const k0 = d.calls.ki;
+  await CD.regenerate(recId, r.devId, ['caption'], 'kürzer', d); const dev = devOf(d, recId, r.devId);
+  assert.equal(d.calls.ki, k0 + 1); assert.equal(dev.versions.length, 2); const v2 = dev.versions[1];
+  assert.deepEqual(J(v2.changed), ['caption']); assert.deepEqual(J(v2.meta.ignored), ['concept']); assert.equal(v2.by, 'regeneration'); assert.equal(v2.base, 1);
+  const f1 = CD.full(dev, 1).areas, f2 = CD.full(dev, 2).areas; assert.equal(f2.concept.title, f1.concept.title); assert.match(f2.caption.text, /überarbeitet/);
+  assert.equal(CD.hash(f2.minimal), CD.hash(f1.minimal)); assert.equal(CD.hash(f2.enhanced), CD.hash(f1.enhanced));
+  assert.equal(CD.creativeOf(dev, 2).status, 'veraltet nach relevanter Änderung'); assert.equal(dev.selected, 2); assert.equal(d.calls.params.ceDevelop.targets[0], 'caption');
+  assert.deepEqual(J(d.calls.params.ceDevelop.protectedAreas), CD.AREAS.filter(k => k !== 'caption'));
+});
+await t('Varianten getrennt bearbeitbar: ENHANCED ändert MINIMAL nicht und umgekehrt', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d);
+  await CD.regenerate(recId, r.devId, ['enhanced'], '', d); let dev = devOf(d, recId, r.devId); assert.deepEqual(J(dev.versions[1].changed), ['enhanced']); assert.deepEqual(J(dev.versions[1].variants), ['ENHANCED']);
+  await CD.regenerate(recId, r.devId, ['minimal'], '', d); dev = devOf(d, recId, r.devId); assert.deepEqual(J(dev.versions[2].changed), ['minimal']);
+  assert.equal(CD.hash(CD.full(dev, 3).areas.enhanced), CD.hash(CD.full(dev, 2).areas.enhanced));
+});
+await t('Manuelle Bearbeitung: ohne KI-Aufruf, neue Version, Review veraltet, Freigabe gilt nicht für die neue Version', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d); const k0 = d.calls.ki;
+  let dev = devOf(d, recId, r.devId); dev = CD.setEditorial(dev, 'freigegeben', 'x'); assert.equal(dev.editorial.version, 1); assert.equal(dev.editorial.variant, 'MINIMAL');
+  const cap = { ...CD.full(dev, 1).areas.caption, text: 'Von Oliver geschrieben.' };
+  const m = CD.manualEdit(dev, 'caption', cap, { now: 'y' }, { snap: CD.snapOf(d.get(recId), d.S), pf: CE.profileOf(d.S) });
+  assert.equal(d.calls.ki, k0); assert.equal(m.version, 2); assert.equal(m.dev.versions[1].by, 'manuell'); assert.equal(CD.creativeOf(m.dev, 2).status, 'veraltet nach relevanter Änderung');
+  assert.equal(m.dev.editorial.status, 'ausgewählt'); assert.match(m.dev.editorial.history.slice(-1)[0].note, /Freigabe galt Version 1/);
+  assert.ok(CD.manualEdit(m.dev, 'caption', cap, { now: 'z' }, {}).unchanged, 'gleicher Inhalt erzeugt keine Version');
+});
+await t('Regenerierung ohne inhaltliche Änderung erzeugt keine leere Version', async () => {
+  const { d, recId } = await env('M', { regen: { caption: J(DEV.caption) } }); const r = await CD.develop(recId, {}, d);
+  await CD.regenerate(recId, r.devId, ['caption'], '', d); const dev = devOf(d, recId, r.devId);
+  assert.equal(dev.versions.length, 1); assert.equal(dev.selected, 1); const op = dev.ops.slice(-1)[0]; assert.equal(op.status, 'fertig'); assert.match(op.note, /Keine inhaltliche Änderung/); assert.ok(op.cost > 0);
+});
+await t('Abhängigkeiten: Folgeänderungen werden erkannt und ausgewiesen', () => {
+  assert.deepEqual(J(CD.dependents(['caption'])), []); assert.deepEqual(J(CD.dependents(['language'])), ['sound', 'minimal', 'enhanced']);
+  assert.ok(CD.dependents(['concept']).includes('minimal') && CD.dependents(['concept']).includes('enhanced')); assert.deepEqual(J(CD.dependents(['enhanced'])), []);
+});
+await t('Review-Empfehlungen gezielt umsetzen, keine Pflicht zur Übernahme aller Empfehlungen', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d);
+  const out = await CD.applySuggestions(recId, r.devId, ['s1'], [], d); assert.ok(out.ok); const dev = devOf(d, recId, r.devId);
+  assert.equal(dev.versions[1].by, 'review-umsetzung'); assert.deepEqual(J(dev.versions[1].changed), ['caption']); assert.deepEqual(J(d.calls.params.ceDevelop.suggestions), [REV.suggestions[0].text]);
+});
+await t('Redaktion und Produktionsbereitschaft: getrennte Status, Freigabe genau einer Version und Variante', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d); let dev = devOf(d, recId, r.devId);
+  assert.equal(CD.readiness(dev, 1, 'ENHANCED').status, 'Voraussetzungen offen');
+  dev = CD.setEditorial(dev, 'freigegeben', 'x'); assert.equal(CD.readiness(dev, 1, 'MINIMAL').status, 'produktionsbereit'); assert.equal(CD.readiness(dev, 1, 'ENHANCED').status, 'Voraussetzungen offen');
+  dev = CD.setVariant(dev, 'ENHANCED', 'y'); dev = CD.setEditorial(dev, 'zurückgestellt', 'z'); assert.equal(dev.editorial.version, null); assert.equal(dev.variant, 'ENHANCED');
+  assert.deepEqual(J(CD.EDITORIAL), ['entwurf', 'ausgewählt', 'zurückgestellt', 'freigegeben', 'verworfen']);
+});
+// Prüfung im Detail: auf Basis der Fixture-Ausarbeitung
+const baseAreas = () => { const j = J(DEV); const o = {}; CD.AREAS.forEach(k => { o[k] = j[k]; }); return o; };
+const snapM = () => CE.snapOf(J(valid('M')));
+await t('Prüfung: ENHANCED-Voraussetzungen blockieren MINIMAL nicht; gemeinsame Probleme betreffen beide', () => {
+  const a = baseAreas(); const c = CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' } });
+  assert.equal(c.perVariant.MINIMAL.status, 'technisch bereit'); assert.equal(c.perVariant.ENHANCED.status, 'Voraussetzungen offen');
+  a.caption.text += ' 😀'; const c2 = CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' } });
+  assert.equal(c2.status, 'ungültig'); assert.equal(c2.perVariant.MINIMAL.status, 'ungültig'); assert.equal(c2.perVariant.ENHANCED.status, 'ungültig');
+  const b = baseAreas(); b.language.lines.push({ kind: 'Gesprochen', text: 'Ich hatte früher jahrelang Rücken.', from: 3, to: 6 });
+  const c3 = CD.check(b, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: {} }); assert.ok(c3.confirmations.some(x => x.kind === 'persönlich' && x.open)); assert.equal(c3.perVariant.MINIMAL.status, 'Voraussetzungen offen'); assert.ok(c3.nonComp.length);
+  const k = c3.confirmations.find(x => x.kind === 'persönlich').key; const c4 = CD.check(b, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: {}, confirmed: { [k]: { at: 'x' } } }); assert.equal(c4.perVariant.MINIMAL.status, 'technisch bereit');
+});
+await t('Prüfung: Stufen, Abweichung, Zeiten, Texte, Hashtags, textfreie Konzepte gleichwertig', () => {
+  const P = (a, st) => CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: st || { effort: 'QUICK' } });
+  let a = baseAreas(); a.minimal.level = 'CREATIVE'; assert.ok(P(a).perVariant.MINIMAL.errors.some(e => /MINIMAL überschreitet/.test(e)));
+  a = baseAreas(); a.enhanced.deviation = false; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /nicht als Abweichung/.test(e)));
+  a = baseAreas(); assert.ok(!P(a, { effort: 'CREATIVE' }).perVariant.ENHANCED.errors.length, 'CREATIVE gewählt: keine Abweichung');
+  a = baseAreas(); a.enhanced.level = 'QUICK'; a.enhanced.deviation = false; assert.ok(!P(a).perVariant.ENHANCED.errors.length, 'ENHANCED darf QUICK sein');
+  a = baseAreas(); a.minimal.shots[0].to = 99; assert.ok(P(a).perVariant.MINIMAL.errors.some(e => /nicht im Video/.test(e)));
+  a = baseAreas(); a.caption.hashtags = ['a', 'b', 'c', 'd', 'e', 'f']; assert.ok(P(a).errors.some(e => /Hashtags/.test(e)));
+  a = baseAreas(); a.language.lines[0].text = 'Hier einen starken Hook einsetzen …'; assert.ok(P(a).errors.some(e => /nicht ausformuliert/.test(e)));
+  a = baseAreas(); a.language = { mode: 'keine', lines: [], doseInfo: null, why: 'Bewegung spricht für sich' }; const c = P(a); assert.equal(c.errors.length, 0); assert.equal(c.perVariant.MINIMAL.status, 'technisch bereit');
+  a = baseAreas(); a.enhanced = { skip: 'Zusatztechnik verbessert die Idee nicht' }; const s = P(a); assert.equal(s.perVariant.ENHANCED.status, 'entfällt'); assert.equal(s.status, 'technisch gültig');
+  a = baseAreas(); a.enhanced = { skip: '' }; assert.ok(P(a).perVariant.ENHANCED.errors.length, 'Verzicht nur mit Begründung');
+  a = baseAreas(); a.enhanced.addedValue = ''; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /Mehrwert/.test(e)));
+});
+await t('Prüfung: DO verlangt Vermittlung im Video in beiden Varianten; Trainingsdauer und Sequenzaussagen gegen den Snapshot', () => {
+  const sn = snapM(); const P = (a) => CD.check(a, { snap: sn, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: a.__claims || [] });
+  let a = baseAreas(); a.concept.goal = 'DO'; let c = P(a); assert.ok(c.errors.some(e => /DO: Dosierung/.test(e))); assert.ok(c.nonComp.length);
+  a.language.doseInfo = { channel: 'Overlay', text: 'Jede Station wie gezeigt, Routine insgesamt ' + CE.fmtSec(sn.trainSec) }; c = P(a);
+  assert.ok(!c.errors.some(e => /DO/.test(e))); assert.ok(c.perVariant.MINIMAL.errors.some(e => /DO-Versprechen/.test(e)));
+  a.minimal.doseVisible = true; a.enhanced.doseVisible = true; assert.ok(!P(a).perVariant.MINIMAL.errors.length);
+  a.language.doseInfo.text = 'Die Routine dauert insgesamt 45 Minuten'; assert.ok(P(a).errors.some(e => /verfälschte Dosierung/.test(e)));
+  const b = baseAreas(); b.__claims = [{ kind: 'Bewegungsname', value: 'Handstand an der Wand' }]; assert.ok(P(b).errors.some(e => /widerspricht den Bewegungsdaten/.test(e)));
+  const d = baseAreas(); d.concept.goal = 'WATCH'; d.concept.goal2 = 'DO'; d.concept.doPromise = false; assert.ok(!P(d).errors.some(e => /DO/.test(e)), 'DO als Nebenziel ohne Versprechen: keine Tutorialpflicht');
+});
+await t('Prüfung: Movement Requirements nie aufgewertet; zusätzliche Inszenierung mit Handstütz nur fachlich bestätigbar', () => {
+  const r = J(valid('M')); r.engineVersion = 'P1-d+2a866393'; r.params.req = { excl: ['hand'], equip: [], space: null }; r.result.requirements = [{ key: 'hand', label: 'ohne Handstütz', status: 'fachliche Bestätigung erforderlich' }];
+  const sn = CE.snapOf(r); const a = baseAreas(); a.minimal.shots[0].action = 'Hände auf den Boden setzen und die Routine beginnen';
+  const c = CD.check(a, { snap: sn, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' } });
+  assert.ok(c.perVariant.MINIMAL.prereq.some(p => /ohne Handstütz/.test(p.text))); assert.equal(c.req.status[0].status, 'fachliche Bestätigung erforderlich', 'Status übernommen, nicht aufgewertet');
+  assert.ok(!/technisch bestätigt/.test(JSON.stringify(c)));
+  r.result.requirements[0].status = 'nicht erfüllt'; assert.ok(CD.check(baseAreas(), { snap: CE.snapOf(r), pf: CE.PROFILE_DEFAULT, settings: {} }).errors.some(e => /nicht erfüllt/.test(e)));
+});
+await t('Prüfung Equipment und Sicherheit: Drohne nie automatisch freigegeben, Slider-Aufbau offen, fehlendes Gerät, zweite Person, Drehort', () => {
+  const P = (a) => CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: 'SIGNATURE' } });
+  let a = baseAreas(); a.enhanced.shots[0] = { ...a.enhanced.shots[0], camera: 'DJI Neo 2', movement: 'autonomer Kreisflug', motorized: true, action: 'Routine ausführen' }; a.enhanced.equipment.push({ item: 'DJI Neo 2', use: 'autonomer Kreisflug' });
+  let c = P(a); assert.equal(c.perVariant.ENHANCED.status, 'blockiert'); assert.ok(c.perVariant.ENHANCED.block.some(b => /sicherheitsrelevante/.test(b))); assert.ok(c.perVariant.ENHANCED.prereq.some(p => p.kind === 'Sicherheitsbedingungen bestätigen'));
+  assert.equal(c.perVariant.MINIMAL.status, 'technisch bereit', 'MINIMAL unabhängig');
+  a = baseAreas(); assert.ok(P(a).perVariant.ENHANCED.prereq.some(p => /Slider, Kamera, Stativ|Slider, Kamera/.test(p.text)));
+  a = baseAreas(); a.minimal.equipment.push({ item: 'DJI Pocket 3', use: 'Gimbal' }); assert.ok(P(a).perVariant.MINIMAL.prereq.some(p => p.kind === 'Zusätzliches Equipment erforderlich' && /Pocket/.test(p.text)));
+  a = baseAreas(); a.minimal.staging += ' Eine zweite Person hält die Kamera.'; assert.ok(P(a).perVariant.MINIMAL.prereq.some(p => p.kind === 'Zusätzliche Person erforderlich'));
+  a = baseAreas(); a.minimal.location = 'Fitnessstudio in der Innenstadt'; assert.ok(P(a).perVariant.MINIMAL.prereq.some(p => /Drehort/.test(p.kind)));
+  a = baseAreas(); a.minimal.equipment = [{ item: 'iPhone', use: 'vertikale motorisierte Fahrt' }]; assert.ok(P(a).perVariant.MINIMAL.prereq.some(p => p.kind === 'Konkrete Anwendung praktisch bestätigen'), 'statische Nutzung bestätigt keine Fahrt');
+  a = baseAreas(); a.minimal.shots[0].motorized = true; assert.ok(P(a).perVariant.MINIMAL.errors.some(e => /Motorisierte Einstellung/.test(e)));
+});
+await t('Versionen: Teilspeicherung, exakte Rekonstruktion, Manipulation erkannt, Verdichtung ohne beschädigte Ketten', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d);
+  for (let i = 0; i < 14; i++) await CD.regenerate(recId, r.devId, [i % 2 ? 'caption' : 'sound'], '', d);
+  let dev = devOf(d, recId, r.devId);
+  assert.ok(dev.versions.length <= CD.MAX_VERSIONS + 1, 'verdichtet: ' + dev.versions.length); assert.ok((dev.pruned || []).length, 'Verdichtung protokolliert');
+  assert.ok(dev.versions.some(v => v.n === 1)); dev.versions.forEach(v => assert.ok(CD.full(dev, v.n).ok, 'Version ' + v.n + ' rekonstruierbar'));
+  const v2 = dev.versions.find(v => v.n > 1); assert.ok(Object.keys(v2.areas).length < CD.AREAS.length, 'nur geänderte Bereiche gespeichert');
+  // Geschützte Version (freigegeben) bleibt bei weiterer Verdichtung exakt erhalten
+  d.patch(recId, rr => { const dv = CD.devOf(rr, r.devId); Object.assign(dv, CD.setEditorial(dv, 'freigegeben', 'x')); return rr; });
+  dev = devOf(d, recId, r.devId); const fz = dev.selected, h = CD.full(dev, fz).areas;
+  for (let i = 0; i < 6; i++) await CD.regenerate(recId, r.devId, ['caption'], '', d);
+  dev = devOf(d, recId, r.devId); assert.ok(dev.versions.some(v => v.n === fz)); assert.equal(CD.hash(CD.full(dev, fz).areas), CD.hash(h));
+  const bad = J(dev); const k = Object.keys(bad.versions[0].areas)[0]; bad.versions[0].areas[k] = { manipuliert: true }; assert.ok(!CD.full(bad, bad.versions[0].n).ok);
+  // nach Backup/Restore (JSON) unverändert rekonstruierbar
+  const rt = JSON.parse(JSON.stringify(dev)); rt.versions.forEach(v => assert.ok(CD.full(rt, v.n).ok));
+});
+await t('Kreative Alternative und Content-Familie: separat gespeichert, ersetzen nichts, eigene Status; Familie mit gemeinsamem Filmmaterial', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d);
+  const a = await CD.develop(recId, { kind: 'alternative', parentDev: r.devId }, d); const f = await CD.develop(recId, { kind: 'familie', parentDev: r.devId, instruction: 'erklärend' }, d);
+  const rec = d.get(recId); assert.equal(rec.devs.length, 3); const A = CD.devOf(rec, a.devId), F = CD.devOf(rec, f.devId), O = CD.devOf(rec, r.devId);
+  assert.equal(A.kind, 'alternative'); assert.equal(CD.full(A, 1).areas.concept.title, 'Alternative'); assert.equal(O.selected, 1); assert.equal(CD.full(O, 1).areas.concept.title, DEV.concept.title);
+  assert.equal(F.kind, 'familie'); assert.ok(F.family && F.family === O.family); assert.ok(F.versions[0].meta.sharedFootage.extraShots.length); assert.equal(F.editorial.status, 'entwurf');
+  assert.equal(A.moveRef.snap, O.moveRef.snap, 'gleiche Bewegungsfassung'); assert.ok(d.calls.types.includes('ceDevelop:alternative') && d.calls.types.includes('ceDevelop:family'));
+  assert.equal(d.calls.params.ceDevelop.source.title, DEV.concept.title);
+});
+await t('Speicher: Konzept mit Ausarbeitung bleibt vollständig, Index mit kompakter Zusammenfassung, Snapshot bleibt auflösbar', async () => {
+  const { d, recId } = await env('M'); const r = await CD.develop(recId, {}, d);
+  // 35 weitere nicht gespeicherte Konzeptläufe: der ausgearbeitete bleibt vollständig
+  const base = d.get(recId); for (let i = 0; i < 35; i++) d.S = CE.store(d.S, { ...J(base), id: 'x' + i, created: '2026-12-13T0' + (i % 10) + ':00:00Z', devs: [], quality: { editorial: { status: 'offen' } } });
+  assert.ok(d.get(recId), 'Konzept mit Ausarbeitung nicht verdrängt'); const ix = d.S.labConceptIndex.find(x => x.id === recId);
+  assert.equal(ix.dev.n, 1); assert.equal(ix.dev.items[0].version, 1); assert.equal(ix.dev.items[0].variant, 'MINIMAL'); assert.equal(ix.dev.items[0].creative, 'Verbesserungsbedarf'); assert.ok(ix.dev.cost > 0);
+  const st = J(d.S); st.labEngineRuns = []; assert.ok(CD.snapOf(d.get(recId), st), 'Snapshot ohne vollen Movement-Lauf');
+  const sz = CD.sizes(CD.devOf(d.get(recId), r.devId)); assert.ok(sz.total > 0 && sz.versions[0].review > 0);
+});
+await t('Auftragsabsicherung: dieselbe Auftrags-ID führt serverseitig nur einmal aus, auch bei gleichzeitigen Starts', async () => {
+  const { claimJob, runClaimed, isContentJob } = await import('../netlify/lib/jobs.mjs');
+  const data = {}; const store = { setJSON: async (k, v, o = {}) => { if (o.onlyIfNew && k in data) return { modified: false }; data[k] = v; return { modified: true }; } };
+  assert.equal(await claimJob(store, 'cd-1', 'ceDevelop'), true); assert.equal(await claimJob(store, 'cd-1', 'ceDevelop'), false);
+  let runsN = 0; const run = async () => { runsN++; await new Promise(r => setTimeout(r, 20)); return { status: 'done', json: {} }; };
+  const [a, b] = await Promise.all([runClaimed(store, { jobId: 'cd-2', type: 'ceReview' }, run), runClaimed(store, { jobId: 'cd-2', type: 'ceReview' }, run)]);
+  assert.equal(runsN, 1); assert.ok(a.ran !== b.ran); assert.equal(data['job/cd-2'].status, 'done');
+  assert.ok(isContentJob('ceDevelop') && isContentJob('ceExplore') && !isContentJob('labChoreo'));
+});
+console.log(n, 'Tests bestanden');
+})().catch(e => { console.error(e); process.exit(1); });

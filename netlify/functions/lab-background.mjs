@@ -3,6 +3,7 @@
 import { getStore } from '@netlify/blobs';
 import { runLab } from '../lib/lab-ai.mjs';
 import { runContent, CE_SCHEMAS } from '../lib/content-ai.mjs';
+import { isContentJob, runClaimed } from '../lib/jobs.mjs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { authOk } from '../lib/auth.mjs';
 
@@ -14,6 +15,8 @@ export default async (req, context) => {
   const { jobId, type, params } = body;
   if (!jobId || !/^[a-z0-9-]{6,60}$/i.test(jobId)) return;
   const store = getStore(storeName('joga-lab', dataEnv(req, context)));
+  // Content-Aufträge (ce…): atomar einmalig; eine bereits vorhandene Auftrags-ID führt zu keiner zweiten kostenpflichtigen Ausführung
+  if (isContentJob(type) && CE_SCHEMAS[type]) { await runClaimed(store, { jobId, type, params }, (t, p) => runContent(t, p, { key: process.env.ANTHROPIC_API_KEY })); return; }
   await store.setJSON('job/' + jobId, { status: 'running', type, startedAt: new Date().toISOString() });
   let rec;
   // Content Engine (Auftragsarten ce…) über ihr eigenes Modul, alles andere unverändert über die Movement Engine

@@ -1,0 +1,446 @@
+/* JOGA LAB – Content Engine PR 2: Creative Development.
+   Aus einer ausgewählten Creative-Core-Idee entsteht eine Ausarbeitung mit acht Bereichen und zwei Produktionsvarianten
+   (MINIMAL, ENHANCED), versioniert im bestehenden Konzeptsatz (labConcepts[].devs). Ohne Oberfläche und ohne Netzwerkzugriff:
+   KI-Aufrufe, Speichern, Serverbestätigung und Uhr kommen als Abhängigkeiten (deps) herein.
+   Generierungs- und prüfungsrelevant: Teil der Content-Version CE2-a (scripts/versions.js). Die Movement Engine wird nur gelesen. */
+const CD = (() => {
+  // ---------- Bereiche, Varianten, Abhängigkeiten ----------
+  // Acht fachliche Bereiche: sechs gemeinsame Bereiche einmal, produktionsabhängige Teile (Regie und Kamera, Licht,
+  // Produktionsplan) kompakt je Variante. Speicher- und Bearbeitungseinheiten sind diese acht Schlüssel.
+  const AREAS = ['concept', 'dramaturgy', 'visual', 'language', 'sound', 'caption', 'minimal', 'enhanced'];
+  const SHARED = AREAS.slice(0, 6);
+  const AREA_NAME = { concept: 'Kreativkonzept', dramaturgy: 'Dramaturgie', visual: 'Visuelle Gestaltung', language: 'Sprache und Overlays', sound: 'Sound und Musik', caption: 'Caption und Veröffentlichung',
+    minimal: 'MINIMAL · Regie, Kamera, Produktionsplan', enhanced: 'ENHANCED · Regie, Kamera, Produktionsplan' };
+  const VARIANT_KEY = { MINIMAL: 'minimal', ENHANCED: 'enhanced' };
+  // Mögliche Folgeänderungen (Briefing Abschnitt 31); Videodauer, Ziel und Stufe sind Einstellungen im Kreativkonzept bzw. in den Varianten
+  const DEPS = { concept: ['dramaturgy', 'visual', 'language', 'sound', 'caption', 'minimal', 'enhanced'], dramaturgy: ['language', 'sound', 'minimal', 'enhanced'], visual: ['minimal', 'enhanced'],
+    language: ['sound', 'minimal', 'enhanced'], sound: ['language'], caption: [], minimal: [], enhanced: [] };
+  const DEP_NOTE = { concept: 'gemeinsame kreative Aussage betrifft beide Varianten', dramaturgy: 'Verlauf bestimmt Texte, Ton und Einstellungen', visual: 'Licht und Bild betreffen die Varianten', language: 'Voiceover und Texte betreffen Timing, Originalton und Musik', sound: 'Ton betrifft das Sprach-Timing', caption: 'Keywords, Hashtags und CTA liegen in der Caption selbst', minimal: 'nur MINIMAL und ihr Produktionsplan', enhanced: 'nur ENHANCED und ihr Produktionsplan' };
+  const EDITORIAL = ['entwurf', 'ausgewählt', 'zurückgestellt', 'freigegeben', 'verworfen'];
+  const OP_TYPE = { develop: 'ceDevelop', regen: 'ceDevelop', apply: 'ceDevelop', revision: 'ceDevelop', alternative: 'ceDevelop', family: 'ceDevelop', review: 'ceReview', review2: 'ceReview' };
+  const OP_NAME = { develop: 'Ausarbeitung', regen: 'Gezielte Regenerierung', apply: 'Review-Empfehlungen umsetzen', revision: 'Automatische Revision', alternative: 'Kreative Alternative', family: 'Content-Familie', review: 'Creative Review', review2: 'Erneutes Creative Review' };
+  const POLLABLE = ['zeit', 'netz', 'start', 'unbekannt'];
+  const MAX_VERSIONS = 12; // darüber werden nicht geschützte Zwischenstände verdichtet (geschützte bleiben exakt rekonstruierbar)
+  const DEV_PHASE = 'Creative Development';
+
+  // ---------- Hilfen ----------
+  const clone = (x) => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+  const stable = (x) => x === undefined ? 'u' : x === null || typeof x !== 'object' ? JSON.stringify(x) : Array.isArray(x) ? '[' + x.map(stable).join(',') + ']' : '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(x[k])).join(',') + '}';
+  const hash = (x) => { const s = stable(x); let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
+  const txt = (x) => x == null ? '' : typeof x === 'string' ? x : typeof x !== 'object' ? String(x) : Array.isArray(x) ? x.map(txt).join(' \n ') : Object.values(x).map(txt).join(' \n ');
+  const norm = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-zäöüß0-9]/g, '');
+  const devOf = (rec, devId) => (rec.devs || []).find(d => d.id === devId) || null;
+  const verOf = (dev, n) => (dev.versions || []).find(v => v.n === n) || null;
+  const isVariant = (v) => v && typeof v === 'object' && !v.skip && Array.isArray(v.shots);
+
+  // ---------- Versionen: nur geänderte Bereiche gespeichert, jede Version exakt rekonstruierbar ----------
+  // Jede Version trägt den Prüfwert aller acht Bereiche. full() setzt die Kette zusammen und prüft gegen diese Werte.
+  function chainOf(dev, n) { const out = []; let v = verOf(dev, n), guard = 0; while (v && guard++ < 500) { out.unshift(v); v = v.base == null ? null : verOf(dev, v.base); } return out; }
+  function full(dev, n) {
+    const chain = chainOf(dev, n), tgt = verOf(dev, n);
+    if (!tgt) return { ok: false, areas: null, bad: ['Version ' + n + ' fehlt'] };
+    if (chain[0].base != null) return { ok: false, areas: null, bad: ['Vorgängerversion ' + chain[0].base + ' fehlt'] };
+    const areas = {}; chain.forEach(v => Object.keys(v.areas || {}).forEach(k => { areas[k] = clone(v.areas[k]); }));
+    const bad = AREAS.filter(k => (tgt.hashes || {})[k] !== undefined && hash(areas[k]) !== tgt.hashes[k]);
+    return { ok: bad.length === 0, areas, bad };
+  }
+  const versionHash = (v) => hash(AREAS.map(k => (v.hashes || {})[k] || ''));
+  // Neue Version aus vollständigen Bereichen: gespeichert wird nur, was sich gegenüber der Basis unterscheidet
+  function makeVersion(dev, base, areas, info) {
+    const n = Math.max(0, ...(dev.versions || []).map(v => v.n)) + 1;
+    const prev = base != null ? full(dev, base).areas || {} : {};
+    const hashes = {}; AREAS.forEach(k => { hashes[k] = hash(areas[k]); });
+    const changed = AREAS.filter(k => base == null || hash(prev[k]) !== hashes[k]);
+    const stored = {}; changed.forEach(k => { stored[k] = clone(areas[k]); });
+    return { n, base: base == null ? null : base, created: info.now, by: info.by, op: info.op || null, why: info.why || '', changed, kept: base == null ? [] : AREAS.filter(k => !changed.includes(k)),
+      variants: changed.filter(k => k === 'minimal' || k === 'enhanced').map(k => k.toUpperCase()), areas: stored, hashes, meta: info.meta || {}, tech: null, review: null };
+  }
+  // Geschützt: erste Ausarbeitung, gewählte, freigegebene, geprüfte, manuell bearbeitete und neueste Version
+  function protectedSet(dev) {
+    const s = new Set(); const vs = dev.versions || []; if (!vs.length) return s;
+    s.add(vs[0].n); s.add(vs[vs.length - 1].n); if (dev.selected != null) s.add(dev.selected);
+    const ed = dev.editorial || {}; if (ed.version != null) s.add(ed.version); (ed.history || []).forEach(h => { if (h.version != null && h.status === 'freigegeben') s.add(h.version); });
+    vs.forEach(v => { if (v.review || v.by === 'manuell') s.add(v.n); });
+    return s;
+  }
+  // Verdichtung nicht geschützter Zwischenstände. Erst werden alle geschützten Versionen vollständig rekonstruiert, dann neu
+  // verkettet und erneut geprüft; schlägt die Prüfung fehl, bleibt alles unverändert (keine beschädigten Referenzketten).
+  function prune(dev, force) {
+    const vs = dev.versions || [];
+    if (!force && vs.length <= MAX_VERSIONS) return { dev, removed: [] };
+    const keep = protectedSet(dev), kept = vs.filter(v => keep.has(v.n));
+    const fulls = {}; for (const v of kept) { const f = full(dev, v.n); if (!f.ok) return { dev, removed: [], error: 'Version ' + v.n + ' nicht exakt rekonstruierbar: ' + f.bad.join(', ') }; fulls[v.n] = f.areas; }
+    let prev = null; const rebuilt = kept.map(v => { const areas = {}; AREAS.forEach(k => { if (!prev || hash(fulls[prev.n][k]) !== v.hashes[k]) areas[k] = clone(fulls[v.n][k]); });
+      const nv = { ...clone(v), base: prev ? prev.n : null, areas }; prev = v; return nv; });
+    const next = { ...dev, versions: rebuilt };
+    for (const v of rebuilt) { const f = full(next, v.n); if (!f.ok) return { dev, removed: [], error: 'Prüfung nach Verdichtung fehlgeschlagen (Version ' + v.n + ')' }; }
+    const removed = vs.filter(v => !keep.has(v.n)).map(v => v.n);
+    next.pruned = (dev.pruned || []).concat(removed.length ? [{ removed, kept: rebuilt.map(v => v.n) }] : []);
+    return { dev: next, removed };
+  }
+
+  // ---------- Ausgangsidee übernehmen (SELECT) ----------
+  const IDEA_FIELDS = ['key', 'format', 'title', 'principle', 'premise', 'whyWatch', 'goal', 'goal2', 'mechanics', 'narrative', 'tone', 'expression', 'integration', 'movementUse', 'promise', 'dramaturgy', 'visual', 'pattern', 'videoSec', 'effort', 'doInstruction', 'relevance', 'risks'];
+  function ideaRef(rec, key) {
+    const I = CE.ideaOf(rec, key) || {}; const o = {}; IDEA_FIELDS.forEach(k => { if (I[k] !== undefined) o[k] = clone(I[k]); });
+    o.filmic = (I.filmic || []).map(f => f.device + ': ' + f.function); o.opening = I.opening ? I.opening.kind + ': ' + I.opening.description : null;
+    o.keyTexts = (I.keyTexts || []).map(k => k.role + ': ' + k.text); return o;
+  }
+  // Nur Konzepte mit Bewegungssequenz (Weg A) lassen sich in PR 2 ausarbeiten; Weg B folgt mit PR 3
+  function canDevelop(rec, state) {
+    if (!rec || rec.status !== 'fertig' || !CE.ideaOf(rec)) return { ok: false, why: 'Kein fertiger Konzeptlauf mit ausgewählter Idee' };
+    if (!rec.moveRef) return { ok: false, why: 'Die Ausarbeitung braucht eine vorhandene Bewegungssequenz. Ideen ohne Sequenz (Content → Bewegung) folgen mit PR 3.' };
+    if (!snapOf(rec, state)) return { ok: false, why: 'Bewegungsreferenz nicht auflösbar' };
+    return { ok: true };
+  }
+  const snapOf = (rec, state) => rec.moveRef ? ((state.labMoveSnaps || {})[rec.moveRef.snap] || CE.snapFor(state, rec.moveRef.runId)) : null;
+
+  // ---------- Technische Prüfung (deterministisch) ----------
+  const PREREQ = ['Mechanische Kompatibilität bestätigen', 'Räumliche Eignung bestätigen', 'Sicherheitsbedingungen bestätigen', 'Konkrete Anwendung praktisch bestätigen', 'Zusätzliches Equipment erforderlich', 'Zusätzliche Person erforderlich', 'Drehort oder Drehgenehmigung bestätigen', 'Requisite bestätigen'];
+  // Zusätzliche kreative Handlungen, die eine Ausschlussregel berühren könnten (keine technische Bestätigung möglich → fachlich)
+  const EXCL_RE = { hand: /hände? (auf|am|zum) (den |dem )?boden|handstütz|stützt? sich (auf|mit)|liegestütz|\bplank\b|vierfüßler|handstand/i, knie: /\bknie(t|n|end|stand)\b|auf (die|den) knie|kniend/i,
+    spruenge: /\bspr(u|i)ng|hüpf|\bhops/i, umkehr: /kopfstand|handstand|schulterstand|umkehr/i, rueckbeuge: /\bbrücke\b|rückbeuge|\brad\b/i, balance: /einbein|auf einem bein|balanc/i };
+  const EXCL_LABEL = { hand: 'ohne Handstütz', knie: 'ohne kniende Position', spruenge: 'ohne Sprünge', umkehr: 'ohne Umkehrhaltung', rueckbeuge: 'ohne intensive Rückbeuge', balance: 'ohne Balanceübung' };
+  const HEALTH = /\bheilt\b|\bheilen\b|\bentgiftet\b|garantiert schmerzfrei|nie wieder (rücken)?schmerz|löst (alle |deine )?(verspannungen|blockaden|faszien)|faszien lösen|fett ?verbrennung garantiert/i;
+  const SECOND_PERSON = /zweite person|helfer(in)?|assistent(in)?|jemand (hält|filmt|bedient|führt)|kamerafrau|kameramann (folgt|führt)/i;
+  const AT_HOME = /wohnzimmer|esszimmer|wohnung|zu hause|zuhause|altbau|doppelflügeltür|flügeltür|matte/i;
+  const LEVELS = ['QUICK', 'CREATIVE', 'SIGNATURE'];
+  const confirmKey = (t) => hash(String(t || '').trim().toLowerCase());
+  function pfFind(pf, name) { const n = norm(name); if (!n) return null;
+    return (pf.items || []).find(y => CE.gearMatch(name, y.name)) || (pf.items || []).find(y => { const na = norm(y.alias); return na && n.includes(na); }) || null; }
+  const usesCover = (it, use) => { const u = norm(use); return (it.uses || []).some(x => { const nx = norm(x); return nx && u && (nx.includes(u) || u.includes(nx) || (/statisch/.test(nx) && /statisch|stativ|fest/.test(u) && !/fahrt|bewegt|motor/.test(u))); }); };
+  function check(areas, ctx) {
+    const E = [], HS = [], C = [], nonComp = []; const H = (t) => HS.push(t);
+    const err = (t, nc) => { E.push(t); if (nc) nonComp.push(t); };
+    const conf = (text, kind, scope) => { const k = confirmKey(text); if (!C.some(x => x.key === k)) C.push({ key: k, text, kind, scope: scope || 'beide', open: !((ctx.confirmed || {})[k]) }); };
+    const snap = ctx.snap, pf = ctx.pf || CE.profileOf({}), st = ctx.settings || {}, cp = areas.concept || {};
+    // Struktur
+    if (!snap) err('Bewegungsreferenz nicht auflösbar', true);
+    SHARED.forEach(k => { if (!areas[k] || typeof areas[k] !== 'object') err('Bereich fehlt: ' + AREA_NAME[k]); });
+    ['title', 'lead', 'effect', 'movementFunction'].forEach(k => { if (!String(cp[k] || '').trim()) err('Kreativkonzept: ' + { title: 'Titel', lead: 'Leitidee', effect: 'Zuschauerwirkung', movementFunction: 'Bewegungsfunktion' }[k] + ' fehlt'); });
+    const format = (snap && snap.format) || ctx.format, vs = +cp.videoSec || 0, vr = CE.VIDEO_RANGE[format];
+    if (!vs) err('Videodauer fehlt'); else if (vr && (vs < vr[0] || vs > vr[1])) err('Videodauer ' + vs + ' Sek. außerhalb des Formatrahmens ' + vr[0] + '–' + vr[1] + ' Sek.');
+    if (cp.ideaStrength === 'schwach') H('Die Ausarbeitung stuft die Ausgangsidee selbst als schwach ein' + (cp.strengthNote ? ': ' + cp.strengthNote : ''));
+    if (String(cp.leadChange || '').trim()) H('Leitidee verändert: ' + cp.leadChange + ' (bewusste redaktionelle Entscheidung nötig)');
+    // Bewegungsschutz: strukturierte Aussagen exakt, Trainingszeiten in Texten gegen die Sequenz
+    const claims = ctx.claims || [];
+    CE.checkSeqClaims(claims, snap).filter(x => x.status === 'Widerspruch').forEach(x => err('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + x.kind + ' „' + x.value + '“ – ' + x.note, true));
+    const lang = areas.language || {}, lines = lang.lines || [], cap = areas.caption || {};
+    const texts = lines.map(l => l.text).concat([cap.text, lang.doseInfo && lang.doseInfo.text]);
+    if (snap) texts.forEach(t => CE.timeClaims(t).forEach(c => { if (c.kind === 'training' && !CE.fits(snap.trainSec, c)) err('Trainingsdauer „' + c.raw + '“ passt nicht zur Sequenz (' + CE.fmtSec(snap.trainSec) + '): verfälschte Dosierung', true); }));
+    // Zeiten im Video
+    const inVideo = (a, b) => a != null && b != null && a >= 0 && b >= a && b <= vs + 1;
+    lines.forEach((l, i) => { if ((l.from != null || l.to != null) && !inVideo(+l.from, +l.to)) err('Zeit von Text ' + (i + 1) + ' (' + l.from + '–' + l.to + ' Sek.) liegt nicht im Video (' + vs + ' Sek.)'); });
+    ((areas.dramaturgy || {}).flow || []).forEach((f, i) => { if (!inVideo(+f.from, +f.to)) err('Dramaturgie-Abschnitt ' + (i + 1) + ' (' + f.from + '–' + f.to + ' Sek.) liegt nicht im Video'); });
+    // Sprache und Texte
+    const mode = lang.mode || 'keine';
+    if (mode !== 'keine' && !lines.length) err('Sprache oder Text vorgesehen, aber keine Formulierung geliefert');
+    if (mode === 'keine' && lines.length) err('Texte geliefert, obwohl das Konzept ohne Sprache und Text vorgesehen ist');
+    lines.forEach((l, i) => { if (!String(l.text || '').trim() || CE.PLACEHOLDER.test(l.text)) err('Text ' + (i + 1) + ' (' + l.kind + ') nicht ausformuliert'); });
+    // Caption-Regeln
+    const ctext = String(cap.text || ''), tags = (cap.hashtags || []).length + (ctext.match(/#[\wäöüß]+/gi) || []).length;
+    if (!ctext.trim()) err('Caption fehlt'); if (CE.EMOJI.test(ctext)) err('Emoji in der Caption'); if (tags > 5) err(tags + ' Hashtags (höchstens fünf)');
+    if (CE.PLACEHOLDER.test(ctext)) err('Caption enthält Platzhalter');
+    if (CE.EMOJI.test(lines.map(l => l.text).join(' '))) err('Emoji in einem Text im Video');
+    // Persönliche Aussagen, Messwerte, Gesundheitsversprechen
+    lines.forEach(l => { if (l.personal || CE.PERSONAL.test(l.text || '')) conf('Persönliche Aussage unbestätigt: „' + CE.clip(l.text, 90) + '“', 'persönlich'); if (CE.MEASURE.test(l.text || '')) conf('Messwert unbestätigt: „' + CE.clip(l.text, 90) + '“', 'messwert'); });
+    if (CE.PERSONAL.test(ctext)) conf('Persönliche Aussage in der Caption unbestätigt', 'persönlich');
+    [ctext].concat(lines.map(l => l.text)).forEach(t => { if (HEALTH.test(t || '')) conf('Gesundheitsversprechen prüfen: „' + CE.clip(t, 90) + '“', 'gesundheit'); });
+    // DO: verbindliches Anleitungsversprechen
+    const needDo = cp.goal === 'DO' || cp.doPromise === true;
+    if (needDo && !(lang.doseInfo && String(lang.doseInfo.text || '').trim())) err('DO: Dosierung und tatsächliche Routinedauer werden im Video nicht vermittelt', true);
+    // Movement Requirements: Status werden übernommen, nie aufgewertet; zusätzliche Handlungen nur fachlich bestätigbar
+    const req = CE.reqOfSnap(snap);
+    if (req.state === 'nicht erfasst') H('Movement Requirements dieser Sequenz nicht erfasst (Lauf vor PR 1b)');
+    const reqHit = (t, scope) => (req.excl || []).forEach(k => { const re = EXCL_RE[k]; if (re && re.test(t || '')) conf('Zusätzliche Inszenierung berührt „' + EXCL_LABEL[k] + '“: fachlich bestätigen', 'anforderung', scope); });
+    if (req.state === 'erfasst') { reqHit([cp.lead, cp.special, txt((areas.dramaturgy || {}).flow), txt((areas.visual || {}).props)].join(' '), 'beide'); }
+    (req.status || []).filter(x => x.status === 'nicht erfüllt').forEach(x => err('Movement Requirement nicht erfüllt: ' + x.label, true));
+    // Varianten
+    const per = {};
+    const chosen = st.effort || 'QUICK';
+    [['MINIMAL', areas.minimal], ['ENHANCED', areas.enhanced]].forEach(([name, v]) => {
+      const e = [], h = [], pre = [], block = []; const P = (text, kind, src) => { const k = confirmKey(name + '|' + text); if (!pre.some(x => x.key === k)) pre.push({ key: k, text, kind, src: src || 'erkannt', open: !((ctx.confirmed || {})[k]) }); };
+      if (name === 'ENHANCED' && (!v || v.skip)) { per[name] = { offered: false, skip: (v && v.skip) || null, errors: (v && String(v.skip || '').trim()) ? [] : ['ENHANCED fehlt ohne Begründung'], hints: [], prereq: [], block: [] };
+        per[name].status = per[name].errors.length ? 'ungültig' : 'entfällt'; return; }
+      if (!isVariant(v)) { per[name] = { offered: name === 'MINIMAL', errors: [name + ' fehlt oder ist unvollständig'], hints: [], prereq: [], block: [], status: 'ungültig' }; return; }
+      if (name === 'ENHANCED' && !String(v.addedValue || '').trim()) e.push('ENHANCED ohne konkreten kreativen Mehrwert');
+      if (!LEVELS.includes(v.level)) e.push('Produktionsstufe fehlt');
+      else if (LEVELS.indexOf(v.level) > LEVELS.indexOf(chosen)) { if (name === 'MINIMAL') e.push('MINIMAL überschreitet die gewählte Stufe ' + chosen + ' (' + v.level + ')'); else if (!v.deviation) e.push('ENHANCED ist ' + v.level + ' bei gewähltem ' + chosen + ', aber nicht als Abweichung gekennzeichnet'); else h.push('Abweichung: ' + v.level + ' statt ' + chosen + ' (nicht automatisch ausgewählt)'); }
+      const mm = v.minutes || [], cor = CE.EFFORT_MIN[v.level];
+      if (mm.length === 2 && cor && (mm[1] < cor[0] || mm[0] > cor[1])) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. passt nicht zum Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
+      if (String(v.hookChange || '').trim()) h.push('Visueller Einstieg weicht ab: ' + v.hookChange);
+      // Einstellungen
+      let last = -1; (v.shots || []).forEach((s, i) => { if (!inVideo(+s.from, +s.to)) e.push('Einstellung ' + (i + 1) + ' (' + s.from + '–' + s.to + ' Sek.) liegt nicht im Video'); else if (+s.from < last - 0.5 && !/parallel|gleichzeitig|zweite kamera|zusatzkamera/i.test(s.camera + ' ' + s.cut)) h.push('Einstellung ' + (i + 1) + ' überlappt zeitlich (parallele Kamera?)'); last = Math.max(last, +s.to); });
+      if (!(v.shots || []).length) e.push('Keine Einstellung geplant');
+      if (needDo && !v.doseVisible) e.push('DO-Versprechen: Dosierung in dieser Variante nicht sichtbar');
+      // Equipment und Anwendungen gegen das Profil
+      const gear = (v.equipment || []).slice(); (v.shots || []).forEach(s => { if (s.camera && !gear.some(g => norm(g.item) === norm(s.camera))) gear.push({ item: s.camera, use: (s.motorized ? 'motorisierte ' : 'statische ') + 'Aufnahme ' + (s.movement || '') }); });
+      let slider = false, stand = false, drone = false;
+      gear.forEach(g => { const it = pfFind(pf, g.item);
+        if (!it) P('Zusätzliches Equipment erforderlich: ' + g.item, 'Zusätzliches Equipment erforderlich');
+        else if (it.status === 'unbestätigt' || it.ok === false) P('Im Profil unbestätigt: ' + it.name, 'Zusätzliches Equipment erforderlich');
+        else { if (/slider/i.test(it.name + ' ' + (it.alias || ''))) slider = true; if (it.kind === 'Stativ') stand = true; if (it.safety) drone = true;
+          if (!usesCover(it, g.use)) P('Konkrete Anwendung praktisch bestätigen: ' + it.name + ' – ' + (g.use || 'Einsatz'), 'Konkrete Anwendung praktisch bestätigen'); } });
+      if (slider) P('Mechanische Kompatibilität und Stabilität bestätigen: Slider, Kamera' + (stand ? ', Stativ' : '') + ' und Zubehör', 'Mechanische Kompatibilität bestätigen');
+      if (drone) { P('Sicherheitsbedingungen bestätigen (Drohne): Abstand, Raum, Hinderniserkennung', 'Sicherheitsbedingungen bestätigen');
+        const during = (v.shots || []).some(s => /drohne|neo/i.test(s.camera || '') && String(s.action || '').trim() && !/testflug|ohne person|leer|vor der bewegung|nach der bewegung/i.test(s.action + ' ' + s.movement));
+        const it = (pf.items || []).find(x => x.safety); if (during && !(it && (it.uses || []).length)) block.push('Ungeklärte sicherheitsrelevante Anwendung: Drohne während der Bewegungsausführung, Einsatz praktisch nicht bestätigt'); }
+      if ((v.shots || []).some(s => s.motorized) && !slider && !drone) e.push('Motorisierte Einstellung ohne Slider oder Drohne im Equipment');
+      const vt = [v.staging, v.setup, txt(v.shots), txt(v.steps)].join(' ');
+      if (SECOND_PERSON.test(vt)) P('Zusätzliche Person erforderlich', 'Zusätzliche Person erforderlich');
+      if (String(v.location || '').trim() && !AT_HOME.test(v.location)) P('Drehort oder Drehgenehmigung bestätigen: ' + v.location, 'Drehort oder Drehgenehmigung bestätigen');
+      (v.prerequisites || []).forEach(x => P(x.text, PREREQ.includes(x.kind) ? x.kind : 'Konkrete Anwendung praktisch bestätigen', 'ki'));
+      if (req.state === 'erfasst') (req.excl || []).forEach(k => { const re = EXCL_RE[k]; if (re && re.test(txt((v.shots || []).map(s => s.action)) + ' ' + v.staging)) P('Inszenierung berührt „' + EXCL_LABEL[k] + '“: fachlich bestätigen', 'Konkrete Anwendung praktisch bestätigen'); });
+      per[name] = { offered: true, errors: e, hints: h, prereq: pre, block };
+    });
+    // Requisiten aus der visuellen Gestaltung
+    ((areas.visual || {}).props || []).forEach(p => { const it = pfFind(pf, p); if (!it || it.status === 'unbestätigt') conf('Requisite bestätigen: ' + p, 'requisite'); });
+    // Status: gemeinsam und je Variante
+    const openC = C.filter(x => x.open);
+    Object.keys(per).forEach(k => { const x = per[k]; if (x.status) return;
+      x.status = E.length || x.errors.length ? 'ungültig' : x.block.length ? 'blockiert' : (openC.length || x.prereq.some(p => p.open)) ? 'Voraussetzungen offen' : 'technisch bereit'; });
+    const blocking = openC.filter(x => ['persönlich', 'gesundheit'].includes(x.kind));
+    blocking.forEach(x => nonComp.push(x.text));
+    const status = E.length ? 'ungültig' : (openC.length || Object.values(per).some(x => x.offered && (x.prereq.some(p => p.open) || x.block.length || x.errors.length))) ? 'Bestätigung erforderlich' : 'technisch gültig';
+    return { status, errors: E, hints: HS, confirmations: C, nonComp, perVariant: per, req };
+  }
+
+  // ---------- Status ----------
+  const creativeOf = (dev, n) => { const v = verOf(dev, n); if (!v) return { status: 'nicht geprüft' };
+    if (v.review) return { status: v.review.verdict, review: v.review };
+    const prior = chainOf(dev, n).slice(0, -1).reverse().find(x => x.review);
+    return prior ? { status: 'veraltet nach relevanter Änderung', review: prior.review, of: prior.n } : { status: 'nicht geprüft' }; };
+  // Produktionsbereit nur mit technischer Bereitschaft der Variante UND redaktioneller Freigabe genau dieser Version und Variante
+  function readiness(dev, n, variant) {
+    const v = verOf(dev, n); const t = v && v.tech; if (!t) return { status: 'nicht geprüft' };
+    const pv = t.perVariant[variant] || {}; const ed = dev.editorial || {};
+    const approved = ed.status === 'freigegeben' && ed.version === n && ed.variant === variant;
+    if (pv.status === 'entfällt') return { status: 'entfällt' };
+    if (pv.status !== 'technisch bereit') return { status: pv.status || 'nicht geprüft', approved };
+    return { status: approved ? 'produktionsbereit' : 'technisch bereit, redaktionell nicht freigegeben', approved };
+  }
+
+  // ---------- Datensatz-Operationen (rein, auf Kopien) ----------
+  function newDev(rec, { ideaKey, kind, settings, parentDev, family, now, uid }) {
+    return { id: 'cd-' + uid(), created: now, kind: kind || 'ausarbeitung', ideaKey: ideaKey || (rec.pick || {}).key, idea: ideaRef(rec, ideaKey || (rec.pick || {}).key),
+      moveRef: rec.moveRef ? clone(rec.moveRef) : null, parentDev: parentDev || null, family: family || null, title: null,
+      settings: { effort: 'QUICK', autoRevision: false, wish: '', ...(settings || {}) }, versions: [], selected: null, variant: 'MINIMAL',
+      editorial: { status: 'entwurf', version: null, variant: null, history: [] }, confirmed: {}, ops: [], chain: null, ce: CE.VERSION };
+  }
+  const recheck = (dev, n, ctx) => { const v = verOf(dev, n); if (!v) return; const f = full(dev, n);
+    v.tech = f.ok ? check(f.areas, { ...ctx, settings: dev.settings, claims: (v.meta || {}).claims || [], confirmed: dev.confirmed }) : { status: 'ungültig', errors: ['Version nicht exakt rekonstruierbar: ' + f.bad.join(', ')], hints: [], confirmations: [], nonComp: [], perVariant: {} }; };
+  // Manuelle Bearbeitung: neue Version, kein KI-Aufruf; Review der Vorgängerversion gilt als veraltet
+  function manualEdit(dev0, area, value, { now, why }, ctx) {
+    const dev = clone(dev0); const base = dev.selected; const f = full(dev, base); if (!f.ok) return { dev: dev0, error: 'Basisversion nicht rekonstruierbar' };
+    const areas = { ...f.areas, [area]: clone(value) };
+    if (hash(areas[area]) === hash(f.areas[area])) return { dev: dev0, unchanged: true };
+    const v = makeVersion(dev, base, areas, { now, by: 'manuell', why: why || 'Manuelle Änderung: ' + AREA_NAME[area], meta: { claims: ((verOf(dev, base) || {}).meta || {}).claims || [] } });
+    dev.versions.push(v); recheck(dev, v.n, ctx); dev.selected = v.n; if (area === 'concept' && value && value.title) dev.title = value.title;
+    if ((dev.editorial || {}).status === 'freigegeben') dev.editorial = { ...dev.editorial, status: 'ausgewählt', history: (dev.editorial.history || []).concat([{ at: now, status: 'ausgewählt', note: 'Freigabe galt Version ' + dev.editorial.version + '; neue Version ' + v.n }]) };
+    return { dev: prune(dev).dev, version: v.n };
+  }
+  function setEditorial(dev0, status, now, note) {
+    if (!EDITORIAL.includes(status)) return dev0; const dev = clone(dev0);
+    dev.editorial = { status, version: status === 'freigegeben' ? dev.selected : (dev.editorial || {}).version, variant: status === 'freigegeben' ? dev.variant : (dev.editorial || {}).variant,
+      history: ((dev0.editorial || {}).history || []).concat([{ at: now, status, version: dev.selected, variant: dev.variant, ...(note ? { note } : {}) }]) };
+    if (status !== 'freigegeben' && dev0.editorial && dev0.editorial.status === 'freigegeben') { dev.editorial.version = null; dev.editorial.variant = null; }
+    return dev;
+  }
+  const setVariant = (dev0, variant, now) => { const dev = clone(dev0); dev.variant = variant; dev.variantHistory = (dev.variantHistory || []).concat([{ at: now, variant, version: dev.selected }]); return dev; };
+  const setVersion = (dev0, n, now) => { const dev = clone(dev0); if (verOf(dev, n)) { dev.selected = n; dev.selHistory = (dev.selHistory || []).concat([{ at: now, version: n, by: 'nutzer' }]); } return dev; };
+  function confirm(dev0, key, now, ctx) { const dev = clone(dev0); dev.confirmed = { ...(dev.confirmed || {}), [key]: { at: now, by: 'Oliver' } }; (dev.versions || []).forEach(v => recheck(dev, v.n, ctx)); return dev; }
+  // Vergleich zweier Versionen: geänderte Bereiche, Herkunft, Begründung, Prüfungen
+  function compare(dev, a, b) {
+    const A = full(dev, a), B = full(dev, b); if (!A.ok || !B.ok) return { error: 'Version nicht rekonstruierbar' };
+    const changed = AREAS.filter(k => hash(A.areas[k]) !== hash(B.areas[k]));
+    const vb = verOf(dev, b);
+    return { a, b, changed, kept: AREAS.filter(k => !changed.includes(k)), variants: changed.filter(k => k === 'minimal' || k === 'enhanced').map(k => k.toUpperCase()),
+      by: vb.by, why: vb.why, tech: [((verOf(dev, a) || {}).tech || {}).status, (vb.tech || {}).status], creative: [creativeOf(dev, a).status, creativeOf(dev, b).status],
+      texts: changed.map(k => ({ area: k, before: CE.clip(txt(A.areas[k]), 400), after: CE.clip(txt(B.areas[k]), 400) })) };
+  }
+  // Abhängigkeiten einer gewünschten Änderung (ohne die Ziele selbst)
+  const dependents = (targets) => [...new Set((targets || []).flatMap(t => DEPS[t] || []))].filter(x => !(targets || []).includes(x));
+
+  // ---------- Parameter für die KI-Aufträge ----------
+  function paramsFor(rec, dev, op, state) {
+    const snap = snapOf(rec, state), pf = CE.profileOf(state), req = CE.reqOfSnap(snap);
+    const base = { mode: op.kind, format: snap ? snap.format : null, idea: dev.idea, hard: rec.params.hard || [], soft: rec.params.soft || [], wish: rec.params.wish || null,
+      settings: { effort: dev.settings.effort, autoRevision: !!dev.settings.autoRevision, wish: dev.settings.wish || '' },
+      sequence: snap ? CE.describe(snap) : '', trainLabel: snap ? CE.fmtSec(snap.trainSec) : '–', fullVideoLabel: snap ? CE.fmtSec(snap.videoSec) : '–', rest: snap && snap.rest != null ? snap.rest : null,
+      requirements: req.state === 'erfasst' ? { excl: (req.excl || []).map(k => EXCL_LABEL[k] || k), equip: req.equip || [], space: req.space, status: (req.status || []).map(x => x.label + ': ' + x.status) } : { state: req.state },
+      profile: CE.profileText(pf) };
+    const cur = dev.selected != null ? full(dev, dev.selected) : null;
+    if (op.kind === 'review' || op.kind === 'review2') {
+      const v = verOf(dev, op.forVersion), f = full(dev, op.forVersion), t = (v && v.tech) || {};
+      return { ...base, concept: f.areas, tech: { status: t.status, errors: t.errors, hints: t.hints, confirmations: (t.confirmations || []).filter(x => x.open).map(x => x.text),
+        variants: Object.fromEntries(Object.entries(t.perVariant || {}).map(([k, x]) => [k, { status: x.status, errors: x.errors, prereq: (x.prereq || []).filter(p => p.open).map(p => p.text), block: x.block }])) } };
+    }
+    if (['regen', 'apply', 'revision'].includes(op.kind)) {
+      const f = full(dev, op.forVersion);
+      return { ...base, concept: f.areas, targets: op.targets, protectedAreas: AREAS.filter(k => !op.targets.includes(k)), suggestions: op.suggestions || [], instruction: op.instruction || '' };
+    }
+    if (op.kind === 'alternative') { const src = devOf(rec, dev.parentDev), sf = src && src.selected != null ? full(src, src.selected).areas : null;
+      return { ...base, instruction: op.instruction || '', previous: sf ? { title: (sf.concept || {}).title, lead: (sf.concept || {}).lead, expression: (sf.concept || {}).expression, effect: (sf.concept || {}).effect, staging: (sf.minimal || {}).staging } : null }; }
+    if (op.kind === 'family') { const src = devOf(rec, dev.parentDev), sf = src && src.selected != null ? full(src, src.selected).areas : null;
+      return { ...base, instruction: op.instruction || '', source: sf ? { title: (sf.concept || {}).title, lead: (sf.concept || {}).lead, effect: (sf.concept || {}).effect, variant: src.variant, shots: ((sf[VARIANT_KEY[src.variant]] || sf.minimal || {}).shots || []).map(s => s.n + '. ' + s.from + '–' + s.to + ' Sek. ' + s.camera + ', ' + s.framing + ', ' + s.movement + ': ' + s.action) } : null }; }
+    return { ...base, current: cur && cur.ok ? cur.areas : null };
+  }
+
+  // ---------- Ergebnisse übernehmen ----------
+  const FULL_MODES = ['develop', 'alternative', 'family'];
+  function applyResult(rec, dev, op, json, ctx, now) {
+    if (op.kind === 'review' || op.kind === 'review2') {
+      const v = verOf(dev, op.forVersion); if (!v) return { error: 'Geprüfte Version fehlt' };
+      v.review = { op: op.id, at: now, forHash: versionHash(v), ...clone(json) }; return { version: v.n };
+    }
+    const meta = { claims: json.claims || [], followUps: json.followUps || [], changeNote: json.changeNote || '', selfAssessment: json.selfAssessment || '', footage: json.footage || null, ...(json.sharedFootage ? { sharedFootage: json.sharedFootage } : {}) };
+    if (FULL_MODES.includes(op.kind)) {
+      const missing = AREAS.filter(k => json[k] === undefined || json[k] === null);
+      if (missing.length) return { error: 'Ausarbeitung unvollständig: ' + missing.map(k => AREA_NAME[k]).join(', ') };
+      const areas = {}; AREAS.forEach(k => { areas[k] = clone(json[k]); });
+      const v = makeVersion(dev, null, areas, { now, by: op.kind === 'develop' ? 'ki' : op.kind, op: op.id, why: json.changeNote || OP_NAME[op.kind], meta });
+      dev.versions.push(v); recheck(dev, v.n, ctx); dev.selected = v.n; dev.title = (areas.concept || {}).title || null; return { version: v.n };
+    }
+    // Selektive Änderung: nur Zielbereiche aus der Antwort, alle anderen Bereiche unverändert aus der Basis (Schutz durch Konstruktion)
+    const f = full(dev, op.forVersion); if (!f.ok) return { error: 'Basisversion nicht rekonstruierbar' };
+    const missing = op.targets.filter(k => json[k] === undefined);
+    if (missing.length) return { error: 'Antwort ohne Zielbereich: ' + missing.map(k => AREA_NAME[k]).join(', ') };
+    const ignored = AREAS.filter(k => !op.targets.includes(k) && json[k] !== undefined && hash(json[k]) !== hash(f.areas[k]));
+    const areas = { ...f.areas }; op.targets.forEach(k => { areas[k] = clone(json[k]); });
+    if (op.targets.includes('enhanced') && json.enhanced === null) areas.enhanced = { skip: 'Bei der Überarbeitung entfallen' };
+    // Keine inhaltliche Änderung: keine neue Version (kein leerer Versionsstand), der Auftrag bleibt mit Hinweis protokolliert
+    if (op.targets.every(k => hash(areas[k]) === hash(f.areas[k]))) { op.note = 'Keine inhaltliche Änderung in ' + op.targets.map(k => AREA_NAME[k]).join(', '); return { version: op.forVersion, unchanged: true, ignored }; }
+    const v = makeVersion(dev, op.forVersion, areas, { now, by: op.kind === 'regen' ? 'regeneration' : op.kind === 'apply' ? 'review-umsetzung' : 'revision', op: op.id, why: json.changeNote || OP_NAME[op.kind],
+      meta: { ...meta, claims: (json.claims || []).length ? json.claims : (((verOf(dev, op.forVersion) || {}).meta || {}).claims || []), ignored } });
+    dev.versions.push(v); recheck(dev, v.n, ctx);
+    // Auswahl: Eine ungültige neue Fassung verdrängt nie eine gültige. Bei der automatischen Revision entscheidet erst das erneute Review.
+    const prevBad = ((verOf(dev, op.forVersion) || {}).tech || {}).status === 'ungültig';
+    if (op.kind !== 'revision' && (v.tech.status !== 'ungültig' || prevBad)) dev.selected = v.n;
+    if (areas.concept && areas.concept.title) dev.title = areas.concept.title;
+    return { version: v.n, ignored };
+  }
+
+  // ---------- Ablauf mit Aufträgen, Serverbestätigung und Wiederaufnahme ----------
+  // deps: { get(recId) → aktueller Konzeptsatz, patch(recId, fn(rec) → rec), state() → App-Zustand, ki(type, params, jobId), poll(jobId, type),
+  //         ensureSaved(pred(state)) → 'ok' | Grund, uid(), now(), usage(type, d, phase, run), cost(entries) }
+  const opOf = (dev, opId) => (dev.ops || []).find(o => o.id === opId) || null;
+  const failedCost = (o) => (o.failed || []).reduce((n, f) => n + (f.cost || 0), 0);
+  function patchDev(deps, recId, devId, fn) { return deps.patch(recId, (r) => { const d = devOf(r, devId); if (d) fn(d, r); return r; }); }
+  function addOp(deps, recId, devId, kind, extra) {
+    const op = { id: 'op-' + deps.uid(), kind, type: OP_TYPE[kind], status: 'offen', created: deps.now(), ...(extra || {}) };
+    patchDev(deps, recId, devId, d => { d.ops = (d.ops || []).concat([op]); }); return op.id;
+  }
+  async function runOp(recId, devId, opId, deps) {
+    const rec0 = deps.get(recId), dev0 = devOf(rec0, devId), op0 = dev0 && opOf(dev0, opId);
+    if (!op0) return { error: 'Auftrag nicht gefunden' };
+    if (op0.status === 'fertig') return { ok: true };
+    const P = (fn) => patchDev(deps, recId, devId, (d, r) => { const o = opOf(d, opId); if (o) fn(o, d, r); });
+    const pollable = op0.jobId && (op0.status === 'läuft' || (op0.status === 'Fehler' && op0.error && POLLABLE.includes(op0.error.stage)));
+    let d;
+    try {
+      if (pollable) { P(o => { o.status = 'läuft'; delete o.error; o.resumed = (o.resumed || 0) + 1; }); d = await deps.poll(op0.jobId, op0.type, { resume: true }); }
+      else {
+        const params = paramsFor(rec0, dev0, op0, deps.state());
+        const jobId = 'cd-' + Date.now().toString(36) + '-' + deps.uid();
+        P(o => { o.jobId = jobId; o.status = 'läuft'; o.startedAt = deps.now(); delete o.error; });
+        // Der Auftrag startet erst, wenn der Server die Auftragsreferenz bestätigt hat (Wiederaufnahme auch auf einem anderen Gerät)
+        const ok = await deps.ensureSaved(st => { const r = (st.labConcepts || []).find(x => x.id === recId), dv = r && devOf(r, devId), o = dv && opOf(dv, opId); return !!(o && o.jobId === jobId); });
+        if (ok !== 'ok') { P(o => { o.status = 'nicht gestartet'; o.error = { stage: 'sync', error: 'Auftragsreferenz nicht vom Server bestätigt (' + ok + '). Kein KI-Auftrag gestartet, keine Kosten.' }; o.finishedAt = deps.now(); }); return { error: 'nicht gestartet' }; }
+        d = await deps.ki(op0.type, params, jobId);
+      }
+    } catch (e) {
+      const er = e.rec ? { stage: e.rec.stage, error: e.rec.error } : { stage: 'intern', error: e.message };
+      P(o => { o.status = 'Fehler'; o.error = er; o.finishedAt = deps.now();
+        if (!POLLABLE.includes(er.stage)) { const u = e.rec ? deps.usage(o.type, e.rec, DEV_PHASE + ' · ' + OP_NAME[o.kind] + ' · Fehler', recId) : []; o.failed = (o.failed || []).concat([{ jobId: o.jobId, error: er, usage: u, cost: deps.cost(u) }]); }
+        o.cost = failedCost(o); });
+      return { error: er.error, stage: er.stage };
+    }
+    const now = deps.now(); let res = {};
+    deps.patch(recId, (r) => { const dv = devOf(r, devId), o = dv && opOf(dv, opId); if (!o || o.status === 'fertig') return r;
+      o.usage = deps.usage(o.type, d, DEV_PHASE + ' · ' + OP_NAME[o.kind], recId); o.cost = deps.cost(o.usage) + failedCost(o); o.aiMs = d.ms || null; o.truncRetry = !!d.truncRetry;
+      o.finishedAt = now; o.ms = Date.parse(now) - Date.parse(o.startedAt || now);
+      res = applyResult(r, dv, o, d.json, { snap: snapOf(r, deps.state()), pf: CE.profileOf(deps.state()), format: (r.moveRef || {}).format }, now);
+      if (res.error) { o.status = 'ungültig'; o.error = { stage: 'ergebnis', error: res.error }; } else { o.status = 'fertig'; o.resultVersion = res.version; }
+      const pr = prune(dv); if (pr.removed.length) Object.assign(dv, pr.dev);
+      return r; });
+    return res.error ? { error: res.error } : { ok: true, version: res.version };
+  }
+  // Automatische Revision nur bei konkretem, behebbarem Bedarf, ohne Eingriff in Bewegung, Anforderungen oder Leitidee
+  const REVISE_STOP = ['Kreative Leitidee grundsätzlich hinterfragen', 'Zur ursprünglichen Ideenauswahl zurückkehren', 'Konzept beibehalten'];
+  function revisionPlan(review) {
+    if (!review || review.verdict === 'überzeugend' || REVISE_STOP.includes(review.recommendation)) return null;
+    const s = (review.suggestions || []).filter(x => x.severity === 'hoch' && x.correctable && (x.areas || []).length && !(x.areas || []).includes('concept'));
+    if (!s.length) return null;
+    return { targets: [...new Set(s.flatMap(x => x.areas))].filter(k => AREAS.includes(k)), suggestions: s.map(x => x.text) };
+  }
+  const RANK = { 'überzeugend': 2, 'Verbesserungsbedarf': 1, 'nicht überzeugend': 0 };
+  // Standardablauf: Ausarbeitung → technische Prüfung → unabhängiges Review → (nur mit Automatik) höchstens eine Revision → Prüfung → bei Bedarf erneutes Review
+  async function proceed(recId, devId, deps) {
+    for (let guard = 0; guard < 8; guard++) {
+      const rec = deps.get(recId), dev = rec && devOf(rec, devId); if (!dev || !dev.chain || dev.chain.done) return;
+      const ops = dev.ops || [], ofKind = (k) => ops.filter(o => o.kind === k).pop();
+      const running = ops.find(o => o.status === 'läuft' || (o.status === 'Fehler' && o.error && POLLABLE.includes(o.error.stage) && o.jobId));
+      if (running) { const r = await runOp(recId, devId, running.id, deps); if (r.error) return r; continue; }
+      const first = ofKind(dev.chain.first);
+      if (!first) { const id = addOp(deps, recId, devId, dev.chain.first, { instruction: dev.chain.instruction || '' }); const r = await runOp(recId, devId, id, deps); if (r.error) return r; continue; }
+      if (first.status !== 'fertig') return { error: 'Ausarbeitung nicht abgeschlossen' };
+      const v1 = first.resultVersion, rv = ops.find(o => o.kind === 'review' && o.forVersion === v1);
+      if (!rv) { const id = addOp(deps, recId, devId, 'review', { forVersion: v1 }); const r = await runOp(recId, devId, id, deps); if (r.error) { finishChain(deps, recId, devId, 'Review fehlgeschlagen; die Ausarbeitung bleibt erhalten'); return r; } continue; }
+      if (rv.status !== 'fertig') { finishChain(deps, recId, devId, 'Review nicht abgeschlossen'); return; }
+      const plan = dev.settings.autoRevision ? revisionPlan((verOf(dev, v1) || {}).review) : null;
+      const rev = ofKind('revision');
+      if (plan && !rev) { const id = addOp(deps, recId, devId, 'revision', { forVersion: v1, targets: plan.targets, suggestions: plan.suggestions, instruction: 'Automatische Revision nach dem Creative Review' }); await runOp(recId, devId, id, deps); continue; }
+      if (rev && rev.status === 'fertig') {
+        const v2 = rev.resultVersion, t2 = (verOf(dev, v2) || {}).tech || {};
+        if (t2.status === 'ungültig') { finishChain(deps, recId, devId, 'Revision technisch ungültig; die geprüfte Fassung ' + v1 + ' bleibt ausgewählt', v1); return; }
+        const r2 = ops.find(o => o.kind === 'review2' && o.forVersion === v2);
+        if (!r2) { const id = addOp(deps, recId, devId, 'review2', { forVersion: v2 }); await runOp(recId, devId, id, deps); continue; }
+        const a = RANK[((verOf(dev, v1) || {}).review || {}).verdict], b = RANK[((verOf(dev, v2) || {}).review || {}).verdict];
+        if (r2.status === 'fertig' && b != null && a != null && b >= a) { finishChain(deps, recId, devId, 'Revision gewählt: technisch gültig und im erneuten Review nicht schwächer (' + ((verOf(dev, v2) || {}).review || {}).verdict + ')', v2); return; }
+        finishChain(deps, recId, devId, r2.status === 'fertig' ? 'Ursprüngliche Fassung bleibt: Revision im erneuten Review schwächer' : 'Erneutes Review fehlgeschlagen; geprüfte Fassung ' + v1 + ' bleibt ausgewählt', v1); return;
+      }
+      finishChain(deps, recId, devId, plan === null && dev.settings.autoRevision ? 'Keine automatische Revision: kein konkret behebbarer schwerer Mangel' : null); return;
+    }
+  }
+  function finishChain(deps, recId, devId, note, select) { patchDev(deps, recId, devId, d => { d.chain = { ...d.chain, done: true, note: note || null, at: deps.now() }; if (select != null && verOf(d, select)) d.selected = select; }); }
+
+  // Öffentliche Abläufe
+  async function develop(recId, { ideaKey, settings, kind, parentDev, family, instruction }, deps) {
+    const rec = deps.get(recId); const st = deps.state(); const can = canDevelop(rec, st); if (!can.ok) return { error: can.why };
+    const dev = newDev(rec, { ideaKey, kind: kind || 'ausarbeitung', settings, parentDev, family: kind === 'familie' ? (family || 'fam-' + deps.uid()) : null, now: deps.now(), uid: deps.uid });
+    dev.chain = { first: kind === 'alternative' ? 'alternative' : kind === 'familie' ? 'family' : 'develop', instruction: instruction || '', started: deps.now() };
+    if (kind === 'familie' && parentDev) deps.patch(recId, r => { const src = devOf(r, parentDev); if (src && !src.family) src.family = dev.family; return r; });
+    deps.patch(recId, r => { r.devs = (r.devs || []).concat([dev]); return r; });
+    const out = await proceed(recId, dev.id, deps); return { devId: dev.id, ...(out || {}) };
+  }
+  // Fortsetzen: laufende oder unklare Aufträge werden nur abgefragt; danach läuft die Kette weiter
+  async function resume(recId, devId, deps) { const rec = deps.get(recId), dev = devOf(rec, devId); if (!dev) return { error: 'Ausarbeitung nicht gefunden' };
+    if (dev.chain && !dev.chain.done) return proceed(recId, devId, deps);
+    const o = (dev.ops || []).find(x => x.status === 'läuft' || (x.status === 'Fehler' && x.error && POLLABLE.includes(x.error.stage) && x.jobId)); if (o) return runOp(recId, devId, o.id, deps); return { ok: true }; }
+  // Einzelaufträge der schrittweisen Arbeitsweise
+  async function single(recId, devId, kind, extra, deps) {
+    const dev = devOf(deps.get(recId), devId); if (!dev || dev.selected == null) return { error: 'Keine Version vorhanden' };
+    if ((dev.ops || []).some(o => o.status === 'läuft')) return { error: 'Es läuft bereits ein Auftrag' };
+    const id = addOp(deps, recId, devId, kind, { forVersion: dev.selected, ...(extra || {}) }); return runOp(recId, devId, id, deps);
+  }
+  const regenerate = (recId, devId, targets, instruction, deps) => targets && targets.length ? single(recId, devId, 'regen', { targets: targets.filter(k => AREAS.includes(k)), instruction: instruction || '' }, deps) : Promise.resolve({ error: 'Kein Bereich gewählt' });
+  function applySuggestions(recId, devId, picked, extraTargets, deps) {
+    const dev = devOf(deps.get(recId), devId), rv = dev && creativeOf(dev, dev.selected).review; if (!rv) return Promise.resolve({ error: 'Kein Review zur aktuellen Fassung' });
+    const s = (rv.suggestions || []).filter((x, i) => picked.includes(x.id || String(i)));
+    const targets = [...new Set(s.flatMap(x => x.areas || []).concat(extraTargets || []))].filter(k => AREAS.includes(k));
+    if (!targets.length) return Promise.resolve({ error: 'Keine Empfehlung mit Zielbereich gewählt' });
+    return single(recId, devId, 'apply', { targets, suggestions: s.map(x => x.text) }, deps);
+  }
+  const review = (recId, devId, deps) => single(recId, devId, 'review', {}, deps);
+  const retryOp = (recId, devId, opId, deps) => { deps.patch(recId, r => { const d = devOf(r, devId), o = d && opOf(d, opId); if (o) { o.retries = (o.retries || 0) + 1; o.failed = (o.failed || []).concat(o.jobId && o.status !== 'nicht gestartet' ? [{ jobId: o.jobId, error: o.error, usage: [], cost: 0, abandoned: true }] : []); o.jobId = null; o.status = 'offen'; delete o.error; } if (d && d.chain) d.chain.done = false; return r; });
+    const dev = devOf(deps.get(recId), devId); return dev && dev.chain ? proceed(recId, devId, deps) : runOp(recId, devId, opId, deps); };
+
+  // ---------- Kennzahlen ----------
+  const devCost = (dev) => (dev.ops || []).reduce((t, o) => t + (o.cost || 0), 0);
+  const devMs = (dev) => (dev.ops || []).reduce((t, o) => t + (o.ms || 0), 0);
+  const sizes = (dev) => ({ total: CE.bytes(dev), versions: (dev.versions || []).map(v => ({ n: v.n, bytes: CE.bytes(v), review: v.review ? CE.bytes(v.review) : 0, enhanced: v.areas && v.areas.enhanced ? CE.bytes(v.areas.enhanced) : 0 })) });
+
+  return { AREAS, SHARED, AREA_NAME, VARIANT_KEY, DEPS, DEP_NOTE, EDITORIAL, OP_NAME, OP_TYPE, POLLABLE, PREREQ, MAX_VERSIONS, hash, stable, full, makeVersion, versionHash, protectedSet, prune, chainOf,
+    ideaRef, canDevelop, snapOf, check, creativeOf, readiness, newDev, manualEdit, setEditorial, setVariant, setVersion, confirm, compare, dependents, paramsFor, applyResult, revisionPlan,
+    runOp, develop, resume, regenerate, applySuggestions, review, retryOp, devOf, verOf, devCost, devMs, sizes, recheck, isVariant };
+})();

@@ -4,6 +4,7 @@ const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 process.env.APP_PIN = '4711'; process.env.ADMIN_PIN = 'adm-geheim';
 const { makeHandler } = await import(REPO + '/netlify/functions/data.mjs');
 const { makeBackupHandler } = await import(REPO + '/netlify/functions/backup.mjs');
+const { claimJob } = await import(REPO + '/netlify/lib/jobs.mjs');
 let bkFail = false, liveMode = false;
 // Live-Simulation: Anfragen laufen über die Hauptadresse mit Production-Kontext, wie auf Netlify
 const reqUrl = (req) => (liveMode ? 'https://joga-content.netlify.app' : 'http://localhost') + req.url;
@@ -19,7 +20,16 @@ const getStore = (name) => { data[name] = data[name] || {}; meta[name] = meta[na
     list: async ({ prefix = '' } = {}) => ({ blobs: Object.keys(data[name]).filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: meta[name][k].etag })), directories: [] }),
     delete: async k => { delete data[name][k]; delete meta[name][k]; },
     set: async (k, v, o) => put(k, v, o), setJSON: async (k, v, o) => put(k, JSON.stringify(v), o) }; };
-let ceMode = 'ok', ceDelay = 300, ceStarted = 0; const ceJobs = {}; let labStarted = 0; const labLast = {};
+let ceMode = 'ok', ceDelay = 300, ceStarted = 0, ceDup = 0, ceErrType = null; const ceJobs = {}, ceByType = {}, ceLast = {}; let labStarted = 0; const labLast = {};
+// PR 2: Ausarbeitung und Review aus Fixtures; Regenerierung liefert die Zielbereiche (überarbeitet) und zusätzlich einen geänderten Titel (muss ignoriert werden)
+const devStub = JSON.parse(fs.readFileSync(REPO + '/tests/fixtures/ce_develop_stub.json', 'utf8')), revStub = JSON.parse(fs.readFileSync(REPO + '/tests/fixtures/ce_review_stub.json', 'utf8'));
+const mark = (x) => { const o = JSON.parse(JSON.stringify(x)); ['text', 'staging', 'lead', 'principle', 'why'].forEach(k => { if (typeof o[k] === 'string') o[k] += ' (überarbeitet)'; }); return o; };
+const devDone = (p) => { const j = JSON.parse(JSON.stringify(devStub)); const v = p.format === 'F' ? 60 : 30; j.concept.videoSec = v; j.dramaturgy.flow[1].to = v; j.minimal.shots[0].to = v; j.enhanced.shots[1].to = v;
+  if (['regen', 'apply', 'revision'].includes(p.mode)) { const o = { claims: [], followUps: [{ area: 'sound', why: 'Test' }], changeNote: 'Überarbeitet: ' + (p.targets || []).join(', '), concept: { ...p.concept.concept, title: 'Eigenmächtig geänderter Titel' } };
+    (p.targets || []).forEach(k => { o[k] = mark(p.concept[k]); }); return o; }
+  if (p.mode === 'alternative') { j.concept.title = 'Alternative: Der laute Test'; j.concept.expression = 'PLAYFUL'; j.changeNote = 'Kreative Alternative'; }
+  if (p.mode === 'family') { j.concept.title = 'Familie: Der erklärte Test'; j.sharedFootage = { shared: ['Einstellung 1'], extraShots: ['Detail Becken'], extraEffort: '5 Min.', worth: 'ja' }; j.changeNote = 'Familienmitglied'; }
+  return j; };
 const ceStub = JSON.parse(fs.readFileSync(REPO + '/tests/fixtures/ce_explore_stub.json', 'utf8'));
 const ceDone = (p) => { const j = JSON.parse(JSON.stringify(ceStub)); const f = p.format || 'M';
   j.ideas.forEach(i => { i.format = f; i.videoSec = f === 'F' ? 60 : 30; i.movementNeed = p.start === 'bewegung' ? null : { character: 'kontrolliert', start: 'Stand', end: 'Stand', regions: [], space: null, props: ['Glas'], hard: [{ text: 'kein Handstütz', type: 'ausschluss', excl: 'hand' }, { text: 'Beide Hände halten ein Glas', type: 'requisite', excl: null }], soft: ['Höhenwechsel'] }; });
@@ -55,10 +65,12 @@ http.createServer(async (req, res) => {
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
   // Lokaler KI-Ersatz für die Content Engine (feste Antwort aus tests/fixtures, an Ausgangspunkt und Format angepasst).
   // /__cestub?mode=ok|hold|error&delay=ms steuert das Verhalten; /__cestub/count liefert die Zahl gestarteter Aufträge.
-  if (u.pathname === '/__cestub') { ceMode = u.searchParams.get('mode') || 'ok'; ceDelay = +(u.searchParams.get('delay') || 300);
-    if (ceMode === 'ok') Object.keys(ceJobs).forEach(k => { if (ceJobs[k].status === 'running') ceJobs[k] = ceDone(ceJobs[k].params); }); res.end('ok'); return; }
+  if (u.pathname === '/__cestub') { ceMode = u.searchParams.get('mode') || 'ok'; ceDelay = +(u.searchParams.get('delay') || 300); ceErrType = u.searchParams.get('type') || null;
+    if (ceMode === 'ok') Object.keys(ceJobs).forEach(k => { const j = ceJobs[k]; if (j.status === 'running') { const u2 = { input_tokens: 4000, output_tokens: 3000 }; ceJobs[k] = j.type === 'ceDevelop' ? { status: 'done', json: devDone(j.params), usage: u2, ms: 200 } : j.type === 'ceReview' ? { status: 'done', json: JSON.parse(JSON.stringify(revStub)), usage: u2, ms: 100 } : ceDone(j.params); } }); res.end('ok'); return; }
+  // Doppelstart derselben Auftrags-ID direkt an die Hintergrundfunktion (Test der serverseitigen Absicherung)
   if (u.pathname === '/__labstub/last') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ started: labStarted, last: labLast })); return; }
-  if (u.pathname === '/__cestub/count') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ started: ceStarted, jobs: Object.keys(ceJobs).length })); return; }
+  if (u.pathname === '/__cestub/count') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ started: ceStarted, jobs: Object.keys(ceJobs).length, dup: ceDup, byType: ceByType })); return; }
+  if (u.pathname === '/__cestub/last') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ceLast)); return; }
   if (u.pathname === '/.netlify/functions/lab-background' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; const { jobId, type, params } = JSON.parse(b || '{}');
     // Lokaler KI-Ersatz für die Movement Engine (PR 1b): Leitidee und Sequenz aus dem Menü, Review als Fehler (Entwurf bleibt); Parameter werden mitgeschrieben
     if (String(type).startsWith('lab')) { labLast[type] = params; labStarted++;
@@ -68,9 +80,14 @@ http.createServer(async (req, res) => {
         : { status: 'error', stage: 'api', error: 'Review im Test ausgelassen', usage: { input_tokens: 10, output_tokens: 0 } };
       res.statusCode = 202; res.end(''); return; }
     if (!String(type).startsWith('ce')) { res.statusCode = 404; res.end('{}'); return; }
-    ceStarted++; ceJobs[jobId] = { status: 'running', params };
-    if (ceMode === 'ok') setTimeout(() => { ceJobs[jobId] = ceDone(params); }, ceDelay);
-    if (ceMode === 'error') setTimeout(() => { ceJobs[jobId] = { status: 'error', stage: 'api', error: 'Testfehler', usage: { input_tokens: 100, output_tokens: 0 } }; }, ceDelay);
+    // Einmalige Ausführung wie in lab-background (netlify/lib/jobs.mjs): eine vorhandene Auftrags-ID startet nichts Neues
+    if (!(await claimJob(getStore('joga-lab-test'), jobId, type))) { ceDup++; res.statusCode = 202; res.end(''); return; }
+    ceStarted++; ceByType[type] = (ceByType[type] || 0) + 1; ceLast[type] = params; ceJobs[jobId] = { status: 'running', params, type };
+    const done = (p) => { const u = { input_tokens: 4000, output_tokens: 3000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+      return type === 'ceDevelop' ? { status: 'done', json: devDone(p), usage: u, usageParts: [{ note: '', usage: u }], ms: 200 } : type === 'ceReview' ? { status: 'done', json: JSON.parse(JSON.stringify(revStub)), usage: u, usageParts: [{ note: '', usage: u }], ms: 100 } : ceDone(p); };
+    const fails = ceMode === 'error' && (!ceErrType || ceErrType === type);
+    if (ceMode === 'ok' || (ceMode === 'error' && !fails)) setTimeout(() => { ceJobs[jobId] = done(params); }, ceDelay);
+    if (fails) setTimeout(() => { ceJobs[jobId] = { status: 'error', stage: 'api', error: 'Testfehler', usage: { input_tokens: 100, output_tokens: 0 } }; }, ceDelay);
     res.statusCode = 202; res.end(''); return; }
   if (u.pathname === '/api/lab-job') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ceJobs[u.searchParams.get('id')] || { status: 'pending' })); return; }
   if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }

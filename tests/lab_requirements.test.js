@@ -111,10 +111,10 @@ t('Prüfstand-Aufbau unverändert (labRv → LAB.reviewState)', () => {
   assert.deepStrictEqual(J(L.reviewState(s)), { a: { status: 'frei' }, __edges: { e: 1 }, __breath: { F: 3 } }); assert.deepStrictEqual(J(L.reviewState({})), { __edges: {}, __breath: {} });
   const gen = fs.readFileSync('src/lab_gen.jsx', 'utf8'); assert.ok(/const labRv = \(state\) => LAB\.reviewState\(state\)/.test(gen));
 });
-t('Version: brain.mjs und Prüfstand im Hash, Content-Version unverändert, historische Läufe behalten ihre Version', () => {
+t('Version: brain.mjs und Prüfstand im Hash, Movement-Version seit PR 1b stabil (P1-d+2a866393), historische Läufe behalten ihre Version', () => {
   const V = require('../scripts/versions.js'); assert.ok(V.MOVEMENT_FILES.includes('netlify/lib/brain.mjs'));
   const h = V.movementHash((f) => fs.readFileSync(f, 'utf8')); assert.notStrictEqual(h, '876be5ec');
-  assert.strictEqual(V.contentHash((f) => fs.readFileSync(f, 'utf8')), 'c6aea804');
+  assert.strictEqual(h, '2a866393', 'PR 2 verändert die Movement Engine nicht');
   assert.ok(RUNS.every(r => /^P1-|^unbekannt/.test(r.engineVersion || 'unbekannt')), 'Fixture-Läufe unverändert');
   const prompts = fs.readFileSync('netlify/lib/lab-ai.mjs', 'utf8'); assert.strictEqual((prompts.match(/p\.restrictions \?/g) || []).length, 3, 'Leitidee, Sequenz/Revision, Review');
 });

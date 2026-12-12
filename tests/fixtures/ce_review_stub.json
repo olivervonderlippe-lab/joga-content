@@ -1,0 +1,61 @@
+{
+ "verdict": "Verbesserungsbedarf",
+ "originality": "solide, aber naheliegend",
+ "substance": "Der Test trägt, ist aber nicht neu.",
+ "craft": "Sauber und solo umsetzbar.",
+ "strengths": [
+  "Einfach produzierbar"
+ ],
+ "weaknesses": [
+  {
+   "text": "Caption wiederholt das Video",
+   "areas": [
+    "caption"
+   ]
+  }
+ ],
+ "contradictions": [],
+ "productionIssues": [
+  {
+   "text": "Slider-Aufbau unbestätigt",
+   "variant": "ENHANCED"
+  }
+ ],
+ "suggestions": [
+  {
+   "id": "s1",
+   "text": "Caption: einen eigenen Gedanken ergänzen statt das Video zu beschreiben",
+   "areas": [
+    "caption"
+   ],
+   "variant": "keine",
+   "severity": "hoch",
+   "correctable": true
+  },
+  {
+   "id": "s2",
+   "text": "ENHANCED: auf die Fahrt verzichten, wenn der Aufbau nicht bestätigt wird",
+   "areas": [
+    "enhanced"
+   ],
+   "variant": "ENHANCED",
+   "severity": "mittel",
+   "correctable": true
+  }
+ ],
+ "variants": {
+  "minimalComplete": true,
+  "enhancedValue": "gering",
+  "worthEffort": false,
+  "preferred": "MINIMAL",
+  "why": "Die Fahrt fügt wenig hinzu."
+ },
+ "criteria": [
+  {
+   "name": "Originalität",
+   "finding": "naheliegend"
+  }
+ ],
+ "recommendation": "Kleinere gezielte Überarbeitung",
+ "recommendationWhy": "Caption ist der schwächste Teil."
+}

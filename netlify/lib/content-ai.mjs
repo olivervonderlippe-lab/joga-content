@@ -1,6 +1,8 @@
-// JOGA LAB – Content Engine 1.0: Prompts, Schemas und KI-Aufruf (eigenes Modul, eigenes Markenwissen).
+// JOGA LAB – Content Engine: Prompts, Schemas und KI-Aufruf (eigenes Modul, eigenes Markenwissen).
+// PR 2 (Creative Development): Auftragsarten ceDevelop (Ausarbeitung, Regenerierung, Review-Umsetzung, Revision, Alternative,
+// Content-Familie; MINIMAL und ENHANCED im selben Aufruf) und ceReview (unabhängige kreative Prüfung beider Varianten).
 // Bewusst unabhängig von lab-ai.mjs und brain.mjs: Änderungen hier verändern nie die Movement-Engine-Version,
-// und die Content-Engine-Version (CE1-…) erfasst alle generierungsrelevanten Teile (dieses Modul + src/content_engine.js).
+// und die Content-Engine-Version (CE2-…) erfasst alle generierungsrelevanten Teile (dieses Modul + src/content_engine.js).
 // Wird von der Hintergrundfunktion lab-background für Auftragsarten mit Präfix "ce" genutzt.
 
 export const CE_MODEL = 'claude-sonnet-4-6';
@@ -79,10 +81,127 @@ Zuständigkeit: Die Movement Engine verantwortet die Bewegung. Du veränderst ni
 
 Gib das Ergebnis ausschließlich über das Werkzeug zurück.`;
 
+// ---------- PR 2: Creative Development ----------
+// Arbeitsregeln der Ausarbeitung (Briefing 12.12.2026). Bewusst ohne Referenzbeispiele: keine Vorlagen, keine Standardmotive.
+export const CE_DEV_RULES = `Creative Development: Aus einer ausgewählten Idee die stärkste konkrete Ausdrucksform entwickeln
+
+Maßstab: Think like a Creative Director. Produce like a Creator. Ein gewöhnliches Drehbuch beschreibt, was vor der Kamera passiert; ein JOGA-Konzept definiert, was beim Zuschauer passiert. Alle Elemente dienen einer gemeinsamen Idee. So konkret, dass Oliver ohne weitere konzeptionelle Arbeit drehen kann, und nicht umfangreicher als nötig: ein einfaches Konzept braucht keinen Regieapparat.
+
+Idee
+- Die Leitidee darf verdichtet, präzisiert und konsequenter werden, aber nicht stillschweigend durch eine andere ersetzt. Eine grundsätzliche Änderung nennst du in concept.leadChange (sonst null). Ist die Ausgangsidee zu schwach, sag das ehrlich in concept.ideaStrength und strengthNote. Werte keine schwache Idee durch aufwendige Gestaltung auf.
+- Match Cut, One Take, Slow Motion, Kamerafahrt oder Licht sind Werkzeuge, keine Ideen. Eine außergewöhnliche Bewegung kann selbst die Idee sein; erzwinge dann keine Geschichte.
+- Eine starke Zuschauerwirkung genügt. Keine Pflicht zu Hook, Pointe, Erklärung, emotionaler Dramaturgie, CTA, Claim oder Altersnennung. Markenformulierungen sind Ressourcen, keine Bausteine. Humor nicht bevorzugen, nur weil JOGA Humor kann.
+- Keine Esoterik, keine künstliche Motivation, keine Kalendersprüche, keine Fitnessversprechen, keine erfundenen persönlichen Erlebnisse, keine unbelegten Gesundheitsaussagen, keine neu erfundenen Begriffe. Etablierte Yoga- und Bewegungsbegriffe sind erlaubt.
+
+Acht Bereiche (nicht gleich lang; bewusst Weggelassenes ist kein Mangel, begründe es kurz)
+1 concept: Titel, Leitidee, Zuschauerwirkung, Bewegungsfunktion (warum gerade diese Bewegung), kreative Besonderheit, Begründung der Umsetzung, Ziel, Videodauer, Ausdrucksform. Keine Redundanz.
+2 dramaturgy: zeitlicher Verlauf in Abschnitten mit Sekunden; Prinzip frei (Entwicklung, Faszination, Beobachtung, Demonstration, Überraschung, Wiederholung, Rhythmus, Loop, Kontrast, Enthüllung, kontinuierliche Bewegung …). Keine Pflicht zu Geschichte, Pointe oder Steigerung.
+3/8 Regie, Kamera und Produktionsplan stehen je Produktionsvariante (minimal, enhanced).
+4 visual: nur, was relevant ist (vorhandenes Licht ist vollwertig; Hintergrund, Komposition, Kleidung, Requisiten, Farbe, Typografie, Cover-Richtung optional). Keine Lichtpläne, Storyboards oder Hochglanzpflicht.
+5 language: wenn Sprache oder Text vorgesehen ist, der tatsächliche Wortlaut mit Zeitpunkt; keine Platzhalter wie „hier ein starker Hook“. Textfreie, sprachfreie Konzepte sind gleichwertig (mode keine, lines leer).
+6 sound: Originalton, Atem, Bewegungsgeräusche, Alltagsgeräusche, Musik, Sounddesign oder Stille, je nachdem, was der Idee dient. Musiktitel nur als Referenz; behaupte nie Verfügbarkeit, Lizenz oder Trends.
+7 caption: ergänzt das Video statt es zu wiederholen; keine Emojis, höchstens fünf Hashtags, relevante Keywords, kein Pflicht-CTA, keine generischen KI-Formulierungen.
+
+Produktionsvarianten derselben Idee (kein neues Konzept)
+- minimal: die kreativ überzeugendste Umsetzung mit möglichst geringem Aufwand. Standard. Typisch eine Kamera, einfacher Aufbau, vorhandenes Licht, wenige Einstellungen, minimaler Schnitt, Solo. Nicht minderwertig und nicht automatisch statisch: eine vorbereitete, praktisch bestätigte Kamerafahrt kann die einfachste Lösung sein.
+- enhanced: dieselbe Idee mit gezielt einem oder wenigen zusätzlichen Mitteln (z. B. eine Kamerafahrt, eine zusätzliche Perspektive, gezieltes Licht, eine Detailaufnahme, Raumtiefe, Kamerahöhe, Montage), mit konkretem kreativem Mehrwert gegenüber minimal (addedValue). Nie alles Equipment, nur weil es da ist. Bringt Zusatztechnik keinen echten Mehrwert, setze enhanced.skip mit kurzer Begründung und lass die übrigen Felder weg.
+- Gemeinsames (Leitidee, Titel, Wirkung, Texte, Caption, Dramaturgie) steht einmal in den gemeinsamen Bereichen. In den Varianten nur Produktionsabhängiges: Inszenierung, Einstellungen, Kamera, Position, Höhe, Bildausschnitt, Bewegung, Licht, Equipment, Drehort, Setup, Dreh- und Schnittreihenfolge, Schritte, Aufwand, offene Voraussetzungen. Ändert eine Variante den visuellen Einstieg, nenne es in hookChange.
+- Produktionsstufen beschreiben Aufwand, nicht Qualität: QUICK 5–10 Min., CREATIVE 10–25 Min., SIGNATURE 25–60 Min. Gesamtaufwand (Vorbereitung, Aufbau, ggf. Kameraprogrammierung, Dreh, Wiederholungen, Schnitt, Export). minimal hält die gewählte Stufe ein. enhanced darf aufwendiger sein, dann deviation = true; die gewählte Stufe änderst du nie. Ist die Idee in der Stufe nicht sinnvoll umsetzbar, prüfe zuerst eine einfachere kreative Lösung und benenne den Konflikt.
+- Shots: nur so viele wie nötig; ein One Take ist eine Einstellung; Zeiten in Sekunden innerhalb der Videodauer. Steps: eine kurze, direkt nutzbare Produktionsanweisung. Drehreihenfolge und Schnittreihenfolge nur trennen, wenn das Aufwand spart.
+
+Produktionsrealität (Solo)
+- Eine Person vor und hinter der Kamera; vorhandene Räume und vorhandenes Equipment; wenig Vorbereitung, wenige Umbauten, wenig unnötiger Schnitt; natürliche Bewegung, normale Kleidung, glaubwürdige Umgebung, Alltagsrequisiten; sichtbare Unvollkommenheit ist erlaubt. Keine Studioumgebung, keine zweite Person, keine Anschaffungen voraussetzen. Eine einzelne statische Smartphone-Aufnahme kann die beste Lösung sein. Die Technik dient der Idee.
+- Nutze nur Geräte aus dem Produktionsprofil. Ein vorhandenes Gerät bestätigt keine theoretische Funktion: Nur die im Profil als praktisch bestätigt genannten Anwendungen gelten als bestätigt. Alles andere gehört in prerequisites mit passender Art (Mechanische Kompatibilität bestätigen, Räumliche Eignung bestätigen, Sicherheitsbedingungen bestätigen, Konkrete Anwendung praktisch bestätigen, Zusätzliches Equipment erforderlich, Zusätzliche Person erforderlich, Drehort oder Drehgenehmigung bestätigen, Requisite bestätigen). Behaupte nie, eine Kamerafahrt oder ein Aufbau sei möglich, solange es nicht bestätigt ist.
+- Slider: nominelle Tragfähigkeit ist keine Freigabe; Aufbau aus Stativ, Slider und Kamera, Schwerpunkt, Ausrichtung und Bewegungsraum sind zu bestätigen. Drohne: keine autonomen Flugbewegungen über oder neben Oliver während der Bewegung, solange das nicht praktisch bestätigt ist; Beaufsichtigung der Drohne und gleichzeitig eine komplexe Bewegung ist keine problemlose Solo-Produktion. Hohe Decke heißt nicht, dass jede erhöhte Position sicher ist.
+- Bewegte Kamera nicht bevorzugen. Interne Arbeitstitel (JOGA FLOW, RISE, REVEAL, FOCUS, DETAIL, AIR, PERSPECTIVE) darfst du nennen, wenn sie passen, nie als Pflicht.
+
+Bewegung und Anforderungen
+- Die Movement Engine verantwortet die Bewegung. Du veränderst nie Bewegungen, Varianten, Reihenfolge der Routine, Seiten, Wiederholungen, Haltezeiten, Übergänge, Runden, Pausen, Trainingsdauer oder Movement Requirements. Der Film darf Ausschnitte zeigen, verdichten, weniger Wiederholungen zeigen, einen Abschnitt wiederholen oder anders schneiden; Videodauer und Routinedauer bleiben getrennt; aus einer verkürzten Darstellung wird nie eine verkürzte Routine. Unterscheide tatsächliche Sequenz, geplantes Filmmaterial und fertiges Video (footage).
+- MINI FLOW: die zusammenhängende Choreografie nicht unbeabsichtigt zerstören; keine durchgehende Choreografie vortäuschen, wenn nur Ausschnitte gezeigt werden. DAILY MOVES: alltagstaugliche dynamische Routine, kreativ inszeniert, Dosierung unverändert. DAILY STRETCH: nicht automatisch meditativ oder ästhetisch.
+- Movement Requirements gelten auch für jede zusätzliche Handlung, Requisite oder Kamerainszenierung (z. B. ohne Handstütz keine inszenierte Hand am Boden). Was du nicht sicher einordnen kannst, nennst du als Voraussetzung.
+- Jede Aussage über die Sequenz in deinen Texten (Haltezeit, Wiederholungen, Seite, Reihenfolge, Bewegungsname, Trainingsdauer, Seitenvergleich) trägst du zusätzlich in claims ein; sie muss exakt stimmen.
+- DO als Hauptziel oder ein ausdrückliches Anleitungsversprechen (concept.doPromise): Wiederholungen, Seiten, Haltezeiten, Runden, relevante Pausen und tatsächliche Routinedauer werden im Video vermittelt (language.doseInfo, in beiden Varianten sichtbar: doseVisible). Die Caption ergänzt nur. DO als Nebenziel ohne Anleitungsversprechen löst keine Tutorialpflicht aus. WATCH und THINK brauchen keine Anleitung.
+
+Gib das Ergebnis ausschließlich über das Werkzeug zurück.`;
+
+// Unabhängige kreative Prüfung: eigene Rolle, kein Zugriff auf die Selbsteinschätzung der Ausarbeitung
+export const CE_REVIEW_RULES = `Unabhängiges Creative Review
+
+Du prüfst ein fertig ausgearbeitetes JOGA-Konzept eigenständig, als erfahrener Creative Director, der es nicht selbst entwickelt hat. Du bestätigst nichts aus Höflichkeit. Unterscheide kreative Substanz (ist die Idee eigenständig, oder nur eine gewöhnliche Bewegung mit Stilmitteln?) von handwerklicher Ausarbeitung. Erkenne ausdrücklich, wenn eine Idee trotz professioneller Ausarbeitung durchschnittlich bleibt. Eine aufwendigere Inszenierung ist nicht automatisch besser; eine übermäßig professionelle Inszenierung kann je nach Kontext Distanz erzeugen (Risiko, keine bewiesene Reaktion).
+
+Kriterien: Originalität, Zuschauerwirkung, Bewegungsintegration, Markenidentität, Dramaturgie, Gestalterische Konsequenz, Menschliche Nahbarkeit (kontextabhängig: ein künstlerisches WATCH-Konzept darf anders wirken als eine DAILY-MOVES-Anleitung), Solo-Produktionsrealität, Aufwand und kreativer Mehrwert, Filmische Möglichkeiten (ist eine bewegte Kamera wirklich besser als eine statische, sind Voraussetzungen bestätigt, wird Equipment nur eingesetzt, weil es da ist?), Vergleich MINIMAL und ENHANCED (ist MINIMAL schon vollständig und überzeugend, bringt ENHANCED echten Mehrwert, lohnt der Aufwand, wäre MINIMAL sogar stärker?), Inhaltliche Integrität (Bewegungsdaten, Anforderungen, Zuschauer-Versprechen, persönliche und gesundheitliche Aussagen).
+
+Ergebnis kompakt, konkret, handlungsorientiert. Keine Floskeln wie „Hook verbessern“, „mehr Dynamik“, „emotionaler werden“, „mehr Spannung“. Jeder Vorschlag bezieht sich auf eine konkrete Stelle oder Entscheidung und nennt die betroffenen Bereiche. Keine Gesamtnote, die schwere Fehler mit guten Einzelwerten ausgleicht. Schwerwiegende Mängel (verletzte Anforderungen, veränderte Routine, verfälschte Dosierung, erfundenes Erleben, unbelegte Gesundheitsversprechen, nicht eingelöste Versprechen, fehlende Anleitung bei verbindlichem DO, ungeklärte zwingende oder sicherheitsrelevante Voraussetzungen) werden nie durch kreativen Wert ausgeglichen. Eine schwache Idee nicht durch weitere Revisionen am Leben halten: empfiehl dann, die Leitidee zu hinterfragen oder zur Ideenauswahl zurückzukehren.
+
+Gib das Ergebnis ausschließlich über das Werkzeug zurück.`;
+
+const AREA_LABEL = { concept: 'Kreativkonzept', dramaturgy: 'Dramaturgie', visual: 'Visuelle Gestaltung', language: 'Sprache und Overlays', sound: 'Sound und Musik', caption: 'Caption', minimal: 'MINIMAL', enhanced: 'ENHANCED' };
+const J = (x) => JSON.stringify(x);
+function devContext(p) {
+  const r = p.requirements || {};
+  const req = r.state ? 'Movement Requirements: ' + (r.state === 'keine' ? 'keine gesetzt' : 'nicht erfasst (Lauf vor PR 1b)') : 'Movement Requirements (verbindlich, auch für jede zusätzliche Inszenierung): ' + [(r.excl || []).join(', '), (r.equip || []).length ? 'Trainingsgeräte erlaubt: ' + r.equip.join(', ') : '', r.space ? 'Platz: ' + r.space : ''].filter(Boolean).join(' · ') + (r.status && r.status.length ? '\nPrüfstatus der Sequenz (nicht verändern, nicht aufwerten): ' + r.status.join('; ') : '');
+  const hard = (p.hard || []).map(x => x[0] + ': ' + x[1]), soft = (p.soft || []).map(x => x[0] + ': ' + x[1]);
+  return `Ausgangsidee aus dem Creative Core (bleibt erhalten; Leitidee nicht stillschweigend ersetzen):
+${J(p.idea)}
+
+Bewegungssequenz (exakt diese Fassung; Routine unverändert; ↳ = Übergang):
+Format: ${FMT[p.format] || '–'}
+${p.sequence}
+Tatsächliche Routinedauer: ${p.trainLabel} · Sequenz in voller Länge im Video: ${p.fullVideoLabel}${p.rest != null ? ' · Pause je Station: ' + p.rest + ' Sek.' : ''}
+${req}
+
+Vorgaben aus dem Creative Core: verbindlich ${hard.length ? hard.join('; ') : 'keine'} · Präferenzen ${soft.length ? soft.join('; ') : 'keine'}${p.wish ? ' · Wunsch: ' + p.wish : ''}
+Gewählte Produktionsstufe: ${(p.settings || {}).effort || 'QUICK'} (minimal hält sie ein; nicht eigenmächtig ändern)${(p.settings || {}).wish ? '\nZusätzliche Vorgabe von Oliver: ' + p.settings.wish : ''}
+
+Produktionsprofil:
+${p.profile}`;
+}
+function devPrompt(p) {
+  const ctx = devContext(p);
+  if (p.mode === 'regen' || p.mode === 'apply' || p.mode === 'revision') {
+    const what = p.mode === 'regen' ? 'Gezielte Regenerierung' : p.mode === 'apply' ? 'Umsetzung ausgewählter Review-Empfehlungen' : 'Automatische Revision nach dem Creative Review (genau eine)';
+    return `Aufgabe: ${what} eines ausgearbeiteten Konzepts.
+Neu entwickeln: NUR diese Bereiche: ${(p.targets || []).map(k => AREA_LABEL[k] + ' (' + k + ')').join(', ')}. Gib genau diese Bereiche vollständig zurück, keine anderen.
+Geschützt und unverändert: ${(p.protectedAreas || []).map(k => AREA_LABEL[k]).join(', ') || '–'}. Musst du einen geschützten Bereich mitändern, damit das Ergebnis stimmig bleibt, nenne ihn in followUps mit Grund, statt ihn zu ändern.
+${(p.suggestions || []).length ? 'Umzusetzende Empfehlungen:\n' + p.suggestions.map(x => '- ' + x).join('\n') + '\n' : ''}${p.instruction ? 'Hinweis von Oliver: ' + p.instruction + '\n' : ''}Die Leitidee bleibt, außer Oliver verlangt ausdrücklich eine Änderung. Bewegungssequenz und Dosierung bleiben unverändert. changeNote: was du geändert hast und warum, in 1–2 Sätzen.
+
+Aktuelles Konzept (alle Bereiche):
+${J(p.concept)}
+
+${ctx}`;
+  }
+  const head = p.mode === 'alternative'
+    ? `Aufgabe: Eine bewusst andere kreative Ausarbeitung DERSELBEN Ausgangsidee und derselben Bewegungssequenz, mit deutlich anderer Ausdrucksform und eigener Zuschauerwirkung. Keine bloße Variation von Hook oder Kamera, keine andere Produktionsvariante. Bisherige Ausarbeitung (davon abheben): ${J(p.previous)}`
+    : p.mode === 'family'
+      ? `Aufgabe: Ein eigenständiges Mitglied einer Content-Familie: ein neues kreatives Konzept mit eigener Leitidee, eigener Wirkung und eigenen Texten, das ganz oder teilweise das Filmmaterial bzw. die Vorbereitung dieses Konzepts nutzt: ${J(p.source)}. Weise in sharedFootage ehrlich aus, was gemeinsam nutzbar ist, welche Aufnahmen zusätzlich nötig sind, welcher Zusatzaufwand entsteht und ob der kreative Mehrwert ihn rechtfertigt. Keine Plattform-Adaption und keine Trial-Variante desselben Konzepts.`
+      : 'Aufgabe: Vollständige kreative Ausarbeitung der ausgewählten Idee (alle acht Bereiche, minimal und – wenn sinnvoll – enhanced in diesem einen Aufruf).';
+  return `${head}
+${p.instruction ? 'Hinweis von Oliver: ' + p.instruction + '\n' : ''}Kläre zuerst für dich: stärkster Kerngedanke, warum interessant, Funktion der Bewegung, beabsichtigte Wirkung, tragende Ausdrucksform, welche Mittel nötig sind und welche bewusst entfallen, ob die Idee eigenständig und glaubwürdig JOGA ist, ob sie solo sinnvoll umsetzbar ist und ob eine erweiterte Inszenierung echten Mehrwert schafft. selfAssessment: deine ehrliche Einschätzung in 1–2 Sätzen (wird dem Review nicht gezeigt).
+
+${ctx}`;
+}
+function reviewPrompt(p) {
+  return `Aufgabe: Prüfe dieses ausgearbeitete Konzept unabhängig, einschließlich beider Produktionsvarianten in diesem einen Review.
+
+Ursprüngliche Creative-Core-Idee:
+${J(p.idea)}
+
+Ausgearbeitetes Konzept (acht Bereiche; minimal und enhanced sind alternative Inszenierungen derselben Idee):
+${J(p.concept)}
+
+Ergebnisse der deterministischen technischen Prüfung (Fakten, nicht deine Bewertung):
+${J(p.tech)}
+
+${devContext(p)}
+
+suggestions: höchstens 6, konkret, je mit betroffenen Bereichen (Schlüssel: concept, dramaturgy, visual, language, sound, caption, minimal, enhanced) und Variante; id fortlaufend s1, s2 …`;
+}
 const FMT = { F: 'MINI FLOW', M: 'DAILY MOVES', S: 'DAILY STRETCH' };
 const lines = (a) => (a || []).length ? a.map(t => '- ' + t).join('\n') : '- keine';
 
 export function cePrompt(type, p) {
+  if (type === 'ceDevelop') return devPrompt(p || {});
+  if (type === 'ceReview') return reviewPrompt(p || {});
   if (type !== 'ceExplore') return '';
   const start = p.start === 'bewegung'
     ? `Ausgangspunkt: eine vorhandene, technisch geprüfte Bewegungssequenz (Weg A: Bewegung → Content). Sie steht fest.
@@ -196,8 +315,57 @@ export const CE_SCHEMAS = {
     required: ['obvious', 'ideas', 'selection'],
   },
 };
-const MAXTOK = { ceExplore: 14000 };
-const MAXTOK_RETRY = 20000;
+// ---------- Schemas PR 2 ----------
+const N = { type: 'number' }, B = { type: 'boolean' }, SN = { type: ['string', 'null'] };
+const AREA_KEYS = ['concept', 'dramaturgy', 'visual', 'language', 'sound', 'caption', 'minimal', 'enhanced'];
+const PREREQ_KINDS = ['Mechanische Kompatibilität bestätigen', 'Räumliche Eignung bestätigen', 'Sicherheitsbedingungen bestätigen', 'Konkrete Anwendung praktisch bestätigen', 'Zusätzliches Equipment erforderlich', 'Zusätzliche Person erforderlich', 'Drehort oder Drehgenehmigung bestätigen', 'Requisite bestätigen'];
+const LEVEL = { type: 'string', enum: ['QUICK', 'CREATIVE', 'SIGNATURE'] };
+const SHOT = { type: 'object', properties: { n: { type: 'integer' }, from: N, to: N, camera: { type: 'string', description: 'Gerät aus dem Profil' }, framing: S, position: S, height: S, perspective: S,
+  movement: { type: 'string', description: 'statisch oder konkrete Bewegung mit Richtung' }, motorized: B, action: { type: 'string', description: 'Was Oliver tut' }, moveSection: { type: ['string', 'null'], description: 'Welcher Teil der Sequenz (Schrittnummern)' }, cut: S },
+  required: ['n', 'from', 'to', 'camera', 'framing', 'position', 'movement', 'motorized', 'action'] };
+const VARIANT_PROPS = { staging: { type: 'string', description: 'Inszenierung kompakt, 1–3 Sätze' }, addedValue: { type: ['string', 'null'], description: 'nur enhanced: konkreter kreativer Mehrwert gegenüber minimal' },
+  level: LEVEL, minutes: { type: 'array', items: N, minItems: 2, maxItems: 2, description: 'geschätzter Gesamtaufwand von–bis in Minuten' }, deviation: { type: 'boolean', description: 'true, wenn aufwendiger als die gewählte Stufe' },
+  hookChange: { type: ['string', 'null'], description: 'nur wenn diese Variante den visuellen Einstieg verändert' }, shots: { type: 'array', minItems: 1, maxItems: 12, items: SHOT },
+  light: { type: 'string', description: 'vorhandenes Licht oder gezielt; kurz' }, equipment: { type: 'array', items: { type: 'object', properties: { item: S, use: S }, required: ['item', 'use'] } },
+  location: { type: 'string', description: 'Drehort' }, setup: SN, shootOrder: SA, editOrder: SA, steps: { type: 'array', items: S, description: 'kurze, direkt nutzbare Produktionsanweisung' },
+  prerequisites: { type: 'array', items: { type: 'object', properties: { text: S, kind: { type: 'string', enum: PREREQ_KINDS } }, required: ['text', 'kind'] } }, doseVisible: { type: 'boolean', description: 'Dosierung in dieser Variante im Video sichtbar' } };
+const VARIANT = { type: 'object', properties: VARIANT_PROPS, required: ['staging', 'level', 'minutes', 'shots', 'light', 'equipment', 'location', 'steps', 'prerequisites', 'doseVisible'] };
+const DEV_AREAS = {
+  concept: { type: 'object', properties: { title: S, lead: { type: 'string', description: 'kreative Leitidee' }, effect: { type: 'string', description: 'beabsichtigte Zuschauerwirkung' }, movementFunction: S, special: S, why: { type: 'string', description: 'Begründung der Umsetzung' },
+    goal: { type: 'string', enum: ['WATCH', 'DO', 'THINK'] }, goal2: { type: ['string', 'null'], enum: ['WATCH', 'DO', 'THINK', null] }, doPromise: B, videoSec: N, expression: S,
+    ideaStrength: { type: 'string', enum: ['tragfähig', 'schwach'] }, strengthNote: SN, leadChange: SN }, required: ['title', 'lead', 'effect', 'movementFunction', 'special', 'why', 'goal', 'doPromise', 'videoSec', 'expression', 'ideaStrength'] },
+  dramaturgy: { type: 'object', properties: { principle: S, flow: { type: 'array', items: { type: 'object', properties: { from: N, to: N, what: S }, required: ['from', 'to', 'what'] } }, note: SN }, required: ['principle', 'flow'] },
+  visual: { type: 'object', properties: { light: S, background: S, composition: S, clothing: S, props: SA, color: S, typography: S, cover: SN, omitted: SN } },
+  language: { type: 'object', properties: { mode: { type: 'string', enum: ['keine', 'Sprache', 'Text', 'Sprache und Text'] },
+    lines: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['Hook', 'Gesprochen', 'Voiceover', 'Overlay', 'Anweisung', 'Endcard', 'CTA'] }, text: { type: 'string', description: 'genauer Wortlaut' }, from: N, to: N, personal: B }, required: ['kind', 'text', 'from', 'to'] } },
+    doseInfo: { type: ['object', 'null'], properties: { channel: S, text: S } }, why: S }, required: ['mode', 'lines', 'doseInfo'] },
+  sound: { type: 'object', properties: { layers: { type: 'array', items: { type: 'object', properties: { kind: S, how: S }, required: ['kind', 'how'] } }, music: { type: ['object', 'null'], properties: { reference: S, note: S } }, why: S }, required: ['layers'] },
+  caption: { type: 'object', properties: { text: S, hashtags: { type: 'array', items: S, maxItems: 5 }, keywords: SA, cta: SN, why: S }, required: ['text', 'hashtags', 'keywords'] },
+  minimal: VARIANT,
+  enhanced: { type: ['object', 'null'], properties: { ...VARIANT_PROPS, skip: { type: ['string', 'null'], description: 'Begründung, wenn enhanced entfällt; sonst null' } } },
+};
+const CLAIMS = { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['Haltezeit', 'Wiederholungen', 'Seite', 'Reihenfolge', 'Bewegungsname', 'Trainingsdauer', 'Seitenvergleich'] }, step: { type: ['integer', 'null'] }, move: SN, value: S }, required: ['kind', 'value'] } };
+CE_SCHEMAS.ceDevelop = { type: 'object', properties: { ...DEV_AREAS, claims: CLAIMS,
+  footage: { type: ['object', 'null'], properties: { shows: { type: 'string', description: 'welches Filmmaterial von der tatsächlichen Sequenz gezeigt wird' }, routineUnchanged: B } },
+  followUps: { type: 'array', items: { type: 'object', properties: { area: { type: 'string', enum: AREA_KEYS }, why: S }, required: ['area', 'why'] } },
+  sharedFootage: { type: ['object', 'null'], properties: { shared: SA, extraShots: SA, extraEffort: S, worth: S } },
+  changeNote: S, selfAssessment: S }, required: ['claims', 'followUps', 'changeNote'] };
+CE_SCHEMAS.ceReview = { type: 'object', properties: {
+  verdict: { type: 'string', enum: ['überzeugend', 'Verbesserungsbedarf', 'nicht überzeugend'] }, originality: { type: 'string', enum: ['eigenständig', 'solide, aber naheliegend', 'austauschbar'] },
+  substance: { type: 'string', description: 'kreative Substanz, 1–2 Sätze' }, craft: { type: 'string', description: 'handwerkliche Ausarbeitung, 1–2 Sätze' },
+  strengths: { type: 'array', items: S, maxItems: 4 }, weaknesses: { type: 'array', maxItems: 5, items: { type: 'object', properties: { text: S, areas: { type: 'array', items: { type: 'string', enum: AREA_KEYS } } }, required: ['text', 'areas'] } },
+  contradictions: SA, productionIssues: { type: 'array', items: { type: 'object', properties: { text: S, variant: { type: 'string', enum: ['MINIMAL', 'ENHANCED', 'beide'] } }, required: ['text', 'variant'] } },
+  suggestions: { type: 'array', maxItems: 6, items: { type: 'object', properties: { id: S, text: S, areas: { type: 'array', items: { type: 'string', enum: AREA_KEYS } }, variant: { type: 'string', enum: ['MINIMAL', 'ENHANCED', 'beide', 'keine'] }, severity: { type: 'string', enum: ['hoch', 'mittel', 'gering'] }, correctable: B }, required: ['id', 'text', 'areas', 'variant', 'severity', 'correctable'] } },
+  variants: { type: 'object', properties: { minimalComplete: B, enhancedValue: { type: 'string', enum: ['deutlich', 'gering', 'keiner', 'entfällt'] }, worthEffort: { type: ['boolean', 'null'] }, preferred: { type: 'string', enum: ['MINIMAL', 'ENHANCED', 'gleichwertig'] }, why: S }, required: ['minimalComplete', 'enhancedValue', 'preferred', 'why'] },
+  criteria: { type: 'array', items: { type: 'object', properties: { name: { type: 'string', enum: ['Originalität', 'Zuschauerwirkung', 'Bewegungsintegration', 'Markenidentität', 'Dramaturgie', 'Gestalterische Konsequenz', 'Menschliche Nahbarkeit', 'Solo-Produktionsrealität', 'Aufwand und kreativer Mehrwert', 'Filmische Möglichkeiten', 'Inhaltliche Integrität'] }, finding: S }, required: ['name', 'finding'] } },
+  recommendation: { type: 'string', enum: ['Konzept beibehalten', 'MINIMAL bevorzugen', 'ENHANCED bevorzugen', 'ENHANCED reduzieren oder entfallen lassen', 'Kleinere gezielte Überarbeitung', 'Mehrere abhängige Bereiche überarbeiten', 'Produktionsaufwand reduzieren', 'Praktische Voraussetzungen bestätigen', 'Kreative Leitidee grundsätzlich hinterfragen', 'Zur ursprünglichen Ideenauswahl zurückkehren'] },
+  recommendationWhy: S }, required: ['verdict', 'originality', 'substance', 'craft', 'strengths', 'weaknesses', 'contradictions', 'productionIssues', 'suggestions', 'variants', 'criteria', 'recommendation', 'recommendationWhy'] };
+// Tokenbudgets (vorläufige Planungswerte, in der Abnahme gemessen): Exploration 14.000/20.000, Ausarbeitung 16.000/24.000, Review 6.000/10.000
+const MAXTOK = { ceExplore: 14000, ceDevelop: 16000, ceReview: 6000 };
+const MAXTOK_RETRY = { ceExplore: 20000, ceDevelop: 24000, ceReview: 10000 };
+// System-Prompt je Auftragsart; das Review erhält das Markenwissen, aber nicht die Rolle der entwickelnden Instanz
+const REVIEW_BRAND = CE_BRAND.replace(/^Du bist der Creative Director von JOGA\.[^\n]*\n/, 'Markenwissen JOGA (für die Prüfung):\n');
+const SYSTEM = (type) => type === 'ceDevelop' ? CE_BRAND + '\n\n' + CE_DEV_RULES : type === 'ceReview' ? REVIEW_BRAND + '\n\n' + CE_REVIEW_RULES : CE_BRAND + '\n\n' + CE_RULES;
 
 // Schema-Prüfung (Pflichtfelder, Typen, Arrays, Aufzählungen); bewusst eigene Kopie, damit dieses Modul unabhängig versioniert ist
 const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : x === 'integer' ? Number.isInteger(v) : typeof v === x && !Array.isArray(v));
@@ -223,7 +391,7 @@ export async function runContent(type, params, { key, fetchImpl = fetch } = {}) 
   const t0 = Date.now();
   const first = await once(type, params, { key, fetchImpl, maxTokens: MAXTOK[type] });
   if (!(first.status === 'error' && first.stage === 'abgeschnitten')) return { ...first, ms: Date.now() - t0, usageParts: first.usage ? [{ note: '', usage: first.usage }] : [] };
-  const second = await once(type, params, { key, fetchImpl, maxTokens: MAXTOK_RETRY });
+  const second = await once(type, params, { key, fetchImpl, maxTokens: MAXTOK_RETRY[type] });
   const parts = [first.usage && { note: 'abgeschnitten', usage: first.usage }, second.usage && { note: 'Wiederholung nach Abschneiden', usage: second.usage }].filter(Boolean);
   return { ...second, ms: Date.now() - t0, usage: addUsage(first.usage, second.usage), usageParts: parts, truncRetry: true, firstError: first.error };
 }
@@ -234,7 +402,7 @@ async function once(type, params, { key, fetchImpl, maxTokens }) {
   if (!key) return rec({ status: 'error', stage: 'konfiguration', error: 'ANTHROPIC_API_KEY fehlt in den Netlify-Umgebungsvariablen' });
   const body = {
     model: CE_MODEL, max_tokens: maxTokens,
-    system: [{ type: 'text', text: CE_BRAND + '\n\n' + CE_RULES, cache_control: { type: 'ephemeral' } }],
+    system: [{ type: 'text', text: SYSTEM(type), cache_control: { type: 'ephemeral' } }],
     tools: [{ name: 'ergebnis', description: 'Gibt das fertige Ergebnis strukturiert zurück.', input_schema: CE_SCHEMAS[type] }],
     tool_choice: { type: 'tool', name: 'ergebnis' },
     messages: [{ role: 'user', content: cePrompt(type, params || {}) }],
