@@ -369,6 +369,20 @@ const SYSTEM = (type) => type === 'ceDevelop' ? CE_BRAND + '\n\n' + CE_DEV_RULES
 
 // Schema-Prüfung (Pflichtfelder, Typen, Arrays, Aufzählungen); bewusst eigene Kopie, damit dieses Modul unabhängig versioniert ist
 const typeOk = (v, t) => (Array.isArray(t) ? t : [t]).some(x => x === 'null' ? v === null : x === 'array' ? Array.isArray(v) : x === 'number' ? typeof v === 'number' && isFinite(v) : x === 'integer' ? Number.isInteger(v) : typeof v === x && !Array.isArray(v));
+// Tragende Schemaabweichungen (Ausarbeitung, Review): Typfehler (z. B. Objekt statt Text) gefährden Darstellung und Prüfung und verwerfen immer;
+// fehlende oder abweichende Kernfelder ebenso. Fehlende Nebenfelder, unbekannte Aufzählungswerte und Mengengrenzen werden übernommen und ausgewiesen.
+// Die Exploration (PR 1) bleibt unverändert streng.
+const CE_CORE = {
+  ceDevelop: /^ergebnis\.(concept\.(title|lead|goal|videoSec|doPromise)|dramaturgy\.(principle|flow)|language\.(mode|lines)|caption\.text|minimal\.(staging|level|shots)|(minimal|enhanced)\.level)(:|$)/,
+  ceReview: /^ergebnis\.(verdict|suggestions|weaknesses|variants|originality)(:|$)/,
+};
+export function ceHardSchemaError(type, e) {
+  if (!CE_CORE[type]) return true;
+  if (/: erwartet /.test(e)) return true;
+  const path = e.split(': ')[0];
+  if (/^ergebnis(\.(concept|dramaturgy|visual|language|sound|caption|minimal))?$/.test(path)) return true;
+  return CE_CORE[type].test(path);
+}
 export function ceCheckSchema(v, sc, path = '') {
   const errs = [];
   if (!typeOk(v, sc.type)) return [path + ': erwartet ' + sc.type];
@@ -421,6 +435,10 @@ async function once(type, params, { key, fetchImpl, maxTokens }) {
   // Begründet entfallenes ENHANCED: nur die Begründung zählt, übrige Felder werden nicht verlangt (Abnahme T3)
   if (type === 'ceDevelop' && tool.input.enhanced && typeof tool.input.enhanced === 'object' && String(tool.input.enhanced.skip || '').trim()) tool.input.enhanced = { skip: String(tool.input.enhanced.skip).trim() };
   const errs = ceCheckSchema(tool.input, CE_SCHEMAS[type], 'ergebnis');
-  if (errs.length) return rec({ status: 'error', stage: 'schema', error: 'Antwort passt nicht zum Schema: ' + errs.slice(0, 6).join('; '), usage, stopReason: data.stop_reason, raw: JSON.stringify(tool.input).slice(0, 2000) });
+  // Nur tragende Abweichungen verwerfen das (bezahlte) Ergebnis; Nebenabweichungen werden übernommen, ausgewiesen und deterministisch geprüft (Abnahme PR 2)
+  const hard = errs.filter(e => ceHardSchemaError(type, e)), soft = errs.filter(e => !ceHardSchemaError(type, e));
+  // Vollständige Rohantwort im Auftragsdatensatz (nicht im Datenbestand), damit sie ohne neuen KI-Aufruf geprüft werden kann
+  if (hard.length) return rec({ status: 'error', stage: 'schema', error: 'Antwort passt nicht zum Schema: ' + hard.slice(0, 6).join('; '), schemaSoft: soft, usage, stopReason: data.stop_reason, raw: JSON.stringify(tool.input).slice(0, 2000), input: tool.input });
+  if (soft.length && type !== 'ceExplore') tool.input.schemaNotes = soft.slice(0, 20);
   return rec({ status: 'done', json: tool.input, usage, stopReason: data.stop_reason });
 }

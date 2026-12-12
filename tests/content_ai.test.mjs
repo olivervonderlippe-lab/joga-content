@@ -76,4 +76,33 @@ await t('Abnahme T3: begründet entfallenes ENHANCED mit null-Feldern wird angen
   const r = await runContent('ceDevelop', {}, { key: 'k', fetchImpl: async () => rep(dev) });
   assert.equal(r.status, 'done', r.error); assert.deepEqual(r.json.enhanced, { skip: 'Kein Mehrwert gegenüber MINIMAL' });
 });
+await t('Abnahme PR 2: Schema-Regressionsmatrix – nur tragende Abweichungen verwerfen, Nebenabweichungen werden ausgewiesen', async () => {
+  const D = () => JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  const R = () => JSON.parse(fs.readFileSync(new URL('./fixtures/ce_review_stub.json', import.meta.url), 'utf8'));
+  const rep = (j) => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input: j }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'tool_use' }) });
+  const run = async (type, j) => runContent(type, {}, { key: 'k', fetchImpl: async () => rep(j) });
+  let r = await run('ceDevelop', D()); assert.equal(r.status, 'done'); assert.equal(r.json.schemaNotes, undefined, 'vollständige Varianten: keine Notizen');
+  const cases = [
+    ['ENHANCED begründet entfallen, Restfelder null', (d) => { d.enhanced = { skip: 'kein Mehrwert', staging: null, level: null, shots: null }; }, 'done'],
+    ['ENHANCED begründet entfallen, nur Begründung', (d) => { d.enhanced = { skip: 'kein Mehrwert' }; }, 'done'],
+    ['ENHANCED null', (d) => { d.enhanced = null; }, 'done'],
+    ['Aufwandsschätzung fehlt (Hinweis in der Prüfung)', (d) => { delete d.minimal.minutes; }, 'done'],
+    ['sechs Hashtags', (d) => { d.caption.hashtags = ['a', 'b', 'c', 'd', 'e', 'f']; }, 'done', /hashtags/],
+    ['unbekannte Voraussetzungsart', (d) => { d.minimal.prerequisites = [{ text: 'x', kind: 'Sonstiges' }]; }, 'done', /prerequisites/],
+    ['Einstellung ohne Position', (d) => { delete d.minimal.shots[0].position; }, 'done', /position/],
+    ['optionale Gestaltungsfelder null', (d) => { d.visual.color = null; d.visual.typography = null; d.dramaturgy.note = null; }, 'done'],
+    ['Ziel ungültig', (d) => { d.concept.goal = 'LEARN'; }, 'error'],
+    ['Leitidee fehlt', (d) => { delete d.concept.lead; }, 'error'],
+    ['MINIMAL ohne Einstellungen', (d) => { d.minimal.shots = []; }, 'error'],
+    ['Typfehler Objekt statt Text', (d) => { d.visual.light = { a: 1 }; }, 'error'],
+    ['Stufe ungültig', (d) => { d.minimal.level = 'MEGA'; }, 'error'],
+  ];
+  for (const [name, mut, want, note] of cases) { const d = D(); mut(d); r = await run('ceDevelop', d); assert.equal(r.status, want, name + ': ' + (r.error || ''));
+    if (note) assert.ok((r.json.schemaNotes || []).some(x => note.test(x)), name + ': Notiz'); if (want === 'error') assert.ok(r.input, name + ': Rohantwort vollständig im Auftrag'); }
+  r = await run('ceReview', R()); assert.equal(r.status, 'done');
+  let v = R(); v.strengths = ['a', 'b', 'c', 'd', 'e']; r = await run('ceReview', v); assert.equal(r.status, 'done'); assert.ok(r.json.schemaNotes.some(x => /strengths/.test(x)));
+  v = R(); v.verdict = 'super'; r = await run('ceReview', v); assert.equal(r.status, 'error');
+  v = R(); delete v.suggestions; r = await run('ceReview', v); assert.equal(r.status, 'error');
+  const e = JSON.parse(JSON.stringify(stub)); e.ideas[0].goal = 'LEARN'; r = await runContent('ceExplore', {}, { key: 'k', fetchImpl: async () => rep(e) }); assert.equal(r.status, 'error', 'Exploration (PR 1) bleibt streng');
+});
 console.log(pass + ' Content-KI-Tests bestanden');

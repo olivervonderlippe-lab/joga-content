@@ -211,6 +211,8 @@ await t('Prüfung: Stufen, Abweichung, Zeiten, Texte, Hashtags, textfreie Konzep
   a = baseAreas(); a.enhanced = { skip: 'Zusatztechnik verbessert die Idee nicht' }; const s = P(a); assert.equal(s.perVariant.ENHANCED.status, 'entfällt'); assert.equal(s.status, 'technisch gültig');
   a = baseAreas(); a.enhanced = { skip: '' }; assert.ok(P(a).perVariant.ENHANCED.errors.length, 'Verzicht nur mit Begründung');
   a = baseAreas(); a.enhanced.addedValue = ''; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /Mehrwert/.test(e)));
+  a = baseAreas(); assert.ok(CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, schemaNotes: ['ergebnis.caption.hashtags: höchstens 5 Einträge'] }).hints.some(h => /wich vom Schema ab/.test(h)), 'Schema-Notizen als Hinweis');
+  a = baseAreas(); a.caption.hashtags = ['a', 'b', 'c', 'd', 'e', 'f']; assert.ok(P(a).errors.some(e => /Hashtags/.test(e)), 'mehr als 5 Hashtags bleibt ein Fehler');
   a = baseAreas(); delete a.minimal.minutes; assert.ok(P(a).perVariant.MINIMAL.hints.some(h => /Gesamtaufwand fehlt/.test(h)), 'Abnahme T4: fehlende Schätzung sichtbar');
 });
 await t('Prüfung: DO verlangt Vermittlung im Video in beiden Varianten; Trainingsdauer und Sequenzaussagen gegen den Snapshot', () => {

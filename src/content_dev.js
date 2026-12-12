@@ -122,6 +122,7 @@ const CD = (() => {
     if (!vs) err('Videodauer fehlt'); else if (vr && (vs < vr[0] || vs > vr[1])) err('Videodauer ' + vs + ' Sek. außerhalb des Formatrahmens ' + vr[0] + '–' + vr[1] + ' Sek.');
     if (cp.ideaStrength === 'schwach') H('Die Ausarbeitung stuft die Ausgangsidee selbst als schwach ein' + (cp.strengthNote ? ': ' + cp.strengthNote : ''));
     if (String(cp.leadChange || '').trim()) H('Leitidee verändert: ' + cp.leadChange + ' (bewusste redaktionelle Entscheidung nötig)');
+    (ctx.schemaNotes || []).forEach(x => H('Antwort wich vom Schema ab (übernommen, deterministisch geprüft): ' + x));
     // Bewegungsschutz: strukturierte Aussagen exakt, Trainingszeiten in Texten gegen die Sequenz
     const claims = ctx.claims || [];
     CE.checkSeqClaims(claims, snap).filter(x => x.status === 'Widerspruch').forEach(x => err('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + x.kind + ' „' + x.value + '“ – ' + x.note, true));
@@ -233,7 +234,7 @@ const CD = (() => {
       editorial: { status: 'entwurf', version: null, variant: null, history: [] }, confirmed: {}, ops: [], chain: null, ce: CE.VERSION };
   }
   const recheck = (dev, n, ctx) => { const v = verOf(dev, n); if (!v) return; const f = full(dev, n);
-    v.tech = f.ok ? check(f.areas, { ...ctx, settings: dev.settings, claims: (v.meta || {}).claims || [], confirmed: dev.confirmed }) : { status: 'ungültig', errors: ['Version nicht exakt rekonstruierbar: ' + f.bad.join(', ')], hints: [], confirmations: [], nonComp: [], perVariant: {} }; };
+    v.tech = f.ok ? check(f.areas, { ...ctx, settings: dev.settings, claims: (v.meta || {}).claims || [], schemaNotes: (v.meta || {}).schemaNotes || [], confirmed: dev.confirmed }) : { status: 'ungültig', errors: ['Version nicht exakt rekonstruierbar: ' + f.bad.join(', ')], hints: [], confirmations: [], nonComp: [], perVariant: {} }; };
   // Manuelle Bearbeitung: neue Version, kein KI-Aufruf; Review der Vorgängerversion gilt als veraltet
   function manualEdit(dev0, area, value, { now, why }, ctx) {
     const dev = clone(dev0); const base = dev.selected; const f = full(dev, base); if (!f.ok) return { dev: dev0, error: 'Basisversion nicht rekonstruierbar' };
@@ -298,7 +299,7 @@ const CD = (() => {
       const v = verOf(dev, op.forVersion); if (!v) return { error: 'Geprüfte Version fehlt' };
       v.review = { op: op.id, at: now, forHash: versionHash(v), ...clone(json) }; return { version: v.n };
     }
-    const meta = { claims: json.claims || [], followUps: json.followUps || [], changeNote: json.changeNote || '', selfAssessment: json.selfAssessment || '', footage: json.footage || null, ...(json.sharedFootage ? { sharedFootage: json.sharedFootage } : {}) };
+    const meta = { claims: json.claims || [], followUps: json.followUps || [], changeNote: json.changeNote || '', selfAssessment: json.selfAssessment || '', footage: json.footage || null, ...(json.sharedFootage ? { sharedFootage: json.sharedFootage } : {}), ...((json.schemaNotes || []).length ? { schemaNotes: json.schemaNotes } : {}) };
     if (FULL_MODES.includes(op.kind)) {
       const missing = AREAS.filter(k => json[k] === undefined || json[k] === null);
       if (missing.length) return { error: 'Ausarbeitung unvollständig: ' + missing.map(k => AREA_NAME[k]).join(', ') };

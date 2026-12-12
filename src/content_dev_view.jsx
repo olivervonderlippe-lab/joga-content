@@ -154,6 +154,7 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
       <details className="card slim" data-cd-review open={!!rv} style={{ marginTop: 6 }}><summary><b>Creative Review</b> · <CdSt s={cr.status} />{cr.of ? ' (zu Version ' + cr.of + ')' : ''}</summary><div style={{ fontSize: 13 }}>
         {rv ? <>
           <div><b>Originalität:</b> {rv.originality} · <b>Empfehlung:</b> {rv.recommendation}{rv.recommendationWhy ? ' – ' + rv.recommendationWhy : ''}</div>
+          {(rv.schemaNotes || []).length > 0 && <div className="meta" data-cd-schemanotes style={cdMeta}>Antwort wich vom Schema ab (übernommen): {rv.schemaNotes.join(' · ')}</div>}
           <div><b>Kreative Substanz:</b> {rv.substance}</div><div><b>Handwerk:</b> {rv.craft}</div>
           {(rv.strengths || []).length > 0 && <div><b>Stärken:</b> {rv.strengths.join(' · ')}</div>}
           {(rv.weaknesses || []).map((w, i) => <div key={i}>– {w.text} <span className="meta" style={cdMeta}>({(w.areas || []).map(a => CD.AREA_NAME[a]).join(', ')})</span></div>)}
