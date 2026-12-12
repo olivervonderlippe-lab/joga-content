@@ -219,6 +219,10 @@ await t('Prüfung: DO verlangt Vermittlung im Video in beiden Varianten; Trainin
   assert.ok(!c.errors.some(e => /DO/.test(e))); assert.ok(c.perVariant.MINIMAL.errors.some(e => /DO-Versprechen/.test(e)));
   a.minimal.doseVisible = true; a.enhanced.doseVisible = true; assert.ok(!P(a).perVariant.MINIMAL.errors.length);
   a.language.doseInfo.text = 'Die Routine dauert insgesamt 45 Minuten'; assert.ok(P(a).errors.some(e => /verfälschte Dosierung/.test(e)));
+  // Abnahme T2: Haltezeit eines Schritts in der Caption ist keine Gesamtdauer
+  const sn2 = { ...sn, items: sn.items.concat([{ n: 'Unterarmstütz (Forearm Plank)', d: '1 Min.' }]) }; const P2 = (x) => CD.check(x, { snap: sn2, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: [] });
+  const e2 = baseAreas(); e2.caption.text = 'Fünf Minuten auf der Matte. Kein Enthusiasmus erforderlich.\n\nHandgelenke · Katze-Kuh 10x · Body Circles 5x je Seite · Beast zu Loaded Beast 10x (2 Runden) · Unterarmstütz 1 Min.\n\nFünf Minuten reichen. Wenn man sie macht.';
+  assert.ok(!P2(e2).errors.some(e => /verfälschte Dosierung/.test(e)), 'Haltezeit nicht als Trainingsdauer'); assert.ok(CE.timeClaims(e2.caption.text).some(c => c.kind === 'training') && P2(e2).hints.some(h => /entspricht Schritt/.test(h)), 'als Hinweis sichtbar');
   const b = baseAreas(); b.__claims = [{ kind: 'Bewegungsname', value: 'Handstand an der Wand' }]; assert.ok(P(b).errors.some(e => /widerspricht den Bewegungsdaten/.test(e)));
   const d = baseAreas(); d.concept.goal = 'WATCH'; d.concept.goal2 = 'DO'; d.concept.doPromise = false; assert.ok(!P(d).errors.some(e => /DO/.test(e)), 'DO als Nebenziel ohne Versprechen: keine Tutorialpflicht');
 });

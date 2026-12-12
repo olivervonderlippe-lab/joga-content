@@ -127,7 +127,11 @@ const CD = (() => {
     CE.checkSeqClaims(claims, snap).filter(x => x.status === 'Widerspruch').forEach(x => err('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + x.kind + ' „' + x.value + '“ – ' + x.note, true));
     const lang = areas.language || {}, lines = lang.lines || [], cap = areas.caption || {};
     const texts = lines.map(l => l.text).concat([cap.text, lang.doseInfo && lang.doseInfo.text]);
-    if (snap) texts.forEach(t => CE.timeClaims(t).forEach(c => { if (c.kind === 'training' && !CE.fits(snap.trainSec, c)) err('Trainingsdauer „' + c.raw + '“ passt nicht zur Sequenz (' + CE.fmtSec(snap.trainSec) + '): verfälschte Dosierung', true); }));
+    // Eine Zeit, die genau der Dosierung eines Schritts entspricht („Unterarmstütz 1 Min.“), ist eine Haltezeit, keine Gesamtdauer (Abnahme T2): nur Hinweis
+    const stepOf = (c) => (snap.items || []).findIndex(x => { const d = CE.timeClaims(x.d)[0]; return d && c.lo <= d.hi + 1 && c.hi >= d.lo - 1; });
+    if (snap) texts.forEach(t => CE.timeClaims(t).forEach(c => { if (c.kind !== 'training' || CE.fits(snap.trainSec, c)) return; const i = stepOf(c);
+      if (i >= 0) H('Zeitangabe „' + c.raw + '“ entspricht Schritt ' + (i + 1) + ' (' + snap.items[i].n + '); als Gesamtdauer wäre sie falsch (Sequenz ' + CE.fmtSec(snap.trainSec) + ')');
+      else err('Trainingsdauer „' + c.raw + '“ passt nicht zur Sequenz (' + CE.fmtSec(snap.trainSec) + '): verfälschte Dosierung', true); }));
     // Zeiten im Video
     const inVideo = (a, b) => a != null && b != null && a >= 0 && b >= a && b <= vs + 1;
     lines.forEach((l, i) => { if ((l.from != null || l.to != null) && !inVideo(+l.from, +l.to)) err('Zeit von Text ' + (i + 1) + ' (' + l.from + '–' + l.to + ' Sek.) liegt nicht im Video (' + vs + ' Sek.)'); });
