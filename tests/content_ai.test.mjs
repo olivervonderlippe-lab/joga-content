@@ -59,4 +59,11 @@ await t('Backup und Restore enthalten Konzepte, Konzeptindex und Bewegungs-Snaps
   const v = verifyBackup(b.body, { dataVersion: DATA_VERSION }); assert.equal(v.ok, true, v.errors.join('; ')); assert.equal(v.raw, raw);
   assert.deepEqual(v.doc.labConcepts, doc.labConcepts); assert.deepEqual(v.doc.labConceptIndex, doc.labConceptIndex); assert.deepEqual(v.doc.labMoveSnaps, doc.labMoveSnaps);
 });
+await t('Abnahme T2b: ENHANCED darf ohne Einstellungen entfallen, optionale Gestaltungsfelder dürfen null sein', () => {
+  const dev = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  assert.deepEqual(ceCheckSchema(dev, CE_SCHEMAS.ceDevelop, 'd'), []);
+  const x = JSON.parse(JSON.stringify(dev)); x.enhanced = { ...x.enhanced, shots: [], skip: 'Kein Mehrwert gegenüber MINIMAL' }; x.visual = { ...x.visual, color: null, typography: null };
+  assert.deepEqual(ceCheckSchema(x, CE_SCHEMAS.ceDevelop, 'd'), []);
+  const y = JSON.parse(JSON.stringify(dev)); y.minimal.shots = []; assert.ok(ceCheckSchema(y, CE_SCHEMAS.ceDevelop, 'd').some(e => /minimal.shots: mindestens 1/.test(e)), 'MINIMAL braucht weiter Einstellungen');
+});
 console.log(pass + ' Content-KI-Tests bestanden');

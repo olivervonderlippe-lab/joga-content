@@ -335,14 +335,14 @@ const DEV_AREAS = {
     goal: { type: 'string', enum: ['WATCH', 'DO', 'THINK'] }, goal2: { type: ['string', 'null'], enum: ['WATCH', 'DO', 'THINK', null] }, doPromise: B, videoSec: N, expression: S,
     ideaStrength: { type: 'string', enum: ['tragfähig', 'schwach'] }, strengthNote: SN, leadChange: SN }, required: ['title', 'lead', 'effect', 'movementFunction', 'special', 'why', 'goal', 'doPromise', 'videoSec', 'expression', 'ideaStrength'] },
   dramaturgy: { type: 'object', properties: { principle: S, flow: { type: 'array', items: { type: 'object', properties: { from: N, to: N, what: S }, required: ['from', 'to', 'what'] } }, note: SN }, required: ['principle', 'flow'] },
-  visual: { type: 'object', properties: { light: S, background: S, composition: S, clothing: S, props: SA, color: S, typography: S, cover: SN, omitted: SN } },
+  visual: { type: 'object', properties: { light: SN, background: SN, composition: SN, clothing: SN, props: SA, color: SN, typography: SN, cover: SN, omitted: SN } },
   language: { type: 'object', properties: { mode: { type: 'string', enum: ['keine', 'Sprache', 'Text', 'Sprache und Text'] },
     lines: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['Hook', 'Gesprochen', 'Voiceover', 'Overlay', 'Anweisung', 'Endcard', 'CTA'] }, text: { type: 'string', description: 'genauer Wortlaut' }, from: N, to: N, personal: B }, required: ['kind', 'text', 'from', 'to'] } },
     doseInfo: { type: ['object', 'null'], properties: { channel: S, text: S } }, why: S }, required: ['mode', 'lines', 'doseInfo'] },
   sound: { type: 'object', properties: { layers: { type: 'array', items: { type: 'object', properties: { kind: S, how: S }, required: ['kind', 'how'] } }, music: { type: ['object', 'null'], properties: { reference: S, note: S } }, why: S }, required: ['layers'] },
   caption: { type: 'object', properties: { text: S, hashtags: { type: 'array', items: S, maxItems: 5 }, keywords: SA, cta: SN, why: S }, required: ['text', 'hashtags', 'keywords'] },
   minimal: VARIANT,
-  enhanced: { type: ['object', 'null'], properties: { ...VARIANT_PROPS, skip: { type: ['string', 'null'], description: 'Begründung, wenn enhanced entfällt; sonst null' } } },
+  enhanced: { type: ['object', 'null'], properties: { ...VARIANT_PROPS, shots: { ...VARIANT_PROPS.shots, minItems: 0, description: 'leer, wenn enhanced entfällt' }, skip: { type: ['string', 'null'], description: 'Begründung, wenn enhanced entfällt; sonst null' } } },
 };
 const CLAIMS = { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['Haltezeit', 'Wiederholungen', 'Seite', 'Reihenfolge', 'Bewegungsname', 'Trainingsdauer', 'Seitenvergleich'] }, step: { type: ['integer', 'null'] }, move: SN, value: S }, required: ['kind', 'value'] } };
 CE_SCHEMAS.ceDevelop = { type: 'object', properties: { ...DEV_AREAS, claims: CLAIMS,
