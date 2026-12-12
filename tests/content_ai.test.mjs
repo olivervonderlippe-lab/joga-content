@@ -64,6 +64,15 @@ await t('Abnahme T2b: ENHANCED darf ohne Einstellungen entfallen, optionale Gest
   assert.deepEqual(ceCheckSchema(dev, CE_SCHEMAS.ceDevelop, 'd'), []);
   const x = JSON.parse(JSON.stringify(dev)); x.enhanced = { ...x.enhanced, shots: [], skip: 'Kein Mehrwert gegenüber MINIMAL' }; x.visual = { ...x.visual, color: null, typography: null };
   assert.deepEqual(ceCheckSchema(x, CE_SCHEMAS.ceDevelop, 'd'), []);
+  const z = JSON.parse(JSON.stringify(dev)); z.enhanced = { ...z.enhanced, staging: null, light: null, location: null, minutes: [] }; z.visual.color = null;
+  assert.ok(ceCheckSchema(z, CE_SCHEMAS.ceDevelop, 'd').every(e => !/visual/.test(e)), 'optionales null ist erlaubt');
   const y = JSON.parse(JSON.stringify(dev)); y.minimal.shots = []; assert.ok(ceCheckSchema(y, CE_SCHEMAS.ceDevelop, 'd').some(e => /minimal.shots: mindestens 1/.test(e)), 'MINIMAL braucht weiter Einstellungen');
+});
+await t('Abnahme T3: begründet entfallenes ENHANCED mit null-Feldern wird angenommen und auf die Begründung reduziert', async () => {
+  const dev = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  dev.enhanced = { skip: 'Kein Mehrwert gegenüber MINIMAL', staging: null, light: null, location: null, shots: [], minutes: [] };
+  const rep = (j) => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input: j }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'tool_use' }) });
+  const r = await runContent('ceDevelop', {}, { key: 'k', fetchImpl: async () => rep(dev) });
+  assert.equal(r.status, 'done', r.error); assert.deepEqual(r.json.enhanced, { skip: 'Kein Mehrwert gegenüber MINIMAL' });
 });
 console.log(pass + ' Content-KI-Tests bestanden');

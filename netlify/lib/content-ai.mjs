@@ -374,7 +374,8 @@ export function ceCheckSchema(v, sc, path = '') {
   if (!typeOk(v, sc.type)) return [path + ': erwartet ' + sc.type];
   if (v !== null && (sc.type === 'object' || (Array.isArray(sc.type) && sc.type.includes('object')))) {
     (sc.required || []).forEach(k => { if (v[k] === undefined) errs.push(path + '.' + k + ': fehlt'); });
-    Object.entries(sc.properties || {}).forEach(([k, s]) => { if (v[k] !== undefined) errs.push(...ceCheckSchema(v[k], s, path + '.' + k)); });
+    // null bei optionalen Feldern gilt wie „nicht angegeben“ (Abnahme T2b/T3)
+    Object.entries(sc.properties || {}).forEach(([k, s]) => { if (v[k] !== undefined && !(v[k] === null && !(sc.required || []).includes(k))) errs.push(...ceCheckSchema(v[k], s, path + '.' + k)); });
   }
   if (sc.enum && !sc.enum.includes(v)) errs.push(path + ': nicht erlaubt (' + v + ')');
   if (Array.isArray(v) && sc.items) {
@@ -417,6 +418,8 @@ async function once(type, params, { key, fetchImpl, maxTokens }) {
   const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
   if (data.stop_reason === 'max_tokens') return rec({ status: 'error', stage: 'abgeschnitten', error: 'Antwort wurde bei ' + maxTokens + ' Token abgeschnitten', usage, stopReason: data.stop_reason, raw: JSON.stringify(tool ? tool.input : text).slice(0, 2000) });
   if (!tool || typeof tool.input !== 'object') return rec({ status: 'error', stage: 'format', error: 'Keine strukturierte Antwort erhalten', usage, stopReason: data.stop_reason, raw: (text || rawText).slice(0, 2000) });
+  // Begründet entfallenes ENHANCED: nur die Begründung zählt, übrige Felder werden nicht verlangt (Abnahme T3)
+  if (type === 'ceDevelop' && tool.input.enhanced && typeof tool.input.enhanced === 'object' && String(tool.input.enhanced.skip || '').trim()) tool.input.enhanced = { skip: String(tool.input.enhanced.skip).trim() };
   const errs = ceCheckSchema(tool.input, CE_SCHEMAS[type], 'ergebnis');
   if (errs.length) return rec({ status: 'error', stage: 'schema', error: 'Antwort passt nicht zum Schema: ' + errs.slice(0, 6).join('; '), usage, stopReason: data.stop_reason, raw: JSON.stringify(tool.input).slice(0, 2000) });
   return rec({ status: 'done', json: tool.input, usage, stopReason: data.stop_reason });
