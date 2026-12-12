@@ -8,7 +8,7 @@ und Implementierungsfreigabe Version 2.0 vom 12.12.2026. Nur Preview, keine Live
 | | vorher | nachher |
 |---|---|---|
 | Movement Engine | P1-d+2a866393 | P1-d+2a866393 (unverändert, Prüfskript und Unit-Test) |
-| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+<Hash im Build> (Korrekturauftrag) |
+| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+82538300 (Korrekturauftrag) |
 
 - Content-Version: `src/content_engine.js`, **neu `src/content_dev.js`**, `netlify/lib/content-ai.mjs`. Reine Darstellung
   (`src/content_view.jsx`, **neu `src/content_dev_view.jsx`**) ist nicht im Hash.
@@ -164,7 +164,7 @@ Leitsatz „Think like a Creative Director. Produce like a Creator.“ Alle zwö
   auf einem inzwischen korrigierten Befund, wird das gekennzeichnet (`reviewBasis`). Ersetzt kein neues Review.
 - **Anzeige**: fehlende Minuten verständlich, doppelte Bezeichnungen entfernt, fehlgeschlagene leere Ausarbeitungen ausblendbar
   (Daten, Kosten, Diagnose bleiben), Abbruchgrund sichtbar.
-- **Wiederholungen**: Ausarbeitung und Review lösen bei Abschneiden keine automatische zweite Anfrage mehr aus (`CE_NO_AUTO_RETRY`);
+- **Wiederholungen**: Ausarbeitung und Review lösen bei Abschneiden keine automatische zweite Anfrage mehr aus (`CE_NO_AUTO_RETRY`; Tokenlimit dafür 20.000 bzw. 10.000, abgerechnet wird nur die tatsächliche Ausgabe);
   Exploration unverändert. Fehlgeschlagene Aufträge mit vollständiger Rohantwort lassen sich ohne KI erneut verarbeiten
   (`POST /api/lab-job?reprocess=1`, `jobs.mjs/reprocessJob`, `CD.reprocessOp`): Kosten bleiben einmal gebucht, ursprünglicher
   Befund bleibt (`reprocessed.previous`), ein Review startet nicht automatisch. Neuer Versuch nur ausdrücklich.

@@ -398,8 +398,10 @@ CE_SCHEMAS.ceReview = { type: 'object', properties: {
   alternativeCheck: { type: ['object', 'null'], properties: { kind: { type: 'string', enum: ['echte kreative Alternative', 'Inszenierungsvariante', 'Produktionsvariante', 'kaum verändert'] }, difference: S } },
   recommendation: { type: 'string', enum: ['Konzept beibehalten', 'MINIMAL bevorzugen', 'ENHANCED bevorzugen', 'ENHANCED reduzieren oder entfallen lassen', 'Kleinere gezielte Überarbeitung', 'Mehrere abhängige Bereiche überarbeiten', 'Produktionsaufwand reduzieren', 'Praktische Voraussetzungen bestätigen', 'Kreative Leitidee grundsätzlich hinterfragen', 'Zur ursprünglichen Ideenauswahl zurückkehren'] },
   recommendationWhy: S }, required: ['verdict', 'originality', 'substance', 'craft', 'strengths', 'weaknesses', 'contradictions', 'productionIssues', 'suggestions', 'variants', 'criteria', 'recommendation', 'recommendationWhy'] };
-// Tokenbudgets (vorläufige Planungswerte, in der Abnahme gemessen): Exploration 14.000/20.000, Ausarbeitung 16.000/24.000, Review 6.000/10.000
-const MAXTOK = { ceExplore: 14000, ceDevelop: 16000, ceReview: 6000 };
+// Tokenbudgets. Exploration unverändert 14.000/20.000. Creative Development ohne automatische Wiederholung (Korrekturauftrag 15), deshalb
+// mit Reserve über den in der Zwischenabnahme gemessenen Höchstwerten (Ausarbeitung 9.005, Review 4.356 Token Ausgabe) und den neuen
+// Pflichtfeldern: Ausarbeitung 20.000, Review 10.000. Abgerechnet wird nur die tatsächliche Ausgabe.
+const MAXTOK = { ceExplore: 14000, ceDevelop: 20000, ceReview: 10000 };
 const MAXTOK_RETRY = { ceExplore: 20000, ceDevelop: 24000, ceReview: 10000 };
 // System-Prompt je Auftragsart; das Review erhält das Markenwissen, aber nicht die Rolle der entwickelnden Instanz
 const REVIEW_BRAND = CE_BRAND.replace(/^Du bist der Creative Director von JOGA\.[^\n]*\n/, 'Markenwissen JOGA (für die Prüfung):\n');
