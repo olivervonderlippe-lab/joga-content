@@ -1,7 +1,7 @@
-/* JOGA LAB – Content Engine 1.0, Creative Core (PR 1): Repertoire, Produktionsprofil (Startwerte), Context Builder,
+/* JOGA LAB – Content Engine, Creative Core (PR 1) mit Erweiterungen aus PR 2: Repertoire, Produktionsprofil, Context Builder,
    kreatives Gedächtnis, Ablaufsteuerung mit Wiederaufnahme, deterministische Prüfung, Daten- und Indexverträge.
    Ohne Oberfläche und ohne Netzwerkzugriff: KI-Aufrufe, Speichern und Uhr kommen als Abhängigkeiten (deps) herein.
-   Generierungsrelevant zusammen mit netlify/lib/content-ai.mjs → eigene Version CE1-a+<hash> (build.js).
+   Generierungsrelevant zusammen mit src/content_dev.js und netlify/lib/content-ai.mjs → eigene Version CE2-a+<hash> (build.js).
    Die Movement Engine wird nur gelesen (LAB, LABI); jeder Konzeptlauf speichert beide Versionen. */
 const CE = (() => {
   const BUILD = typeof CE_BUILD !== 'undefined' ? CE_BUILD : { phase: 'CE1-a', hash: 'dev' };
@@ -15,7 +15,10 @@ const CE = (() => {
   const TONES = ['Trocken-humorvoll', 'Ästhetisch', 'Provokant', 'Persönlich', 'Athletisch', 'Ruhig', 'Verspielt', 'Pragmatisch', 'Emotional', 'Intellektuell'];
   const FILMIC = ['One Take', 'Match Cut', 'Split Screen', 'Detail und Auflösung', 'Rhythmischer Schnitt', 'Lichtinszenierung', 'Slow Motion', 'Jump Cuts', 'Freeze Frames', 'Zeitraffer', 'Subjektive Kamera', 'Nahtloser Loop', 'Wechselnde Einstellungsgrößen', 'Bewusst eingesetzte Stille', 'Freie Inszenierung'];
   const EXPRESSIONS = ['REDUCED', 'REAL', 'ATHLETIC', 'PLAYFUL', 'ARTISTIC', 'PERSONAL'];
-  const EFFORT = [['QUICK', 'QUICK (ca. 5–15 Min.)'], ['CREATIVE', 'CREATIVE (ca. 15–45 Min.)'], ['SIGNATURE', 'SIGNATURE (ca. 45–120 Min.)']];
+  // Produktionsstufen (PR 2): geschätzter Gesamtaufwand inkl. Vorbereitung, Aufbau, ggf. Kameraprogrammierung, Dreh, Wiederholungen, Schnitt, Export.
+  // Vorläufige Planungskorridore, keine garantierten Zeiten. Stufen beschreiben Aufwand, nicht Qualität oder Equipment-Menge.
+  const EFFORT = [['QUICK', 'QUICK (ca. 5–10 Min.)'], ['CREATIVE', 'CREATIVE (ca. 10–25 Min.)'], ['SIGNATURE', 'SIGNATURE (ca. 25–60 Min.)']];
+  const EFFORT_MIN = { QUICK: [5, 10], CREATIVE: [10, 25], SIGNATURE: [25, 60] };
   const LAYERS = ['Bewegung', 'Bildkomposition', 'Gesprochene Sprache', 'Text-Overlay', 'Musik', 'Originalton', 'Sounddesign', 'Schnitt', 'Stille'];
   const EXCL = { hand: 'kein Handstütz', knie: 'keine kniende Position', spruenge: 'keine Sprünge', umkehr: 'keine Umkehrhaltung', rueckbeuge: 'keine intensive Rückbeuge', balance: 'keine Balanceübung' };
   // Steuerfelder: [Schlüssel, Bezeichnung, Optionen]; jeder gesetzte Wert ist verbindlich oder Präferenz
@@ -23,23 +26,48 @@ const CE = (() => {
     ['filmic', 'Filmische Umsetzung', FILMIC], ['expression', 'Visueller Stil', EXPRESSIONS], ['videoSec', 'Videodauer', [15, 30, 45, 60, 90, 120]], ['effort', 'Produktionsaufwand', EFFORT]];
   const FULL_UNSAVED = 30; // volle Details nicht gespeicherter Läufe; gespeicherte, ausgewählte und übernommene bleiben immer vollständig
 
-  // Produktionsprofil: Startwerte aus dem Briefing (Abschnitt 18). Editierbar ab PR 2 (state.labProfile).
-  // Unbestätigtes wird gekennzeichnet und nicht als verfügbar eingeplant.
-  const PROFILE_DEFAULT = { v: 1, source: 'Startwerte Briefing 09.12.2026', solo: 'überwiegend Solo-Produktion', items: [
-    { kind: 'Kamera', name: 'iPhone Duo', ok: true }, { kind: 'Kamera', name: 'DJI Pocket 3', ok: true },
-    { kind: 'Kamera', name: 'weitere Insta-Kamera (Modell und Fähigkeiten offen)', ok: false },
-    { kind: 'Mikrofon', name: 'DJI Mic 2', ok: true }, { kind: 'Mikrofon', name: 'weiteres Mikrofon-Equipment (offen)', ok: false },
-    { kind: 'Licht', name: 'ChillBeam LED', ok: true }, { kind: 'Licht', name: 'NEEWER 80 W Bi-Color COB Videolicht', ok: true }, { kind: 'Licht', name: 'NEEWER 90-cm-Parabol-Softbox', ok: true },
-    { kind: 'Strom', name: '72-Wh-Akku und 100-W-PD-Adapter', ok: true }, { kind: 'Stativ', name: 'C-Rope CreatorPod', ok: true },
-    { kind: 'Raum', name: 'Wohnzimmer zu Hause (frühere Angabe, im Profil zu bestätigen)', ok: true }, { kind: 'Raum', name: 'draußen und unterwegs (frühere Angabe, im Profil zu bestätigen)', ok: true },
-    { kind: 'Raum', name: 'Studio: dort ist kein Dreh möglich (frühere Angabe)', ok: true, no: true },
-    { kind: 'Requisite', name: 'Yogablöcke (frühere Angabe)', ok: true },
-  ] };
-  const profileOf = (state) => (state && state.labProfile) || PROFILE_DEFAULT;
-  const profileText = (pf) => [pf.solo ? 'Produktion: ' + pf.solo + '.' : ''].concat(['Kamera', 'Mikrofon', 'Licht', 'Strom', 'Stativ', 'Raum', 'Requisite', 'Software'].map(k => {
+  // Produktionsprofil (PR 2, Briefing 12.12.2026 Abschnitte 9–13): editierbar (state.labProfile), getrennt vom Trainingsprofil der Movement Engine.
+  // Status je Gerät: vorhanden | einsatzbereit | unbestätigt. Praktisch bestätigt sind nur die in `uses` genannten Anwendungen;
+  // ein vorhandenes Gerät bestätigt keine theoretische Funktion. `open` nennt offene Prüfungen. Nachweislich falsche Angaben
+  // (DJI Pocket 3, iPhone Duo, weitere DJI-Kameras) sind entfernt, nicht als unbestätigt weitergeführt.
+  const PF_STATUS = ['vorhanden', 'einsatzbereit', 'unbestätigt'];
+  const PROFILE_DEFAULT = { v: 2, source: 'Produktionsprofil Briefing 12.12.2026', solo: 'Solo-Produktion: eine Person vor und hinter der Kamera', items: [
+    { kind: 'Kamera', name: 'iPhone', status: 'einsatzbereit', uses: ['statische Aufnahme auf Stativ (Setup A)'], note: 'Standardaufbau laut Briefing; weitere Anwendungen nicht bestätigt' },
+    { kind: 'Kamera', name: 'Insta360 Luna Pro', status: 'vorhanden', uses: [] },
+    { kind: 'Kamera', name: 'Insta360 GO Ultra', status: 'vorhanden', uses: [], note: 'kompakte statische Zusatzkamera' },
+    { kind: 'Kamera', name: 'DJI Neo 2 (Kameradrohne)', alias: 'Drohne', status: 'vorhanden', uses: [], safety: true, note: 'neu gekauft; ca. 151 g, Propellerschutz, Rundum-Hinderniserkennung, LiDAR vorn, 4K quer / 2,7K hoch, 2-Achsen-Gimbal, Motivverfolgung, Flugprogramme, Gestensteuerung, Start und Landung auf der Hand, Positionsbestimmung ohne GPS, ca. 19 Min. Flugzeit (Herstellerangaben)',
+      open: ['Tracking bei liegenden, gebeugten und umgekehrten Positionen', 'Mindestabstände der Flugprogramme', 'Zuverlässigkeit der Positionsbestimmung', 'Hinderniserkennung im möblierten Wohnraum', 'Eignung konkreter Flugbewegungen in der Raumgeometrie', 'Zunächst nur beaufsichtigte Testflüge mit Sicherheitsabstand; keine autonomen Flüge über oder neben Oliver während der Bewegung'] },
+    { kind: 'Kamerabewegung', name: 'iFootage Pico Pro (motorisierter 2-Achs-Kameraslider)', alias: 'Slider', status: 'vorhanden', uses: [], note: 'neu gekauft; 40 cm Schiene, 25,5 cm Verfahrweg, 360°-Drehung, horizontal/vertikal/diagonal, programmierbar und wiederholbar, Akku, App; ca. 820 g; Last horizontal 1,5 kg, vertikal 800 g (Herstellerangaben, keine Einsatzfreigabe)',
+      open: ['Mechanische Kompatibilität je Kamera', 'Stabilität des Aufbaus aus Stativ, Slider, Kamera und Zubehör', 'Schwerpunkt, Ausrichtung, Bewegungsraum und Kollisionsfreiheit je Aufbau'] },
+    { kind: 'Stativ', name: 'C-Rope CreatorPod', status: 'einsatzbereit', uses: ['statische Kamera'], note: '360°-Kugelkopf, Arca-Swiss, angegeben 2 kg; kombinierter Aufbau mit Slider nicht bestätigt' },
+    { kind: 'Mikrofon', name: 'Pro-Mikrofon (genaues Modell nicht bestätigt)', status: 'vorhanden', uses: [] },
+    { kind: 'Licht', name: 'ChillBeam LED', status: 'einsatzbereit', uses: [] },
+    { kind: 'Licht', name: 'NEEWER 80 W LED Bi-Color COB Videolicht', status: 'einsatzbereit', uses: [] },
+    { kind: 'Licht', name: 'NEEWER Parabol-Softbox 90 cm (Bowens)', status: 'einsatzbereit', uses: [] },
+    { kind: 'Strom', name: '72-Wh-Akku', status: 'einsatzbereit', uses: [] }, { kind: 'Strom', name: '100-W-PD-Adapter', status: 'einsatzbereit', uses: [] },
+    { kind: 'Requisite', name: 'Yogamatte', status: 'einsatzbereit', uses: [] },
+    { kind: 'Requisite', name: 'Yogablöcke (frühere Angabe)', status: 'unbestätigt', uses: [] },
+  ].map(x => ({ ...x, ok: x.status !== 'unbestätigt' })),
+  rooms: [{ name: 'Altbauwohnung Hamburg (Wohnzimmer und Esszimmer)', facts: ['Deckenhöhe ca. 3,60 m', 'Wohn- und Esszimmer durch große Doppelflügeltür verbunden, Öffnung ca. 1,40 m', 'Esstisch bis Tür ca. 1,30 m, Tür bis Yogamatte ca. 1,40–1,50 m', 'Aufnahmeabstand Kamera zur Matte ca. 2–2,50 m', 'Möbliert: Sofa, Regale, Holzboden; kein dauerhaftes Filmstudio', 'Begrenzte horizontale Bewegungsfreiheit', 'Kamera kann aus dem Esszimmer durch die Tür ins Wohnzimmer filmen: Tiefe, Vordergrund, Parallaxe, Reveal, erhöhte Perspektiven', 'Hohe Decke heißt nicht automatisch, dass jede erhöhte Kameraposition oder Drohnenbewegung sicher ist'] }],
+  setups: ['A Klassische Ganzkörperaufnahme: Hauptkamera auf Stativ im Esszimmer bzw. an der Doppelflügeltür, Matte im Wohnzimmer, 2–2,50 m, vorhandenes Licht oder NEEWER mit Softbox',
+    'B Motorisierte Kamerafahrt: Pico Pro auf stabiler Unterlage oder geeignetem Stativ, an der Tür oder näher an der Matte; Kamera je nach bestätigter Kompatibilität; nur nach Bestätigung der mechanischen Kombination',
+    'C Bodennahe Perspektive: Pico Pro bodennah oder GO Ultra als statische Zusatzkamera; Hände, Füße, Körperspannung, Details',
+    'D Fliegende Kamera: Neo 2 als zusätzliche Perspektive, kurze kontrollierte Bewegungen; zunächst nur beaufsichtigte Testflüge, keine ungeprüften autonomen Flüge während der Bewegung',
+    'E Multikamera: Hauptkamera plus höchstens die eine Zusatzperspektive, die die Idee braucht; keine Empfehlung, alles gleichzeitig einzusetzen'],
+  moves: ['JOGA FLOW: seitliche Fahrt mit Gegenschwenk (Routinen, Flows)', 'JOGA RISE: vertikale Fahrt (Aufrichten, Balance, Stand)', 'JOGA REVEAL: Fahrt an einem Vordergrundelement vorbei (Einstiege)',
+    'JOGA FOCUS: langsame Annäherung (Einstiege, Erklärungen)', 'JOGA DETAIL: bodennahe Fahrt (Bewegungsdetails)', 'JOGA AIR: erhöhte, schwebende Perspektive (Zusatzaufnahmen)', 'JOGA PERSPECTIVE: Wechsel zwischen Kamerahöhen (Sequenzen)'] };
+  // Bestehende Profile v1 (Startwerte von PR 1, nie bearbeitet) werden durch v2 ersetzt; ein bearbeitetes v1-Profil verliert nur die nachweislich falschen Geräte.
+  const WRONG_GEAR = /dji ?pocket|iphone duo|weitere insta-kamera|weiteres mikrofon-equipment|dji mic 2/i;
+  const profileOf = (state) => { const p = state && state.labProfile; if (!p) return PROFILE_DEFAULT; if ((p.v || 1) >= 2) return p;
+    return { ...PROFILE_DEFAULT, items: PROFILE_DEFAULT.items.concat((p.items || []).filter(x => !WRONG_GEAR.test(x.name) && !PROFILE_DEFAULT.items.some(y => y.name === x.name)).map(x => ({ ...x, status: x.ok ? 'vorhanden' : 'unbestätigt', uses: [] }))), migratedFrom: 1 }; };
+  const pfItemLine = (x) => x.name + ' [' + (x.status || (x.ok ? 'vorhanden' : 'unbestätigt')) + (x.status === 'unbestätigt' || x.ok === false ? ' – nicht einplanen' : '') + ']'
+    + ((x.uses || []).length ? ' praktisch bestätigt: ' + x.uses.join(', ') : ['Kamera', 'Kamerabewegung', 'Stativ'].includes(x.kind) ? ' keine Anwendung praktisch bestätigt' : '') + (x.note ? ' (' + x.note + ')' : '') + ((x.open || []).length ? ' Offen: ' + x.open.join('; ') : '');
+  const profileText = (pf) => [pf.solo ? 'Produktion: ' + pf.solo + '.' : ''].concat(['Kamera', 'Kamerabewegung', 'Stativ', 'Mikrofon', 'Licht', 'Strom', 'Requisite', 'Raum', 'Software'].map(k => {
     const l = (pf.items || []).filter(x => x.kind === k); if (!l.length) return '';
-    return k + ': ' + l.map(x => x.name + (x.ok ? '' : ' [unbestätigt – nicht einplanen]')).join('; ');
-  })).filter(Boolean).join('\n');
+    return k + ': ' + l.map(pfItemLine).join('; ');
+  })).concat((pf.rooms || []).map(r => 'Drehort ' + r.name + ': ' + (r.facts || []).join('; ')))
+    .concat((pf.setups || []).length ? ['Wiederverwendbare Setups (keine Schablonen): ' + pf.setups.join(' | ')] : [])
+    .concat((pf.moves || []).length ? ['Interne Arbeitstitel für Kamerabewegungen (offener Katalog, keine Pflicht, keine Bevorzugung bewegter Kameras): ' + pf.moves.join(' | ')] : []).filter(Boolean).join('\n');
 
   // ---------- Hilfen ----------
   const bytes = (x) => { const s = JSON.stringify(x); try { return new TextEncoder().encode(s).length; } catch (e) { return s.length; } };
@@ -74,8 +102,22 @@ const CE = (() => {
       items: LABI.compactItems(res.items).map((c, i) => ({ ...c, n: moveName(res.items[i]), d: doseText(res.items[i], r.params.format), ...(res.items[i].once ? { once: true } : {}) })),
       trans: (res.trans || []).map(t => clip(t.text, 160)), timeline: (res.timeline || []).map(z => [z.move, z.trans, z.side, z.total]),
       trainSec: q.trainSec != null ? q.trainSec : res.exerciseSec, videoSec: res.videoSec, valid: !!res.valid, status: r.status,
-      moveIdea: clip((r.leit || {}).idea, 400), description: clip(r.finalDescription, 1600) };
+      moveIdea: clip((r.leit || {}).idea, 400), description: clip(r.finalDescription, 1600),
+      // PR 2: Pausen, Anforderungen (Quelle und Status aus PR 1b). Ältere Läufe ohne erfasste Anforderungen: „nicht erfasst“, nie „keine“.
+      rest: res.restPer != null ? res.restPer : null, rounds: r.params.rounds != null ? r.params.rounds : null,
+      req: reqOfRun(r) };
   }
+  // Movement Requirements eines Laufs: erfasst seit PR 1b (Movement-Versionen P1-d+e20ae801 und später bzw. Läufe ab 11.12.2026).
+  const PR1B_ENGINES = ['P1-d+e20ae801', 'P1-d+2a866393'];
+  function reqOfRun(r) {
+    const p = r.params || {}, rec = p.req !== undefined || PR1B_ENGINES.includes(r.engineVersion) || String(r.created || '') >= '2026-12-11';
+    if (!rec) return { state: 'nicht erfasst' };
+    if (!p.req) return { state: 'keine' };
+    return { state: 'erfasst', excl: p.req.excl || [], equip: p.req.equip || [], space: p.req.space || null, source: p.reqSource || null,
+      status: ((r.result || {}).requirements || []).map(x => ({ key: x.key, label: x.label, status: x.status, note: x.note || null })) };
+  }
+  // Anforderungsstand eines Snapshots (ältere Snapshots ohne Feld: nicht erfasst)
+  const reqOfSnap = (snap) => (snap && snap.req) || { state: 'nicht erfasst' };
   const snapFor = (state, runId) => { const r = (state.labEngineRuns || []).find(x => x.id === runId); if (r && validRun(r)) return snapOf(r);
     return Object.values(state.labMoveSnaps || {}).find(s => s.runId === runId) || null; };
   const ensureSnap = (snaps, snap) => (!snap || (snaps || {})[snap.key]) ? (snaps || {}) : { ...(snaps || {}), [snap.key]: snap };
@@ -244,15 +286,22 @@ const CE = (() => {
 
   // ---------- Produktion: Profil und Inszenierung ----------
   const normGear = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[\s\-–_.]/g, '');
+  // Schreibweisen-tolerant (PR 2): „NEEWER 80W Bi-Color COB“ = „NEEWER 80 W LED Bi-Color COB Videolicht“. Gleich, wenn der eine Name den anderen
+  // enthält oder die Wortbestandteile des kürzeren Namens weitgehend (≥ 2 und ≥ 60 %) im längeren vorkommen.
+  const gearTokens = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/(\d)\s+(w|wh|cm|mm|m|g|kg)\b/g, '$1$2').split(/[^a-zäöüß0-9]+/).filter(x => x.length >= 2);
+  const gearMatch = (a, b) => { const na = normGear(a), nb = normGear(b); if (!na || !nb) return false; if (na.includes(nb) || nb.includes(na)) return true;
+    const ta = gearTokens(a), tb = new Set(gearTokens(b)); const small = ta.length <= tb.size ? ta : [...tb], big = ta.length <= tb.size ? tb : new Set(ta);
+    const hit = small.filter(x => big.has(x)).length; return hit >= 2 && hit / small.length >= 0.6; };
   const GEAR = [['Drehteller', /drehteller/i], ['Slider', /\bslider/i], ['Drohne', /drohne/i], ['Kran', /\bkran(fahrt)?\b/i], ['Galgen oder Deckenhalterung', /galgen|deckenhalter|überkopf-?(stativ|halterung)|overhead-?(stativ|arm)/i],
     ['Teleprompter', /teleprompter/i], ['Projektor', /projektor/i], ['Greenscreen', /greenscreen/i], ['Nebelmaschine', /nebelmaschine|\bnebel\b/i], ['zweite Kamera', /zweite kamera|zwei kameras|zweiter kamerablickwinkel gleichzeitig/i]];
   function productionHints(I, pf) {
     const h = [], need = ((I.production || {}).needs || []);
     const has = (n) => need.includes(n);
-    (I.equipment || []).forEach(x => { const nx = normGear(x); const it = (pf.items || []).find(y => { const ny = normGear(y.name); return ny && nx && (ny.includes(nx) || nx.includes(ny)); });
+    (I.equipment || []).forEach(x => { const it = (pf.items || []).find(y => gearMatch(x, y.name) || (y.alias && normGear(x).includes(normGear(y.alias))));
       if (!it) { if (!has('zusätzliches Equipment')) h.push('Equipment „' + x + '“ nicht im Produktionsprofil'); } else if (!it.ok) h.push('Equipment „' + x + '“ ist unbestätigt'); });
     const staging = [I.visual, I.dramaturgy, I.movementUse, (I.filmic || []).map(f => f.device + ' ' + f.function).join(' '), (I.production || {}).note].join(' ');
-    GEAR.forEach(([n, re]) => { if (re.test(staging) && !has('zusätzliches Equipment')) h.push('Inszenierung braucht ' + n + ' (nicht im Profil, nicht als zusätzliches Equipment ausgewiesen)'); });
+    const inProfile = (re) => (pf.items || []).some(y => y.ok !== false && y.status !== 'unbestätigt' && re.test(y.name + ' ' + (y.alias || '')));
+    GEAR.forEach(([n, re]) => { if (re.test(staging) && !inProfile(re) && !has('zusätzliches Equipment')) h.push('Inszenierung braucht ' + n + ' (nicht im Profil, nicht als zusätzliches Equipment ausgewiesen)'); });
     const m = motifsOf(I);
     if (m.includes('Draufsicht') && !has('zusätzliches Equipment') && !has('praktische Prüfung')) h.push('Draufsicht: Halterung nicht im Profil, nicht als Voraussetzung ausgewiesen');
     if (m.includes('Kamera bewegt sich um die Person') && !has('zusätzliche Person') && !has('zusätzliches Equipment')) h.push('Bewegte Kamera um die Person bei Solo-Dreh: zusätzliche Person oder Technik nicht ausgewiesen');
@@ -520,7 +569,9 @@ const CE = (() => {
   function setPick(rec, key, now) { if (!(rec.ideas || []).some(i => i.key === key)) return rec; const r = clone(rec); r.pick = { key, by: 'nutzer', note: null, at: now };
     r.quality.tech = techOf(r); r.quality.editorial = { ...r.quality.editorial, status: r.quality.editorial.status === 'gespeichert' ? 'gespeichert' : 'ausgewählt', history: (r.quality.editorial.history || []).concat([{ at: now, pick: key }]) }; return r; }
   function setEditorial(rec, status, now) { const r = clone(rec); r.quality.editorial = { ...r.quality.editorial, status, history: (r.quality.editorial.history || []).concat([{ at: now, status }]) }; return r; }
-  const kept = (c) => ['gespeichert', 'ausgewählt'].includes(((c.quality || {}).editorial || {}).status) || (c.protected || []).length > 0 || (c.pieceIds && Object.keys(c.pieceIds).length > 0) || c.status === 'läuft';
+  // PR 2: Konzepte mit einer nicht verworfenen Ausarbeitung (bezahlte Entwicklung) oder einem laufenden Auftrag bleiben immer vollständig.
+  const devKept = (c) => (c.devs || []).some(d => ((d.editorial || {}).status || 'entwurf') !== 'verworfen' || (d.ops || []).some(o => o.status === 'läuft'));
+  const kept = (c) => ['gespeichert', 'ausgewählt'].includes(((c.quality || {}).editorial || {}).status) || (c.protected || []).length > 0 || (c.pieceIds && Object.keys(c.pieceIds).length > 0) || c.status === 'läuft' || devKept(c);
 
   // ---------- Index (dauerhaft, ohne Obergrenze) ----------
   const ideaOf = (rec, key) => (rec.ideas || []).find(i => i.key === (key || (rec.pick || {}).key)) || null;
@@ -538,8 +589,13 @@ const CE = (() => {
       tech: tech.status || null, editorial: ((rec.quality || {}).editorial || {}).status || 'offen', ideas: (rec.ideas || []).length,
       alts: (rec.ideas || []).filter(i => i.key !== I.key).map(i => ({ k: i.key, t: i.title, pc: clip(i.principle, 120) || null, pr: clip(i.premise, 140), ex: clip(i.whyWatch, 80) || null, m: i.mechanics || [], n: i.narrative || null,
         x: i.expression || null, v: clip(i.visual, 80) || null, pt: clip(i.pattern, 50) || null, f: motifsOf(i) })),
-      cost: rec.totalCost != null ? rec.totalCost : null, ms: rec.totalMs != null ? rec.totalMs : null, bytes: rec.bytes || null, resumed: rec.resumed || 0 };
+      cost: rec.totalCost != null ? rec.totalCost : null, ms: rec.totalMs != null ? rec.totalMs : null, bytes: rec.bytes || null, resumed: rec.resumed || 0,
+      ...((rec.devs || []).length ? { dev: devSummary(rec) } : {}) };
   }
+  // Kompakte Zusammenfassung der Ausarbeitungen für den dauerhaften Index (PR 2)
+  const devSummary = (rec) => ({ n: rec.devs.length, cost: rec.devs.reduce((t, d) => t + (d.ops || []).reduce((a, o) => a + (o.cost || 0), 0), 0),
+    items: rec.devs.map(d => { const v = (d.versions || []).find(x => x.n === d.selected) || {}; const cv = v.areas && v.areas.concept;
+      return { id: d.id, kind: d.kind, idea: d.ideaKey, family: d.family || null, title: d.title || (cv && cv.title) || null, version: d.selected || null, versions: (d.versions || []).length, variant: d.variant || 'MINIMAL', editorial: (d.editorial || {}).status || 'entwurf', tech: (v.tech || {}).status || null, creative: v.review ? v.review.verdict : null }; }) });
   const upsertIndex = (index, rec) => rec.status === 'läuft' ? (index || []) : [indexEntry(rec), ...(index || []).filter(x => x.id !== rec.id)];
 
   // Speichern: Konzept, Index und Snapshot in einem Schritt. Volle Details nicht gespeicherter Läufe: die neuesten 30;
@@ -554,9 +610,9 @@ const CE = (() => {
   }
   // Einträge im Index, deren volle Details nicht mehr gespeichert sind (sichtbar statt stillschweigend)
   const indexOnly = (s) => { const have = new Set((s.labConcepts || []).map(c => c.id)); return (s.labConceptIndex || []).filter(x => !have.has(x.id)).length; };
-  const storage = (s) => ({ concepts: (s.labConcepts || []).length, conceptBytes: bytes(s.labConcepts || []), index: (s.labConceptIndex || []).length, indexBytes: bytes(s.labConceptIndex || []), snaps: Object.keys(s.labMoveSnaps || {}).length, snapBytes: bytes(s.labMoveSnaps || {}), indexOnly: indexOnly(s) });
+  const storage = (s) => ({ devs: (s.labConcepts || []).reduce((n, c) => n + (c.devs || []).length, 0), versions: (s.labConcepts || []).reduce((n, c) => n + (c.devs || []).reduce((m, d) => m + (d.versions || []).length, 0), 0), devBytes: (s.labConcepts || []).reduce((n, c) => n + ((c.devs || []).length ? bytes(c.devs) : 0), 0), concepts: (s.labConcepts || []).length, conceptBytes: bytes(s.labConcepts || []), index: (s.labConceptIndex || []).length, indexBytes: bytes(s.labConceptIndex || []), snaps: Object.keys(s.labMoveSnaps || {}).length, snapBytes: bytes(s.labMoveSnaps || {}), indexOnly: indexOnly(s) });
 
   return { BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
-    profileOf, profileText, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, checkSeqClaims, textStatus, buildContext, classifyNeed, checkIdeas, choose,
+    profileOf, profileText, gearMatch, reqOfSnap, EFFORT_MIN, PF_STATUS, clip, EMOJI, PLACEHOLDER, MEASURE, PERSONAL, fits, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, checkSeqClaims, textStatus, buildContext, classifyNeed, checkIdeas, choose,
     newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage };
 })();

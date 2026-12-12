@@ -18,7 +18,7 @@ console.log('Engine-Version', ENGINE_PHASE + '+' + engHash, '· Content-Engine-V
 // Ohne COMMIT_REF (lokal) bleibt die Datei unverändert.
 if (commit) require('./scripts/build-info.js').writeBuildInfo('netlify/lib/build-info.mjs', { commit, engineVersion: ENGINE_PHASE + '+' + engHash, builtAt: new Date().toISOString() });
 const brandJs = 'const BRAND_SVG = ' + JSON.stringify({ wmDark: fs.readFileSync('src/brand/JOGA_Wortmarke_typografisch_auf-anthrazit.svg', 'utf8'), wmLight: fs.readFileSync('src/brand/JOGA_Wortmarke_typografisch_auf-hell.svg', 'utf8') }) + ';\n';
-fs.writeFileSync('build/all.jsx', engBuild + ceBuild + brandJs + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/content_engine.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/content_view.jsx', 'src/lab_view.jsx', 'src/store_sync.js', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
+fs.writeFileSync('build/all.jsx', engBuild + ceBuild + brandJs + ['src/werkstatt_core.js', 'src/werkstatt_view.jsx', 'src/lab_lib.js', 'src/lab_core.js', 'src/lab_engine.js', 'src/lab_insights.js', 'src/content_engine.js', 'src/content_dev.js', 'src/lab_gen.jsx', 'src/lab_pipeline.jsx', 'src/lab_insights_view.jsx', 'src/content_view.jsx', 'src/content_dev_view.jsx', 'src/lab_view.jsx', 'src/store_sync.js', 'src/app.jsx'].map(f => fs.readFileSync(f, 'utf8')).join('\n'));
 execSync('npx babel build/all.jsx -o build/app.js', { stdio: 'inherit' });
 const tpl = fs.readFileSync('src/template.html', 'utf8');
 // Corporate Design: Archivo (SIL OFL) und Original-SVGs aus dem Brand-Paket v1.0, unverändert eingebettet

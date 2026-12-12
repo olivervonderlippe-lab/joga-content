@@ -1,0 +1,223 @@
+{
+ "concept": {
+  "title": "Der stille Test",
+  "lead": "Die Routine wird als ruhiger Selbsttest gezeigt.",
+  "effect": "Neugier, es selbst zu probieren",
+  "movementFunction": "Die Bewegung ist der Test.",
+  "special": "Eine durchgehende Einstellung",
+  "why": "Die Idee braucht keine Technik.",
+  "goal": "WATCH",
+  "goal2": null,
+  "doPromise": false,
+  "videoSec": 30,
+  "expression": "REAL",
+  "ideaStrength": "tragfähig",
+  "strengthNote": null,
+  "leadChange": null
+ },
+ "dramaturgy": {
+  "principle": "Beobachtung",
+  "flow": [
+   {
+    "from": 0,
+    "to": 5,
+    "what": "Einstieg direkt in der Bewegung"
+   },
+   {
+    "from": 5,
+    "to": 30,
+    "what": "Routine im Ausschnitt"
+   }
+  ],
+  "note": null
+ },
+ "visual": {
+  "light": "vorhandenes Tageslicht",
+  "background": "Wohnzimmer mit Regal",
+  "composition": "Ganzkörper, Matte mittig",
+  "clothing": "normale Trainingskleidung",
+  "props": [],
+  "color": "natürlich",
+  "typography": "schlichte Einblendung",
+  "cover": null,
+  "omitted": null
+ },
+ "language": {
+  "mode": "Text",
+  "lines": [
+   {
+    "kind": "Hook",
+    "text": "Wie ruhig bleibt dein Becken?",
+    "from": 0,
+    "to": 3,
+    "personal": false
+   }
+  ],
+  "doseInfo": null,
+  "why": "Ein Satz genügt."
+ },
+ "sound": {
+  "layers": [
+   {
+    "kind": "Originalton",
+    "how": "Atem und Holzboden"
+   }
+  ],
+  "music": null,
+  "why": "Echt statt produziert"
+ },
+ "caption": {
+  "text": "Ein ruhiger Test für zwischendurch. Wer wackelt, hat einen Grund weiterzumachen.",
+  "hashtags": [
+   "joga",
+   "mobilität"
+  ],
+  "keywords": [
+   "Mobilität",
+   "Hüfte"
+  ],
+  "cta": null,
+  "why": "Ergänzt den Gedanken."
+ },
+ "minimal": {
+  "staging": "iPhone auf Stativ an der Doppelflügeltür, eine Einstellung.",
+  "addedValue": null,
+  "level": "QUICK",
+  "minutes": [
+   6,
+   9
+  ],
+  "deviation": false,
+  "hookChange": null,
+  "shots": [
+   {
+    "n": 1,
+    "from": 0,
+    "to": 30,
+    "camera": "iPhone",
+    "framing": "Ganzkörper",
+    "position": "Esszimmer an der Doppelflügeltür",
+    "height": "Hüfthöhe",
+    "perspective": "frontal",
+    "movement": "statisch",
+    "motorized": false,
+    "action": "Routine ausführen",
+    "moveSection": "1–4",
+    "cut": "Anfang und Ende gekürzt"
+   }
+  ],
+  "light": "vorhandenes Licht",
+  "equipment": [
+   {
+    "item": "iPhone",
+    "use": "statische Aufnahme auf Stativ"
+   },
+   {
+    "item": "C-Rope CreatorPod",
+    "use": "statische Kamera"
+   }
+  ],
+  "location": "Wohnzimmer",
+  "setup": "A",
+  "shootOrder": [
+   "Routine einmal filmen"
+  ],
+  "editOrder": [
+   "Anfang und Ende kürzen"
+  ],
+  "steps": [
+   "iPhone aufstellen",
+   "Bildausschnitt prüfen",
+   "Routine filmen",
+   "Anfang und Ende kürzen",
+   "Caption ergänzen"
+  ],
+  "prerequisites": [],
+  "doseVisible": false
+ },
+ "enhanced": {
+  "staging": "Langsame seitliche Fahrt mit dem Pico Pro als Einstieg, danach die statische Einstellung.",
+  "addedValue": "Die Fahrt macht die Raumtiefe durch die Tür sichtbar.",
+  "level": "CREATIVE",
+  "minutes": [
+   15,
+   20
+  ],
+  "deviation": true,
+  "hookChange": "Einstieg mit Kamerafahrt statt Bewegung",
+  "shots": [
+   {
+    "n": 1,
+    "from": 0,
+    "to": 5,
+    "camera": "iPhone auf iFootage Pico Pro",
+    "framing": "Ganzkörper",
+    "position": "Esszimmer an der Doppelflügeltür",
+    "height": "Hüfthöhe",
+    "perspective": "frontal",
+    "movement": "seitliche Fahrt mit Gegenschwenk",
+    "motorized": true,
+    "action": "Ausgangsstellung",
+    "moveSection": "1",
+    "cut": "Anfang und Ende gekürzt"
+   },
+   {
+    "n": 2,
+    "from": 5,
+    "to": 30,
+    "camera": "iPhone",
+    "framing": "Ganzkörper",
+    "position": "Esszimmer an der Doppelflügeltür",
+    "height": "Hüfthöhe",
+    "perspective": "frontal",
+    "movement": "statisch",
+    "motorized": false,
+    "action": "Routine ausführen",
+    "moveSection": "1–4",
+    "cut": "Anfang und Ende gekürzt"
+   }
+  ],
+  "light": "vorhandenes Licht",
+  "equipment": [
+   {
+    "item": "iFootage Pico Pro",
+    "use": "seitliche Kamerafahrt"
+   },
+   {
+    "item": "iPhone",
+    "use": "statische Aufnahme auf Stativ"
+   }
+  ],
+  "location": "Wohnzimmer",
+  "setup": "B",
+  "shootOrder": [
+   "Fahrt",
+   "Routine"
+  ],
+  "editOrder": [
+   "Fahrt",
+   "Routine"
+  ],
+  "steps": [
+   "Slider aufbauen",
+   "Fahrt programmieren",
+   "Routine filmen"
+  ],
+  "prerequisites": [
+   {
+    "text": "Slider mit iPhone und Stativ testen",
+    "kind": "Mechanische Kompatibilität bestätigen"
+   }
+  ],
+  "doseVisible": false,
+  "skip": null
+ },
+ "claims": [],
+ "footage": {
+  "shows": "Ausschnitt der Routine",
+  "routineUnchanged": true
+ },
+ "followUps": [],
+ "changeNote": "Erste vollständige Ausarbeitung",
+ "selfAssessment": "Solide, nicht außergewöhnlich"
+}

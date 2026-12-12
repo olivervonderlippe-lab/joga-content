@@ -26,8 +26,8 @@ const fixA = (format) => { const j = J(STUB); j.ideas.forEach(i => { i.format = 
 const fixB = () => { const j = J(STUB); j.ideas.forEach(i => { i.movementNeed = { character: 'kontrolliert', start: 'Stand', end: 'Stand', regions: [], space: null, props: ['Glas'], hard: [{ text: 'kein Handstütz', type: 'ausschluss', excl: 'hand' }, { text: 'Beide Hände halten ein Glas', type: 'requisite', excl: null }], soft: ['Höhenwechsel'] }; }); return j; };
 
 (async () => {
-await t('Version: eigene Kennung CE1-a, getrennt von der Movement-Version', () => {
-  assert.match(CE.VERSION, /^CE1-a\+/); assert.notEqual(CE.VERSION, LABI.ENGINE_VERSION); assert.equal(CE.MODEL, 'claude-sonnet-4-6');
+await t('Version: eigene Kennung (seit PR 2 CE2-a), getrennt von der Movement-Version', () => {
+  assert.match(CE.VERSION, /^CE2-a\+|^CE1-a\+dev$/); assert.notEqual(CE.VERSION, LABI.ENGINE_VERSION); assert.equal(CE.MODEL, 'claude-sonnet-4-6');
 });
 await t('Start auflösen: gezielt braucht Ausgangspunkt; Bewegung legt Format verbindlich fest; verbindlich vs. Präferenz', () => {
   const s = base();
@@ -59,7 +59,7 @@ await t('Kontext Weg A: Sequenz mit Namen und Dosis, Trainings- und Videodauer, 
   const p = CE.resolve({ start: 'bewegung', runId: moves.id }, 'gezielt', s); const c = CE.buildContext(p, s);
   assert.match(c.params.sequence, /^1\. .+ – .+/); assert.ok(c.params.sequence.split('\n').filter(l => /^\d+\./.test(l)).length === moves.result.items.length);
   assert.ok(c.params.trainLabel && c.params.fullVideoLabel); assert.equal(c.params.memory.length, 0, 'gleiche Sequenz steht nur im eigenen Abschnitt'); assert.equal(c.params.sameSeq.length, 2); assert.equal(c.params.pieces.length, 1);
-  assert.match(c.params.profile, /weitere Insta-Kamera.*\[unbestätigt – nicht einplanen\]/); assert.match(c.params.profile, /DJI Mic 2/);
+  assert.match(c.params.profile, /Yogablöcke.*\[unbestätigt – nicht einplanen\]/); assert.match(c.params.profile, /Pico Pro/); assert.doesNotMatch(c.params.profile, /DJI Pocket|DJI Mic 2/);
   assert.deepEqual(J(c.summary).sameSeq, 2);
 });
 await t('Lauf Weg A: ein KI-Auftrag, Auftrags-ID vor dem Start gespeichert, Prüfung, Auswahl, Index, Snapshot, Größe und Kosten', async () => {
@@ -297,10 +297,11 @@ await t('Nachtests 10.12.: DO-Regel, Aussagen über die Sequenz, persönliche Au
   g = ntCheck(NT_FLOW, two, { key: 'D', comparison: [{ key: 'D', strengths: 's', weaknesses: 'w', effort: 'e' }] }, {}, freq).global.map(x => x.text);
   assert.ok(g.some(x => /Vergleichende Beurteilung fehlt für A/.test(x)));
 });
-await t('Versionen getrennt: Content-Engine-Dateien sind nicht Teil der Movement-Version (PR 1b verändert nur die Movement-Version)', () => {
-  const V = require('../scripts/versions.js'); assert.ok(!V.MOVEMENT_FILES.some(f => /content/.test(f))); assert.deepEqual(V.CONTENT_FILES, ['src/content_engine.js', 'netlify/lib/content-ai.mjs']);
+await t('Versionen getrennt: Content-Engine-Dateien sind nicht Teil der Movement-Version; PR 2 verändert nur die Content-Version', () => {
+  const V = require('../scripts/versions.js'); assert.ok(!V.MOVEMENT_FILES.some(f => /content/.test(f))); assert.deepEqual(V.CONTENT_FILES, ['src/content_engine.js', 'src/content_dev.js', 'netlify/lib/content-ai.mjs']);
   assert.ok(V.MOVEMENT_FILES.includes('netlify/lib/brain.mjs'), 'brain.mjs ist generierungsrelevant');
-  assert.equal(V.contentHash((f) => fs.readFileSync(f, 'utf8')), 'c6aea804', 'Content-Engine-Version unverändert');
+  assert.equal(V.MOVEMENT_PHASE + '+' + V.movementHash((f) => fs.readFileSync(f, 'utf8')), 'P1-d+2a866393', 'Movement-Engine-Version unverändert');
+  assert.notEqual(V.contentHash((f) => fs.readFileSync(f, 'utf8')), 'c6aea804', 'Content-Engine-Version bewusst neu (CE2-a)');
 });
 console.log(n + ' Content-Engine-Tests bestanden');
 })().catch(e => { console.error(e); process.exit(1); });
