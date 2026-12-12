@@ -329,7 +329,7 @@ const VARIANT_PROPS = { staging: { type: 'string', description: 'Inszenierung ko
   light: { type: 'string', description: 'vorhandenes Licht oder gezielt; kurz' }, equipment: { type: 'array', items: { type: 'object', properties: { item: S, use: S }, required: ['item', 'use'] } },
   location: { type: 'string', description: 'Drehort' }, setup: SN, shootOrder: SA, editOrder: SA, steps: { type: 'array', items: S, description: 'kurze, direkt nutzbare Produktionsanweisung' },
   prerequisites: { type: 'array', items: { type: 'object', properties: { text: S, kind: { type: 'string', enum: PREREQ_KINDS } }, required: ['text', 'kind'] } }, doseVisible: { type: 'boolean', description: 'Dosierung in dieser Variante im Video sichtbar' } };
-const VARIANT = { type: 'object', properties: VARIANT_PROPS, required: ['staging', 'level', 'minutes', 'shots', 'light', 'equipment', 'location', 'steps', 'prerequisites', 'doseVisible'] };
+const VARIANT = { type: 'object', properties: VARIANT_PROPS, required: ['staging', 'level', 'shots', 'light', 'equipment', 'location', 'steps', 'prerequisites', 'doseVisible'] };
 const DEV_AREAS = {
   concept: { type: 'object', properties: { title: S, lead: { type: 'string', description: 'kreative Leitidee' }, effect: { type: 'string', description: 'beabsichtigte Zuschauerwirkung' }, movementFunction: S, special: S, why: { type: 'string', description: 'Begründung der Umsetzung' },
     goal: { type: 'string', enum: ['WATCH', 'DO', 'THINK'] }, goal2: { type: ['string', 'null'], enum: ['WATCH', 'DO', 'THINK', null] }, doPromise: B, videoSec: N, expression: S,

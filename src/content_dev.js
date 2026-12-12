@@ -171,7 +171,8 @@ const CD = (() => {
       if (!LEVELS.includes(v.level)) e.push('Produktionsstufe fehlt');
       else if (LEVELS.indexOf(v.level) > LEVELS.indexOf(chosen)) { if (name === 'MINIMAL') e.push('MINIMAL überschreitet die gewählte Stufe ' + chosen + ' (' + v.level + ')'); else if (!v.deviation) e.push('ENHANCED ist ' + v.level + ' bei gewähltem ' + chosen + ', aber nicht als Abweichung gekennzeichnet'); else h.push('Abweichung: ' + v.level + ' statt ' + chosen + ' (nicht automatisch ausgewählt)'); }
       const mm = v.minutes || [], cor = CE.EFFORT_MIN[v.level];
-      if (mm.length === 2 && cor && (mm[1] < cor[0] || mm[0] > cor[1])) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. passt nicht zum Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
+      if (mm.length !== 2) h.push('Geschätzter Gesamtaufwand fehlt (von der Ausarbeitung nicht angegeben)');
+      else if (cor && (mm[1] < cor[0] || mm[0] > cor[1])) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. passt nicht zum Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
       if (String(v.hookChange || '').trim()) h.push('Visueller Einstieg weicht ab: ' + v.hookChange);
       // Einstellungen
       let last = -1; (v.shots || []).forEach((s, i) => { if (!inVideo(+s.from, +s.to)) e.push('Einstellung ' + (i + 1) + ' (' + s.from + '–' + s.to + ' Sek.) liegt nicht im Video'); else if (+s.from < last - 0.5 && !/parallel|gleichzeitig|zweite kamera|zusatzkamera/i.test(s.camera + ' ' + s.cut)) h.push('Einstellung ' + (i + 1) + ' überlappt zeitlich (parallele Kamera?)'); last = Math.max(last, +s.to); });

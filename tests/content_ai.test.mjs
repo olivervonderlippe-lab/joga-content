@@ -66,6 +66,7 @@ await t('Abnahme T2b: ENHANCED darf ohne Einstellungen entfallen, optionale Gest
   assert.deepEqual(ceCheckSchema(x, CE_SCHEMAS.ceDevelop, 'd'), []);
   const z = JSON.parse(JSON.stringify(dev)); z.enhanced = { ...z.enhanced, staging: null, light: null, location: null, minutes: [] }; z.visual.color = null;
   assert.ok(ceCheckSchema(z, CE_SCHEMAS.ceDevelop, 'd').every(e => !/visual/.test(e)), 'optionales null ist erlaubt');
+  const m = JSON.parse(JSON.stringify(dev)); delete m.minimal.minutes; assert.deepEqual(ceCheckSchema(m, CE_SCHEMAS.ceDevelop, 'd'), [], 'Abnahme T4: fehlende Aufwandsschätzung verwirft das Ergebnis nicht');
   const y = JSON.parse(JSON.stringify(dev)); y.minimal.shots = []; assert.ok(ceCheckSchema(y, CE_SCHEMAS.ceDevelop, 'd').some(e => /minimal.shots: mindestens 1/.test(e)), 'MINIMAL braucht weiter Einstellungen');
 });
 await t('Abnahme T3: begründet entfallenes ENHANCED mit null-Feldern wird angenommen und auf die Begründung reduziert', async () => {
