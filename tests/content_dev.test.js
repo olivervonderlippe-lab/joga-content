@@ -213,21 +213,36 @@ await t('Prüfung: Stufen, Abweichung, Zeiten, Texte, Hashtags, textfreie Konzep
   a = baseAreas(); a.enhanced.addedValue = ''; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /Mehrwert/.test(e)));
   a = baseAreas(); assert.ok(CD.check(a, { snap: snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, schemaNotes: ['ergebnis.caption.hashtags: höchstens 5 Einträge'] }).hints.some(h => /wich vom Schema ab/.test(h)), 'Schema-Notizen als Hinweis');
   a = baseAreas(); a.caption.hashtags = ['a', 'b', 'c', 'd', 'e', 'f']; assert.ok(P(a).errors.some(e => /Hashtags/.test(e)), 'mehr als 5 Hashtags bleibt ein Fehler');
-  a = baseAreas(); delete a.minimal.minutes; assert.ok(P(a).perVariant.MINIMAL.hints.some(h => /Gesamtaufwand fehlt/.test(h)), 'Abnahme T4: fehlende Schätzung sichtbar');
+  a = baseAreas(); delete a.minimal.minutes; { const pm = P(a).perVariant.MINIMAL; assert.ok(pm.todo.some(h => /Aufwandsschätzung fehlt/.test(h)) && pm.status === 'Voraussetzungen offen', 'Abnahme T4: fehlende Schätzung sichtbar, blockiert Produktionsbereitschaft'); }
 });
-await t('Prüfung: DO verlangt Vermittlung im Video in beiden Varianten; Trainingsdauer und Sequenzaussagen gegen den Snapshot', () => {
-  const sn = snapM(); const P = (a) => CD.check(a, { snap: sn, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: a.__claims || [] });
-  let a = baseAreas(); a.concept.goal = 'DO'; let c = P(a); assert.ok(c.errors.some(e => /DO: Dosierung/.test(e))); assert.ok(c.nonComp.length);
-  a.language.doseInfo = { channel: 'Overlay', text: 'Jede Station wie gezeigt, Routine insgesamt ' + CE.fmtSec(sn.trainSec) }; c = P(a);
-  assert.ok(!c.errors.some(e => /DO/.test(e))); assert.ok(c.perVariant.MINIMAL.errors.some(e => /DO-Versprechen/.test(e)));
-  a.minimal.doseVisible = true; a.enhanced.doseVisible = true; assert.ok(!P(a).perVariant.MINIMAL.errors.length);
-  a.language.doseInfo.text = 'Die Routine dauert insgesamt 45 Minuten'; assert.ok(P(a).errors.some(e => /verfälschte Dosierung/.test(e)));
-  // Abnahme T2: Haltezeit eines Schritts in der Caption ist keine Gesamtdauer
+await t('Prüfung (Korrekturauftrag 3): DO primär oder sekundär verlangt eine nutzbare Anleitung im Video – je Übung, Seiten, Trainingsdauer, je Variante', () => {
+  const sn = snapM(); const P = (a, idea) => CD.check(a, { snap: sn, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: a.__claims || [], idea });
+  const full = (a) => { a.language.doseInfo = { channel: 'Overlay', text: 'Routine insgesamt ' + CE.fmtSec(sn.trainSec), trainingSec: sn.trainSec, videoVsTraining: 'Overlay am Anfang: Video zeigt Ausschnitte, Routine dauert ' + CE.fmtSec(sn.trainSec) };
+    a.language.doseItems = sn.items.map((x, i) => ({ step: i + 1, move: x.n, dose: x.d + ' je Seite', channel: 'Overlay', from: 1, to: 2 }));
+    a.minimal.doseVisible = true; a.minimal.doseHow = 'Overlay je Übung'; a.enhanced.doseVisible = true; a.enhanced.doseHow = 'Overlay je Übung'; return a; };
+  let a = baseAreas(); a.concept.goal = 'DO'; let c = P(a); assert.ok(c.errors.some(e => /DO: Dosierung und tatsächliche/.test(e))); assert.ok(c.nonComp.length);
+  a = full(baseAreas()); a.concept.goal = 'DO'; c = P(a); assert.deepEqual(c.errors.filter(e => /DO/.test(e)), [], 'vollständige Anleitung: keine DO-Fehler'); assert.ok(!c.perVariant.MINIMAL.errors.length && !c.perVariant.ENHANCED.errors.length);
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.channel = 'Caption'; assert.ok(P(a).errors.some(e => /nur in der Caption/.test(e)), 'Caption ersetzt nicht');
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseItems.pop(); assert.ok(P(a).errors.some(e => /Dosierung im Video fehlt für Schritt/.test(e)), 'jede relevante Übung');
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseItems[0].channel = 'Caption'; assert.ok(P(a).errors.some(e => /fehlt für Schritt 1/.test(e)), 'Caption-Dosierung zählt nicht');
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.trainingSec = sn.trainSec * 3; assert.ok(P(a).errors.some(e => /genannte Trainingsdauer/.test(e)));
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.trainingSec = Math.round(sn.trainSec / 60) * 60; assert.ok(!P(a).errors.some(e => /Trainingsdauer/.test(e)), 'kommunikative Rundung zulässig');
+  a = full(baseAreas()); a.concept.goal = 'DO'; delete a.language.doseInfo.trainingSec; assert.ok(P(a).errors.some(e => /Trainingsdauer im Video nicht angegeben/.test(e)));
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.videoVsTraining = ''; assert.ok(P(a).errors.some(e => /nicht eindeutig unterschieden/.test(e)));
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.minimal.doseVisible = false; c = P(a); assert.ok(c.perVariant.MINIMAL.errors.some(e => /nicht sichtbar/.test(e)) && !c.perVariant.ENHANCED.errors.length, 'je Variante separat');
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.enhanced.doseHow = ''; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /nicht beschrieben/.test(e)));
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.enhanced = { skip: 'kein Mehrwert' }; assert.ok(!P(a).perVariant.ENHANCED.errors.length, 'entfallenes ENHANCED braucht keine Anleitung');
+  // Nebenziel DO verpflichtet ebenfalls (Abnahme T3: THINK + DO ohne Anleitung)
+  const d = baseAreas(); d.concept.goal = 'THINK'; d.concept.goal2 = 'DO'; d.concept.doPromise = false; assert.ok(P(d).errors.some(e => /DO:/.test(e)), 'DO als Nebenziel: Anleitung Pflicht');
+  // Ziel nicht eigenständig ändern; Konflikt sichtbar
+  const g = baseAreas(); g.concept.goal = 'THINK'; g.concept.goal2 = null; assert.ok(P(g, { goal: 'THINK', goal2: 'DO' }).errors.some(e => /Ziel eigenständig geändert/.test(e)));
+  const h = full(baseAreas()); h.concept.goal = 'THINK'; h.concept.goal2 = 'DO'; h.concept.goalConflict = 'Stumme Jump Cuts tragen die Dosierung kaum'; assert.ok(P(h, { goal: 'THINK', goal2: 'DO' }).hints.some(x => /Konflikt zwischen Ziel und Inszenierung/.test(x)));
+  // Trainingsdauer im Text gegen die Sequenz; Haltezeit eines Schritts ist keine Gesamtdauer (Abnahme T2)
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.text = 'Die Routine dauert insgesamt 45 Minuten'; assert.ok(P(a).errors.some(e => /verfälschte Dosierung/.test(e)));
   const sn2 = { ...sn, items: sn.items.concat([{ n: 'Unterarmstütz (Forearm Plank)', d: '1 Min.' }]) }; const P2 = (x) => CD.check(x, { snap: sn2, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: [] });
   const e2 = baseAreas(); e2.caption.text = 'Fünf Minuten auf der Matte. Kein Enthusiasmus erforderlich.\n\nHandgelenke · Katze-Kuh 10x · Body Circles 5x je Seite · Beast zu Loaded Beast 10x (2 Runden) · Unterarmstütz 1 Min.\n\nFünf Minuten reichen. Wenn man sie macht.';
   assert.ok(!P2(e2).errors.some(e => /verfälschte Dosierung/.test(e)), 'Haltezeit nicht als Trainingsdauer'); assert.ok(CE.timeClaims(e2.caption.text).some(c => c.kind === 'training') && P2(e2).hints.some(h => /entspricht Schritt/.test(h)), 'als Hinweis sichtbar');
   const b = baseAreas(); b.__claims = [{ kind: 'Bewegungsname', value: 'Handstand an der Wand' }]; assert.ok(P(b).errors.some(e => /widerspricht den Bewegungsdaten/.test(e)));
-  const d = baseAreas(); d.concept.goal = 'WATCH'; d.concept.goal2 = 'DO'; d.concept.doPromise = false; assert.ok(!P(d).errors.some(e => /DO/.test(e)), 'DO als Nebenziel ohne Versprechen: keine Tutorialpflicht');
 });
 await t('Prüfung: Movement Requirements nie aufgewertet; zusätzliche Inszenierung mit Handstütz nur fachlich bestätigbar', () => {
   const r = J(valid('M')); r.engineVersion = 'P1-d+2a866393'; r.params.req = { excl: ['hand'], equip: [], space: null }; r.result.requirements = [{ key: 'hand', label: 'ohne Handstütz', status: 'fachliche Bestätigung erforderlich' }];
@@ -291,6 +306,113 @@ await t('Auftragsabsicherung: dieselbe Auftrags-ID führt serverseitig nur einma
   const [a, b] = await Promise.all([runClaimed(store, { jobId: 'cd-2', type: 'ceReview' }, run), runClaimed(store, { jobId: 'cd-2', type: 'ceReview' }, run)]);
   assert.equal(runsN, 1); assert.ok(a.ran !== b.ran); assert.equal(data['job/cd-2'].status, 'done');
   assert.ok(isContentJob('ceDevelop') && isContentJob('ceExplore') && !isContentJob('labChoreo'));
+});
+// ===================== Korrekturauftrag nach der kreativen Zwischenabnahme: reale Fehlerfälle T1–T6 als kostenfreie Regression =====================
+const snS = () => CE.snapOf(J(valid('S'))), PC = (a, o = {}) => CD.check(a, { snap: o.snap || snapM(), pf: CE.PROFILE_DEFAULT, settings: { effort: o.effort || 'QUICK' }, claims: a.__claims || [], idea: o.idea, confirmed: o.confirmed });
+await t('T1 Solo-Konflikt: Oliver übt im Bild und soll die Kamera von Hand schwenken → blockiert; automatisch oder vor/nach der Aufnahme → kein Konflikt', () => {
+  const a = baseAreas(); a.minimal.shots[0].movement = 'Statisch für 0–28 Sek.; manueller Pan auf Oliver bei 28–30 Sek.'; a.minimal.shots[0].operator = undefined;
+  a.minimal.shots[0].action = 'Oliver führt die gesamte Sequenz durch; Kamera zeigt nur den Schatten. Bei Sek. 28 schwenkt Oliver (oder eine vorbereitete Lockerung am Kugelkopf) die Kamera auf sich selbst.';
+  let c = PC(a); assert.ok(c.perVariant.MINIMAL.block.some(x => /Solo-Konflikt in Einstellung 1/.test(x))); assert.equal(c.perVariant.MINIMAL.status, 'blockiert');
+  a.minimal.shots[0].operator = 'Oliver während der Aufnahme'; a.minimal.shots[0].movement = 'statisch'; assert.equal(PC(a).perVariant.MINIMAL.status, 'blockiert', 'auch ohne Schlagwort, wenn als Bedienung während der Aufnahme angegeben');
+  a.minimal.shots[0].operator = 'Oliver vor oder nach der Aufnahme'; a.minimal.shots[0].movement = 'statisch'; a.minimal.shots[0].action = 'Routine ausführen'; assert.ok(!PC(a).perVariant.MINIMAL.block.length);
+  const b = baseAreas(); b.enhanced.shots[0].operator = 'automatisch – motorisiert oder programmiert'; assert.ok(!PC(b).perVariant.ENHANCED.block.length, 'motorisierte, programmierte Fahrt ist kein Solo-Konflikt');
+  const s = baseAreas(); s.minimal.shots[0].operator = 'Oliver während der Aufnahme'; s.minimal.shots[0].oliverInFrame = false; assert.ok(!PC(s).perVariant.MINIMAL.block.length, 'Oliver hinter der Kamera, nicht im Bild');
+});
+await t('Veraltetes Equipment (Abnahme T2, Creative Core mit DJI Pocket 3 / DJI Mic 2) ist ein Fehler, nie vorhandene Ausstattung', () => {
+  const a = baseAreas(); a.minimal.equipment.push({ item: 'DJI Mic 2', use: 'Ton' }); a.minimal.shots[0].camera = 'DJI Pocket 3';
+  const e = PC(a).perVariant.MINIMAL.errors; assert.ok(e.some(x => /Veraltetes Equipment: „DJI Mic 2“/.test(x)) && e.some(x => /„DJI Pocket 3“/.test(x)));
+  assert.ok(!PC(baseAreas()).perVariant.MINIMAL.errors.some(x => /Veraltet/.test(x)));
+});
+await t('Aufwand realistisch: Korridor überschritten transparent (Hinweis, kein Fehler); vollständige Routine zählt; fehlende Schätzung offen bis ergänzt', () => {
+  const a = baseAreas(); a.minimal.minutes = [10, 20]; let c = PC(a); assert.ok(c.perVariant.MINIMAL.hints.some(x => /überschreitet den Korridor QUICK/.test(x))); assert.ok(!c.perVariant.MINIMAL.errors.length);
+  const s = baseAreas(); s.minimal.minutes = [5, 15]; s.minimal.recording = 'vollständige Routine'; c = PC(s, { snap: snS() }); assert.ok(c.perVariant.MINIMAL.hints.some(x => /unter der tatsächlichen Aufnahmedauer/.test(x)), 'T3: 8,5 Min. Routine in 5–15 Min.');
+  const m = baseAreas(); delete m.minimal.minutes; c = PC(m); assert.ok(c.perVariant.MINIMAL.todo.length && c.perVariant.MINIMAL.status === 'Voraussetzungen offen' && c.status !== 'ungültig', 'T4/T5: Konzept bleibt, Produktionsfreigabe offen');
+  const r = baseAreas(); delete r.minimal.recording; assert.ok(PC(r).perVariant.MINIMAL.hints.some(x => /Aufnahmeumfang nicht angegeben/.test(x)));
+});
+await t('T6 Sequenzaussagen: volle Länge als Trainingsdauer etikettiert → „falsch klassifiziert“ (Hinweis), nicht verfälschte Dosierung; falscher Wert bleibt Fehler', () => {
+  const sn = snapM(); const a = baseAreas(); a.__claims = [{ kind: 'Trainingsdauer', value: 'Sequenz in voller Länge im Video: ' + sn.videoSec + ' Sek.' }];
+  let c = PC(a); assert.ok(!c.errors.length, c.errors.join('; ')); assert.ok(c.hints.some(x => /falsch klassifiziert/.test(x)));
+  a.__claims = [{ kind: 'Trainingsdauer', value: 'Sequenz in voller Länge im Video: 90 Sek.' }]; assert.ok(PC(a).errors.some(x => /widerspricht.*Volle Länge/.test(x)));
+  a.__claims = [{ kind: 'Videodauer', value: '30 Sek.' }, { kind: 'Clipdauer', value: '4 Sek.' }, { kind: 'Volle Länge', value: sn.videoSec + ' Sek.' }]; c = PC(a); assert.ok(!c.errors.length && !c.hints.some(x => /klassifiziert/.test(x)));
+  assert.deepEqual(J(CE.checkSeqClaims([{ kind: 'Trainingsdauer', value: 'fünf Minuten' }], sn).map(x => x.status)), ['nicht prüfbar'], 'umgangssprachlich gerundet: nicht automatisch Fehler');
+});
+await t('T3 Verweise: „Full Routine in der Bio“ verlangt Bestätigung; T2 Persönliches: nur mit Ich-Bezug, „Nochmal.“ nicht', () => {
+  const a = baseAreas(); a.caption.text = 'Null Bock. Trotzdem.\n\nFull Routine in der Bio.'; let c = PC(a); assert.ok(c.confirmations.some(x => x.kind === 'verweis' && x.open)); assert.equal(c.perVariant.MINIMAL.status, 'Voraussetzungen offen');
+  const b = baseAreas(); b.language.mode = 'Sprache'; b.language.lines = [{ kind: 'Gesprochen', text: 'Nochmal.', from: 5, to: 6, personal: true }, { kind: 'Gesprochen', text: 'Katze-Kuh. Klingt nach Kinderbuch.', from: 7, to: 9, personal: true }, { kind: 'Hook', text: 'Ich hab null Bock. Ich mach’s trotzdem.', from: 0, to: 3, personal: true }];
+  c = PC(b); const pers = c.confirmations.filter(x => x.kind === 'persönlich').map(x => x.text); assert.equal(pers.length, 1, pers.join(' | ')); assert.match(pers[0], /null Bock/);
+});
+await t('Doppelte Bezeichnungen entfernt (T3: „Drehort oder Drehgenehmigung bestätigen: Drehort …“)', () => {
+  const a = baseAreas(); a.enhanced.prerequisites = [{ text: 'Drehort oder Drehgenehmigung bestätigen: Wie minimal', kind: 'Drehort oder Drehgenehmigung bestätigen' }];
+  const p = PC(a).perVariant.ENHANCED.prereq.find(x => x.kind === 'Drehort oder Drehgenehmigung bestätigen'); assert.equal(p.text, 'Wie minimal');
+});
+await t('Kostenfreie erneute Prüfung: alter Befund bleibt mit Stand erhalten, neuer mit Stand und Datum; Version und Review unverändert; Review als „auf korrigiertem Befund“ gekennzeichnet', async () => {
+  const { d, recId } = await env('M'); await CD.develop(recId, {}, d); const dev0 = CD.devOf(d.get(recId), CD.devOf(d.get(recId), d.get(recId).devs[0].id).id);
+  const dev = J(dev0), v = dev.versions[0]; delete v.review.techSeen; // Review aus der Zeit vor dem Korrekturstand
+  const areasBefore = J(CD.full(dev, 1).areas), reviewBefore = J(v.review);
+  v.tech = { status: 'ungültig', errors: ['Aussage über die Sequenz widerspricht den Bewegungsdaten: Bewegungsname „8 Sek.“ – Keine Bewegung „8 Sek.“ in der Sequenz'], hints: [], confirmations: [], nonComp: [], perVariant: {} };
+  const ctx = { snap: CD.snapOf(d.get(recId), d.S), pf: CE.profileOf(d.S) };
+  const out = CD.recheckAll(dev, ctx, '2026-12-13T10:00:00Z'), w = out.versions[0];
+  assert.equal(w.techHistory.length, 1); assert.equal(w.techHistory[0].status, 'ungültig'); assert.match(w.techHistory[0].engine, /unbekannt/);
+  assert.equal(w.tech.engine, CE.VERSION); assert.equal(w.tech.at, '2026-12-13T10:00:00Z'); assert.notEqual(w.tech.status, 'ungültig');
+  assert.deepEqual(J(CD.full(out, 1).areas), areasBefore, 'Bereiche unverändert'); assert.deepEqual(J(w.review), reviewBefore, 'Review nicht umgeschrieben'); assert.equal(CD.versionHash(w), CD.versionHash(v));
+  const b = CD.reviewBasis(w); assert.ok(b && b.corrected.some(x => /8 Sek\./.test(x)), 'Review beruht auf korrigiertem Befund');
+  const again = CD.recheckAll(out, ctx, '2026-12-13T11:00:00Z'); assert.equal(again.versions[0].techHistory.length, 1, 'unveränderter Befund erzeugt keinen neuen Historieneintrag');
+  assert.equal(d.calls.ki, 2, 'keine KI-Aufrufe durch die erneute Prüfung');
+});
+await t('T6 Selektive Revision: DO-Empfehlung zieht Dramaturgie, Sprache und beide Varianten vorab sichtbar nach; Ausschluss → nicht vollständig umsetzbar; ausgeschlossene Bereiche bleiben unverändert; Nachprüfung', async () => {
+  const rv = J(REV); rv.suggestions = [{ id: 's3', text: 'DO-Versprechen schärfen: Der Schlusssatz ist rhetorisch, nicht aktivierend; Dosierung im Video ergänzen.', areas: ['language', 'caption'], variant: 'beide', severity: 'mittel', correctable: true },
+    { id: 's4', text: 'Caption-Zweitsatz kürzen.', areas: ['caption'], variant: 'beide', severity: 'gering', correctable: true }];
+  const { d, recId } = await env('M', { review: rv }); await CD.develop(recId, {}, d); const devId = d.get(recId).devs[0].id;
+  let pl = CD.applyPlan(devOf(d, recId, devId), ['s3']); assert.deepEqual(pl.fromSuggestions.sort(), ['caption', 'language']);
+  assert.deepEqual(pl.required.map(r => r.area).sort(), ['dramaturgy', 'enhanced', 'minimal'], 'DO betrifft Dramaturgie und beide Varianten'); assert.ok(!pl.incomplete.length);
+  pl = CD.applyPlan(devOf(d, recId, devId), ['s3'], ['enhanced']); assert.ok(!pl.targets.includes('enhanced')); assert.equal(pl.incomplete[0].id, 's3');
+  assert.deepEqual(CD.applyPlan(devOf(d, recId, devId), ['s4']).required, [], 'reine Caption-Empfehlung ohne Zusatzbereiche');
+  const before = J(CD.full(devOf(d, recId, devId), 1).areas);
+  const r = await CD.applySuggestions(recId, devId, ['s3'], [], d, { exclude: ['enhanced'] }); assert.ok(r.ok, r.error);
+  const dv = devOf(d, recId, devId), op = dv.ops.filter(o => o.kind === 'apply').pop(), v2 = CD.verOf(dv, op.resultVersion), after = CD.full(dv, v2.n).areas;
+  assert.deepEqual(op.targets.sort(), ['caption', 'dramaturgy', 'language', 'minimal']); assert.deepEqual(op.excluded, ['enhanced']); assert.ok(op.incomplete.length);
+  assert.deepEqual(J(after.enhanced), before.enhanced, 'ausgeschlossener Bereich unverändert'); assert.deepEqual(J(after.concept), before.concept, 'nicht gewählter Bereich unverändert trotz eigenmächtiger KI-Änderung');
+  assert.ok(d.calls.params.ceDevelop.excluded.includes('enhanced') && d.calls.params.ceDevelop.incomplete.length, 'Ausschluss und Unvollständigkeit gehen in den Auftrag');
+  assert.ok(v2.meta.revisionCheck && Array.isArray(v2.meta.revisionCheck.fixed), 'Nachprüfung protokolliert'); assert.ok((v2.diff || []).length, 'tatsächliche Änderungen automatisch ermittelt');
+  assert.ok(CD.verOf(dv, 1) && CD.full(dv, 1).ok, 'bisherige Version vollständig erhalten');
+});
+await t('Änderungsnotiz gegen tatsächliche Änderungen; Diff der Sprachzeilen (T6: „Eine Minute.“ → „Hält eine Minute.“)', () => {
+  const a = baseAreas(), b = J(a); b.language.lines[0].text = 'Wie ruhig bleibt dein Becken wirklich?';
+  const diff = CD.diffSummary(a, b, ['language']); assert.ok(diff.some(x => /Zeile 1: „Wie ruhig bleibt dein Becken\?“ → „Wie ruhig bleibt dein Becken wirklich\?“/.test(x)));
+});
+await t('Kreative Alternative: das Review erhält die Vorlage; Content-Familie: Ausgangskonzept und Richtung', async () => {
+  const { d, recId } = await env('M'); await CD.develop(recId, {}, d); const src = d.get(recId).devs[0].id;
+  await CD.develop(recId, { kind: 'alternative', parentDev: src, settings: {} }, d);
+  const rp = d.calls.params.ceReview; assert.equal(rp.devKind, 'alternative'); assert.equal(rp.source.title, 'Der stille Test'); assert.ok(rp.source.shots.length);
+  await CD.develop(recId, { kind: 'familie', parentDev: src, settings: {}, instruction: 'Fortsetzung, gleiches Prinzip' }, d);
+  assert.equal(d.calls.params.ceReview.devKind, 'familie'); assert.equal(d.calls.params.ceReview.familyInstruction, 'Fortsetzung, gleiches Prinzip');
+});
+await t('Rohantwort ohne KI erneut verarbeiten: Kosten nur einmal, kein automatisches Review, Diagnose erhalten', async () => {
+  let fail = true; const err = Object.assign(new Error('schema'), { rec: { status: 'error', stage: 'schema', error: 'Antwort passt nicht zum Schema: ergebnis.minimal.minutes: fehlt', usage: { input_tokens: 11604, output_tokens: 7048 } } });
+  const { d, recId } = await env('M', { kiErr: (type) => fail && type === 'ceDevelop' ? err : null });
+  const r = await CD.develop(recId, {}, d); assert.ok(r.error); const devId = d.get(recId).devs[0].id; let dv = devOf(d, recId, devId), op = dv.ops[0];
+  assert.equal(op.status, 'Fehler'); const cost0 = CD.devCost(dv); assert.ok(cost0 > 0); assert.ok(CD.REPROCESSABLE.includes(op.error.stage));
+  const json = ai()('ceDevelop', { format: 'M', mode: 'develop' });
+  d.reprocess = async () => ({ status: 'done', json, reprocessed: { at: 'x' } }); const ki0 = d.calls.ki;
+  const out = await CD.reprocessOp(recId, devId, op.id, d); assert.ok(out.ok, out.error);
+  dv = devOf(d, recId, devId); op = dv.ops[0]; assert.equal(op.status, 'fertig'); assert.equal(dv.versions.length, 1); assert.equal(d.calls.ki, ki0, 'kein KI-Aufruf');
+  assert.ok(Math.abs(CD.devCost(dv) - cost0) < 1e-9, 'Kosten nicht doppelt'); assert.ok(op.failed[0].recovered && op.failed[0].error.stage === 'schema', 'Diagnose bleibt');
+  assert.ok(dv.chain.done && !dv.ops.some(o => o.kind === 'review'), 'Review startet nicht automatisch');
+  d.reprocess = async () => ({ status: 'error', error: 'Keine vollständige Rohantwort gespeichert' }); const { d: d2, recId: r2 } = await env('M', { kiErr: (type) => type === 'ceDevelop' ? err : null });
+  await CD.develop(r2, {}, d2); d2.reprocess = d.reprocess; const dv2 = d2.get(r2).devs[0]; const o2 = await CD.reprocessOp(r2, dv2.id, dv2.ops[0].id, d2);
+  assert.ok(o2.error); assert.equal(devOf(d2, r2, dv2.id).ops[0].reprocess[0].ok, false);
+});
+await t('Serverseitige Neuverarbeitung (jobs.mjs): nur mit vollständiger Rohantwort; ursprünglicher Befund bleibt', async () => {
+  const { reprocessJob } = await import('../netlify/lib/jobs.mjs'); const data = {};
+  const st = { get: async (k) => data[k] ? J(data[k]) : null, setJSON: async (k, v) => { data[k] = J(v); } };
+  const input = ai()('ceDevelop', { format: 'M', mode: 'develop' }); delete input.minimal.minutes;
+  data['job/a1b2c3'] = { status: 'error', stage: 'schema', type: 'ceDevelop', error: 'Antwort passt nicht zum Schema: ergebnis.minimal.minutes: fehlt', usage: { input_tokens: 1 }, input };
+  let r = await reprocessJob(st, 'a1b2c3', () => 'T'); assert.equal(r.status, 'done'); assert.equal(data['job/a1b2c3'].reprocessed.previous.stage, 'schema'); assert.deepEqual(data['job/a1b2c3'].usage, { input_tokens: 1 });
+  data['job/x9y8z7'] = { status: 'error', stage: 'schema', type: 'ceDevelop', error: 'alt', raw: '{"concept":' };
+  r = await reprocessJob(st, 'x9y8z7'); assert.equal(r.status, 'error'); assert.match(r.error, /Keine vollständige Rohantwort/); assert.equal(data['job/x9y8z7'].status, 'error', 'nichts überschrieben');
+  const bad = J(input); bad.concept.goal = 'LEARN'; data['job/q1w2e3'] = { status: 'error', stage: 'schema', type: 'ceDevelop', error: 'alt', input: bad };
+  r = await reprocessJob(st, 'q1w2e3'); assert.equal(r.status, 'error'); assert.equal(data['job/q1w2e3'].status, 'error');
+  data['job/l1a2b3'] = { status: 'error', stage: 'schema', type: 'labChoreo', error: 'alt', input: {} }; r = await reprocessJob(st, 'l1a2b3'); assert.equal(r.status, 'error', 'Movement-Aufträge unverändert');
 });
 console.log(n, 'Tests bestanden');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -8,7 +8,7 @@ und Implementierungsfreigabe Version 2.0 vom 12.12.2026. Nur Preview, keine Live
 | | vorher | nachher |
 |---|---|---|
 | Movement Engine | P1-d+2a866393 | P1-d+2a866393 (unverändert, Prüfskript und Unit-Test) |
-| Content Engine | CE1-a+c6aea804 | CE2-a+<Hash im Build> (bewusst neu) |
+| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+<Hash im Build> (Korrekturauftrag) |
 
 - Content-Version: `src/content_engine.js`, **neu `src/content_dev.js`**, `netlify/lib/content-ai.mjs`. Reine Darstellung
   (`src/content_view.jsx`, **neu `src/content_dev_view.jsx`**) ist nicht im Hash.
@@ -110,15 +110,87 @@ QUICK 5–10, CREATIVE 10–25, SIGNATURE 25–60 Minuten Gesamtaufwand (vorläu
 Erweitert um Pausen, Runden und Movement Requirements (Quelle, Ausschlüsse, Geräte, Platz, Status). Läufe vor PR 1b:
 „nicht erfasst“ (nicht „keine“). Erkannt über die Movement-Version (e20ae801, 2a866393) bzw. Läufe ab 11.12.2026.
 
+## Kreative Zwischenabnahme (12.12.2026)
+17 bezahlte Aufrufe (freigegeben: 14, erhöht auf 16 und 17), 1,996 $, nur Preview #48 / TEST-Speicher. Bericht als Claude Doc
+„PR #48 – Kreative Zwischenabnahme“. Ergebnis: alle sechs Testfälle mit Ergebnis; drei Aufrufe ohne Ergebnis (Schemafehler, 38,0 Ct.).
+Gemessen: Ausarbeitung 111–168 s, 11.300–12.100 Token rein, 5.200–9.000 raus, 11,9–17,6 Ct.; Review 76–97 s, 12.800–15.300 rein,
+3.300–4.400 raus, 9,0–11,2 Ct.; Review-Umsetzung 56 s, 8,8 Ct. Kein Aufruf am Tokenlimit.
+
+| Fall | Befund | Folge |
+|---|---|---|
+| T1 Schattendreher | Bewegungsname-Prüfer las Dosierung („8 Sek.“) als Namen; Regie/Produktionsplan als „–“; Solo-Widerspruch (Oliver schwenkt die Kamera auf sich selbst) unerkannt | Korrektur 1; Solo-Prüfung im Korrekturauftrag |
+| T2 Die Anleitung, die keiner braucht | Haltezeit „Unterarmstütz 1 Min.“ als Gesamtdauer gewertet; DO ohne sichtbare Dosierung | Korrektur 2; DO-Regeln im Korrekturauftrag |
+| T2b Familie | Schema verwarf begründet entfallenes ENHANCED | Korrektur 3 |
+| T3 Schlechter Moment | Schema verwarf ENHANCED mit leeren Feldern; DO als Nebenziel ohne Anleitung; erfundener Link („Full Routine in der Bio“); Aufwand unterschätzt | Korrektur 4; Korrekturauftrag |
+| T4 SIGNATURE | KI ließ den Aufwand in Minuten weg, Ergebnis verworfen | Korrektur 5 |
+| T5 Alternative | dieselbe Idee minus ein Element | Alternative-Regeln und Review-Abgrenzung |
+| T6 Selektive Revision | Empfehlungen ohne Varianten → DO-Mangel strukturell nicht behebbar; volle Länge als Trainingsdauer etikettiert; Änderungsnotiz widersprach dem Ergebnis | Revisionsplan, Nachprüfung, Zeitklassen, Änderungsprotokoll |
+
+### Korrekturen während der Abnahme
+1. Bewegungsname: Name in `move` oder `value`, Dosierungsangaben sind kein Name; Anzeige der Variantenbereiche; doppelte Bezeichnung.
+2. Zeitangabe, die genau der Dosierung eines Schritts entspricht, ist Haltezeit (Hinweis statt Fehler).
+3. Schema: ENHANCED darf ohne Einstellungen entfallen; optionale Gestaltungsfelder null.
+4. Begründet entfallenes ENHANCED wird auf die Begründung reduziert; null bei optionalen Feldern erlaubt.
+5. Fehlende Aufwandsschätzung verwirft das Ergebnis nicht.
+6. Schema-Validierung trennt tragende Abweichungen (Typfehler, Kernfelder → verwerfen) von Nebenabweichungen (übernommen, als
+   Hinweis sichtbar); vollständige Rohantwort im Auftragsdatensatz; Exploration (PR 1) unverändert streng.
+
+## Korrekturauftrag nach der Zwischenabnahme
+Leitsatz „Think like a Creative Director. Produce like a Creator.“ Alle zwölf Vorschläge umgesetzt, ohne bezahlte Aufrufe.
+
+- **Arbeitsregeln (`content-ai.mjs`)**: Bandbreite statt Schablone (ein Satz + Bewegung + One Take zulässig, nicht Standard); QUICK =
+  Aufwand, nicht Ambition; MINIMAL = einfachste vollwertige Umsetzung (Tageslicht, iPhone, Stativ können genügen); ENHANCED nur mit
+  nachvollziehbarer Funktion, eine Zusatzkamera allein ist kein Mehrwert, begründetes Entfallen erwünscht; MINIMAL/ENHANCED keine
+  Synonyme für QUICK/SIGNATURE; Aufwand inkl. tatsächlicher Aufnahmedauer (`recording`); persönliche Markierung nur für reale
+  Erfahrungen; Alternative ≠ Inszenierungs-/Produktionsvariante ≠ Revision ≠ Familie; Familie ohne Vorwissen verständlich, Zusatz- vs.
+  Gesamtaufwand; Zeitklassen; Solo-Ablauf mit `operator` je Einstellung; Profil maßgeblich, veraltetes Equipment nie vorhanden;
+  keine erfundenen Links; Änderungsnotiz = tatsächliche Änderungen.
+- **DO (primär oder Nebenziel)**: `language.doseItems` je Übung (Schritt, Dosierung, Kanal, Zeitpunkt), `doseInfo.trainingSec`,
+  `doseInfo.videoVsTraining`, je Variante `doseVisible` + `doseHow`. Deterministisch: jede Übung abgedeckt (Caption zählt nicht),
+  Dosierung = Sequenz, Seitenwechsel vermittelt, Trainingsdauer passend (Rundung zulässig), Video-/Trainingsdauer unterschieden.
+  Ziel nie eigenständig ändern (Fehler bei Abweichung von der Idee); Konflikt in `goalConflict` als Hinweis.
+- **Prüfung (`content_dev.js`)**: Korridor-Überschreitung als Hinweis; Schätzung unter der Aufnahmedauer als Hinweis; fehlende Schätzung
+  = offener Punkt (blockiert Produktionsbereitschaft, nicht das Konzept); Solo-Konflikt (Kamera von Hand während der eigenen Übung im
+  Bild) = Sperre; veraltetes Equipment = Fehler; Verweise auf Links/Angebote = Bestätigung; Sequenzaussagen „falsch klassifiziert“
+  (Wert gegen die richtige Größe geprüft); KI-Markierung „persönlich“ ohne Ich-Bezug wird nicht als biografische Aussage gezählt.
+- **Creative Quality Gate (Review)**: eigenständige Bewertung der Prüfbefunde (`techFindings`), Einordnung `level` (schwach … außergewöhnlich),
+  zehn Dimensionen, `solo`, `doCheck`, `alternativeCheck`; bei Alternative/Familie erhält das Review die Vorlage.
+- **Selektive Revision**: `applyPlan` zeigt vor dem Aufruf Umfang aus den Empfehlungen, notwendige Zusatzbereiche mit Grund (DO →
+  Dramaturgie, Sprache, beide Varianten), mögliche Folgeänderungen; Ausschlüsse bleiben unverändert, nicht vollständig umsetzbare
+  Empfehlungen werden vorab genannt und an die KI gegeben. Danach: Nachprüfung (behoben / weiterhin offen / neu), automatisches
+  Änderungsprotokoll (`diff`), Abgleich der Änderungsnotiz (`noteMismatch`). Vorversion bleibt vollständig.
+- **Kostenfreie erneute Prüfung**: „Ohne KI erneut prüfen“ (`recheckAll`). Befund trägt Prüferstand und Datum; frühere Befunde bleiben
+  in `techHistory`; Bereiche, Prüfwerte und Reviews unverändert. Reviews merken sich den gesehenen Befund (`techSeen`); beruht ein Review
+  auf einem inzwischen korrigierten Befund, wird das gekennzeichnet (`reviewBasis`). Ersetzt kein neues Review.
+- **Anzeige**: fehlende Minuten verständlich, doppelte Bezeichnungen entfernt, fehlgeschlagene leere Ausarbeitungen ausblendbar
+  (Daten, Kosten, Diagnose bleiben), Abbruchgrund sichtbar.
+- **Wiederholungen**: Ausarbeitung und Review lösen bei Abschneiden keine automatische zweite Anfrage mehr aus (`CE_NO_AUTO_RETRY`);
+  Exploration unverändert. Fehlgeschlagene Aufträge mit vollständiger Rohantwort lassen sich ohne KI erneut verarbeiten
+  (`POST /api/lab-job?reprocess=1`, `jobs.mjs/reprocessJob`, `CD.reprocessOp`): Kosten bleiben einmal gebucht, ursprünglicher
+  Befund bleibt (`reprocessed.previous`), ein Review startet nicht automatisch. Neuer Versuch nur ausdrücklich.
+
 ## Speicher
-Ausarbeitungen liegen im Konzeptsatz; Backup, Restore und TEST-Neubefüllung (Konzepte behalten) erfassen sie ohne Änderung.
-Konzepte mit nicht verworfener Ausarbeitung oder laufendem Auftrag bleiben immer vollständig. Der Index erhält eine kompakte
-Zusammenfassung je Ausarbeitung. Die Speicheranzeige nennt Ausarbeitungen, Versionen und Größe.
-Messung im Test (Stub-Inhalte): 1 Konzeptlauf mit 3 Ausarbeitungen und 6 Versionen = 48,7 KB, davon Ausarbeitungen 37,5 KB.
-Reale Größen werden in der kreativen Abnahme gemessen.
+Ausarbeitungen liegen im Konzeptsatz (Datenbestand `state.json`, 6-MB-Grenze); Backup, Restore und TEST-Neubefüllung erfassen sie.
+Gemessen in der Zwischenabnahme (reale Inhalte): vollständige Ausarbeitung mit Review 32,6–43,3 KB, jede selektive Version etwa 13 KB
+(T2: 35,3 → 61,2 KB mit V2 und zweitem Review), leere fehlgeschlagene Ausarbeitung 4,7–5,3 KB. 15 Konzeptläufe mit 9 Ausarbeitungen
+und 7 Versionen: 687,7 KB (Ausarbeitungen 264,9 KB).
+
+**Auftragsdatensätze** (Store `joga-lab[-test]`, Schlüssel `job/<id>`): je Auftrag das vollständige Ergebnis bzw. bei Fehlern die
+vollständige Rohantwort. Schätzung aus den gemessenen Ausgaben (5.200–9.000 Token Ausarbeitung, 3.300–4.400 Review): etwa 20–35 KB
+je Ausarbeitung, 10–15 KB je Review, also rund 40–50 KB je Konzept mit Review. Nicht im 6-MB-Datenbestand, nicht im Backup,
+keine Aufbewahrungsregel (werden nie gelöscht). Für Wiederherstellung nicht nötig (der Datenbestand enthält alle übernommenen
+Ergebnisse); für Diagnose und kostenfreie Neuverarbeitung nützlich, solange sie existieren.
+
+**Architekturvorschlag (nicht umgesetzt):** vollständige Ausarbeitungen (Versionen, Reviews) je Ausarbeitung in eigene Blobs
+(`dev/<conceptId>/<devId>`) auslagern; im Datenbestand bleiben Zusammenfassung, gewählte Version, Status und Prüfwerte. Bedingungen:
+Backup und Restore erfassen die Ausarbeitungs-Blobs (Manifest mit Prüfwerten), Wiederherstellung prüft jede geschützte Version
+exakt; Laden bei Bedarf; Auftragsdatensätze mit Aufbewahrung (z. B. 90 Tage für erfolgreiche, unbefristet für fehlgeschlagene mit
+Rohantwort bis zur Klärung). Keine Löschung geschützter Versionen, keine Produktionsmigration in PR 2.
 
 ## Tests
-- Unit: `tests/content_dev.test.js` (28), angepasst `tests/content_engine.test.js` (18), `tests/lab_requirements.test.js`.
-- Browser: `tests/browser/content_dev.py` (40) mit lokalem KI-Ersatz in `syncserver.mjs` (Ausarbeitung, Review, Regenerierung
-  aus Fixtures; Auftragsabsicherung über `jobs.mjs`); angepasst `content_engine.py` (Version CE2-a).
-- Alle bestehenden Unit- und Browser-Regressionen grün (Ergebnisse im Abnahmebericht).
+- Unit: `tests/content_dev.test.js` (40, davon 12 aus den realen Fällen T1–T6 des Korrekturauftrags), `tests/content_ai.test.mjs` (14,
+  u. a. Schema-Regressionsmatrix, keine automatische Wiederholung, Annahme ohne KI, Arbeitsregeln), `tests/content_engine.test.js` (18),
+  `tests/lab_requirements.test.js`.
+- Browser: `tests/browser/content_dev.py` (48) mit lokalem KI-Ersatz in `syncserver.mjs` (inkl. Schemafehler-Modus und echter
+  Neuverarbeitung aus `jobs.mjs`); `content_engine.py` (38) und alle bestehenden Regressionen grün.
+- Technische Tests weisen keine kreative Qualität nach; diese prüft die kreative Endabnahme.

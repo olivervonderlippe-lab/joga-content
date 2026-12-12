@@ -122,6 +122,31 @@ async def main():
         blk=A.locator('[data-cd-pfitem="Yogablöcke (frühere Angabe)"]'); await blk.locator('button', has_text='vorhanden').click(); await A.locator('[data-cd-pfsave] button').click()
         d=await srvdoc(A); y=[x for x in d.get('labProfile',{}).get('items',[]) if x['name'].startswith('Yogablöcke')]
         ok('Profil bearbeitet und gespeichert (getrennt vom Trainingsprofil)', d['labProfile']['v']==2 and y and y[0]['status']=='vorhanden' and 'training' not in json.dumps(d['labProfile']))
+        # Korrekturauftrag: Plan der Review-Umsetzung vor dem Aufruf, kostenfreie erneute Prüfung, Rohantwort ohne KI, ausgeblendete Fehlschläge
+        famid=fam[0]['id']; await A.locator('[data-cd-devitem="'+famid+'"]').click(); await A.wait_for_timeout(300)
+        if await A.locator('[data-cd-review]').evaluate('e => !e.open'): await A.locator('[data-cd-review] > summary').click()
+        s3=(await cnt(A))['started']; await A.locator('[data-cd-sugg] input').first.check(); await A.wait_for_timeout(200)
+        pl=await A.locator('[data-cd-applyplan]').inner_text(); ok('Review-Umsetzung: Umfang vor dem kostenpflichtigen Aufruf sichtbar', 'Umfang vor dem Aufruf' in pl and (await cnt(A))['started']==s3, pl.replace('\n',' | ')[:200])
+        await A.locator('[data-cd-sugg] input').first.uncheck()
+        if await A.locator('[data-cd-check]').evaluate('e => !e.open'): await A.locator('[data-cd-check] > summary').click()
+        await A.locator('[data-cd-recheck] button').click(); await A.wait_for_timeout(400)
+        eng=await A.locator('[data-cd-techengine]').inner_text(); d=await srvdoc(A); fd=[x for x in d['labConcepts'][0]['devs'] if x['id']==famid][0]
+        ok('Ohne KI erneut prüfen: aktueller Prüferstand mit Datum, kein KI-Auftrag, Version unverändert', 'CE2-a+' in eng and fd.get('recheckEngine','').startswith('CE2-a+') and fd['versions'][0]['tech']['engine']==fd['recheckEngine'] and (await cnt(A))['started']==s3 and len(fd['versions'])==1, eng[:120])
+        # Rohantwort: Ausarbeitung scheitert am Schema, die vollständige Rohantwort wird ohne KI verarbeitet
+        await A.request.get(B+'/__cestub?mode=schema&delay=200'); s4=await cnt(A); await A.locator('[data-cd-alt] button').click()
+        ok('Schemafehler sichtbar mit Abbruchgrund und kostenfreier Neuverarbeitung', await until(A, lambda: A.locator('[data-cd-failed] [data-cd-reprocess]').count()) and 'Abbruchgrund' in await A.locator('[data-cd-failed]').inner_text())
+        s5=await cnt(A); await A.locator('[data-cd-reprocess] button').click()
+        ok('Neuverarbeitung: Version entsteht ohne neuen KI-Auftrag, Review startet nicht automatisch', await until(A, lambda: A.locator('[data-cd-head]').count()) and (await cnt(A))['started']==s5['started'] and s5['byType'].get('ceDevelop',0)==s4['byType'].get('ceDevelop',0)+1, [s4['byType'], s5['byType'], (await cnt(A))['byType']])
+        d=await srvdoc(A); al=[x for x in d['labConcepts'][0]['devs'] if x['kind']=='alternative'][-1]
+        ok('   Kosten einmal gebucht, Diagnose erhalten, Kette beendet ohne Review', al['ops'][0]['status']=='fertig' and al['ops'][0]['failed'][0]['error']['stage']=='schema' and al['ops'][0]['failed'][0].get('recovered') and al['chain']['done'] and not [o for o in al['ops'] if o['kind']=='review'], al['ops'])
+        # Fehlgeschlagene Ausarbeitung ohne Ergebnis: ausblendbar, Daten bleiben
+        await A.request.get(B+'/__cestub?mode=error&type=ceDevelop&delay=200'); n0=await A.locator('[data-cd-devitem]').count(); await A.locator('[data-cd-alt] button').click()
+        await until(A, lambda: A.locator('[data-cd-failed]').count()); await A.request.get(B+'/__cestub?mode=ok&delay=200')
+        await A.locator('[data-cd-devitem]').first.click(); await A.wait_for_timeout(300)
+        ok('Fehlgeschlagene leere Ausarbeitung aus der Übersicht ausgeblendet, Umschalter zeigt sie', await A.locator('[data-cd-devitem]').count()==n0 and await A.locator('[data-cd-showfailed]').count()==1)
+        await A.locator('[data-cd-showfailed] input').check(); await A.wait_for_timeout(200)
+        d=await srvdoc(A); ok('   eingeblendet; Historie, Kosten und Diagnose im Datenbestand erhalten', await A.locator('[data-cd-devitem]').count()==n0+1 and any(x['kind']=='alternative' and not x['versions'] and x['ops'] and x['ops'][0]['status']=='Fehler' for x in d['labConcepts'][0]['devs']))
+        await A.locator('[data-cd-showfailed] input').uncheck()
         # Speicher, Kosten, Theme
         stt=await A.locator('[data-ce-storage]').inner_text(); ok('Speicheranzeige nennt Ausarbeitungen und Versionen', 'Ausarbeitungen mit' in stt, stt[:200])
         await A.locator('.lab-nav button', has_text='KOSTEN').click(); await A.wait_for_timeout(300)

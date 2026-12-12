@@ -53,8 +53,28 @@ const CD = (() => {
     const changed = AREAS.filter(k => base == null || hash(prev[k]) !== hashes[k]);
     const stored = {}; changed.forEach(k => { stored[k] = clone(areas[k]); });
     return { n, base: base == null ? null : base, created: info.now, by: info.by, op: info.op || null, why: info.why || '', changed, kept: base == null ? [] : AREAS.filter(k => !changed.includes(k)),
+      ...(base != null ? { diff: diffSummary(prev, areas, changed) } : {}),
       variants: changed.filter(k => k === 'minimal' || k === 'enhanced').map(k => k.toUpperCase()), areas: stored, hashes, meta: info.meta || {}, tech: null, review: null };
   }
+  // Tatsächliche Änderungen, automatisch ermittelt (Abgleich mit der Änderungsnotiz der KI; Korrekturauftrag Abschnitt 12)
+  function diffSummary(prev, areas, changed) {
+    const out = [];
+    changed.forEach(k => { const a = prev[k] || {}, b = areas[k] || {};
+      if (k === 'language') { const la = a.lines || [], lb = b.lines || [];
+        for (let i = 0; i < Math.max(la.length, lb.length); i++) { const x = la[i], y = lb[i];
+          if (x && y && x.text !== y.text) out.push('Sprache, Zeile ' + (i + 1) + ': „' + CE.clip(x.text, 80) + '“ → „' + CE.clip(y.text, 80) + '“');
+          else if (!x && y) out.push('Sprache, neue Zeile ' + (i + 1) + ': „' + CE.clip(y.text, 80) + '“'); else if (x && !y) out.push('Sprache, Zeile ' + (i + 1) + ' entfernt: „' + CE.clip(x.text, 80) + '“'); }
+        if (hash(a.doseInfo) !== hash(b.doseInfo) || hash(a.doseItems) !== hash(b.doseItems)) out.push('Sprache: Dosierung im Video geändert');
+        if (a.mode !== b.mode) out.push('Sprache: Modus ' + (a.mode || '–') + ' → ' + (b.mode || '–'));
+        return; }
+      if (k === 'caption') { if (a.text !== b.text) out.push('Caption-Text geändert'); if (hash(a.hashtags) !== hash(b.hashtags)) out.push('Hashtags geändert'); if ((a.cta || null) !== (b.cta || null)) out.push('CTA: „' + (a.cta || '–') + '“ → „' + (b.cta || '–') + '“'); return; }
+      const keys = [...new Set(Object.keys(a).concat(Object.keys(b)))].filter(x => hash(a[x]) !== hash(b[x]));
+      out.push(AREA_NAME[k] + ' geändert' + (keys.length ? ' (' + keys.slice(0, 6).join(', ') + ')' : '')); });
+    return out;
+  }
+  // Grobe Prüfung der Änderungsnotiz: nennt sie Bereiche, die gar nicht geändert wurden?
+  const NOTE_AREA = { caption: /caption/i, language: /sprach|zeile|overlay|voiceover|satz\b|schlusssatz/i, dramaturgy: /dramaturg/i, sound: /musik|sound|originalton/i, visual: /licht(stimmung)?|bildgestalt|visuell/i, minimal: /\bminimal\b/i, enhanced: /\benhanced\b/i };
+  const noteMismatch = (note, changed) => Object.keys(NOTE_AREA).filter(k => !changed.includes(k) && NOTE_AREA[k].test(note || '') && !new RegExp(NOTE_AREA[k].source + '[^.]{0,40}(unverändert|bleibt|bleiben)', 'i').test(note || ''));
   // Geschützt: erste Ausarbeitung, gewählte, freigegebene, geprüfte, manuell bearbeitete und neueste Version
   function protectedSet(dev) {
     const s = new Set(); const vs = dev.versions || []; if (!vs.length) return s;
@@ -105,6 +125,11 @@ const CD = (() => {
   const SECOND_PERSON = /zweite person|helfer(in)?|assistent(in)?|jemand (hält|filmt|bedient|führt)|kamerafrau|kameramann (folgt|führt)/i;
   const AT_HOME = /wohnzimmer|esszimmer|wohnung|zu hause|zuhause|altbau|doppelflügeltür|flügeltür|matte/i;
   const LEVELS = ['QUICK', 'CREATIVE', 'SIGNATURE'];
+  const DO_RE = /\bDO\b|dosier|anleitung|mitmach|wiederholung|haltezeit|seitenwechsel|je seite|trainingsdauer|routinedauer/i;
+  const PROD_RE = /solo|kamera|schwenk|einstellung|aufbau|umbau|equipment|licht|stativ|slider|pico|go ultra|drohne|aufwand|minuten|drehort|mikro/i;
+  // Kamera von Hand während der Aufnahme (Schwenk, Drehen, Nachführen) – nur relevant, wenn nichts automatisch läuft
+  const SOLO_RE = /manuelle?[rn]? (pan|schwenk|kamerafahrt|nachführ)|kamera (manuell|von hand|händisch)|(schwenkt|dreht|bewegt|führt) (oliver )?(die )?kamera|oliver (schwenkt|dreht|führt|bewegt) (die )?kamera|von hand (geschwenkt|nachgeführt)/i;
+  const LINK_RE = /link in (der |meiner )?bio|in der bio|bio-?link|link (unten|im profil|in den kommentaren)|im profil verlinkt|full routine|komplette routine (findest|gibt'?s|unter)|zum (kurs|programm|download|shop)|newsletter|rabatt|gutschein(code)?|\brabattcode\b|jetzt (buchen|kaufen|anmelden)/i;
   const confirmKey = (t) => hash(String(t || '').trim().toLowerCase());
   function pfFind(pf, name) { const n = norm(name); if (!n) return null;
     return (pf.items || []).find(y => CE.gearMatch(name, y.name)) || (pf.items || []).find(y => { const na = norm(y.alias); return na && n.includes(na); }) || null; }
@@ -125,7 +150,9 @@ const CD = (() => {
     (ctx.schemaNotes || []).forEach(x => H('Antwort wich vom Schema ab (übernommen, deterministisch geprüft): ' + x));
     // Bewegungsschutz: strukturierte Aussagen exakt, Trainingszeiten in Texten gegen die Sequenz
     const claims = ctx.claims || [];
-    CE.checkSeqClaims(claims, snap).filter(x => x.status === 'Widerspruch').forEach(x => err('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + x.kind + ' „' + x.value + '“ – ' + x.note, true));
+    const sc = CE.checkSeqClaims(claims, snap, { videoSec: +cp.videoSec || null });
+    sc.filter(x => x.status === 'Widerspruch').forEach(x => err('Aussage über die Sequenz widerspricht den Bewegungsdaten: ' + (x.reclassified || x.kind) + ' „' + x.value + '“ – ' + x.note, true));
+    sc.filter(x => x.status === 'falsch klassifiziert').forEach(x => H('Sequenzaussage falsch klassifiziert (Wert stimmt): „' + x.value + '“ – ' + x.note));
     const lang = areas.language || {}, lines = lang.lines || [], cap = areas.caption || {};
     const texts = lines.map(l => l.text).concat([cap.text, lang.doseInfo && lang.doseInfo.text]);
     // Eine Zeit, die genau der Dosierung eines Schritts entspricht („Unterarmstütz 1 Min.“), ist eine Haltezeit, keine Gesamtdauer (Abnahme T2): nur Hinweis
@@ -148,12 +175,39 @@ const CD = (() => {
     if (CE.PLACEHOLDER.test(ctext)) err('Caption enthält Platzhalter');
     if (CE.EMOJI.test(lines.map(l => l.text).join(' '))) err('Emoji in einem Text im Video');
     // Persönliche Aussagen, Messwerte, Gesundheitsversprechen
-    lines.forEach(l => { if (l.personal || CE.PERSONAL.test(l.text || '')) conf('Persönliche Aussage unbestätigt: „' + CE.clip(l.text, 90) + '“', 'persönlich'); if (CE.MEASURE.test(l.text || '')) conf('Messwert unbestätigt: „' + CE.clip(l.text, 90) + '“', 'messwert'); });
+    const SELF = /\b(ich|mir|mich|mein\w*|wir|uns|unser\w*)\b/i;
+    lines.forEach(l => { if ((l.personal && SELF.test(l.text || '')) || CE.PERSONAL.test(l.text || '')) conf('Persönliche Aussage unbestätigt: „' + CE.clip(l.text, 90) + '“', 'persönlich'); if (CE.MEASURE.test(l.text || '')) conf('Messwert unbestätigt: „' + CE.clip(l.text, 90) + '“', 'messwert'); });
     if (CE.PERSONAL.test(ctext)) conf('Persönliche Aussage in der Caption unbestätigt', 'persönlich');
     [ctext].concat(lines.map(l => l.text)).forEach(t => { if (HEALTH.test(t || '')) conf('Gesundheitsversprechen prüfen: „' + CE.clip(t, 90) + '“', 'gesundheit'); });
-    // DO: verbindliches Anleitungsversprechen
-    const needDo = cp.goal === 'DO' || cp.doPromise === true;
-    if (needDo && !(lang.doseInfo && String(lang.doseInfo.text || '').trim())) err('DO: Dosierung und tatsächliche Routinedauer werden im Video nicht vermittelt', true);
+    // Verweise auf Links, Angebote oder Material, die es nicht nachweislich gibt (Abnahme T3: „Full Routine in der Bio“)
+    [ctext, cap.cta].concat(lines.map(l => l.text)).forEach(t => { if (t && LINK_RE.test(t)) conf('Verweis auf Link, Angebot oder Material bestätigen (existiert das tatsächlich?): „' + CE.clip(t, 90) + '“', 'verweis'); });
+    // Ziel: nie eigenständig ändern (Korrekturauftrag Abschnitt 3); Konflikt zwischen DO und Inszenierung sichtbar machen
+    const idea = ctx.idea || null, goalsOf = (x) => [x.goal, x.goal2].filter(Boolean).sort().join('+');
+    if (idea && idea.goal && goalsOf(idea) !== goalsOf(cp)) err('Ziel eigenständig geändert: Idee ' + goalsOf(idea) + ', Ausarbeitung ' + (goalsOf(cp) || '–'), true);
+    if (String(cp.goalConflict || '').trim()) H('Konflikt zwischen Ziel und Inszenierung (Ziel bleibt): ' + cp.goalConflict);
+    // DO (primär oder sekundär): das Video enthält eine tatsächlich nutzbare Anleitung – je Übung, Seiten, Wiederholungen, Trainingsdauer, getrennt von der Videodauer
+    const needDo = cp.goal === 'DO' || cp.goal2 === 'DO' || cp.doPromise === true;
+    const doseIt = (lang.doseItems || []).filter(x => x && !/caption/i.test(x.channel || ''));
+    if (needDo) {
+      const di = lang.doseInfo || {};
+      if (!String(di.text || '').trim()) err('DO: Dosierung und tatsächliche Routinedauer werden im Video nicht vermittelt', true);
+      else if (/caption/i.test(di.channel || '')) err('DO: Dosierung nur in der Caption – die Caption darf ergänzen, aber nicht ersetzen', true);
+      if (snap) {
+        const steps = (snap.items || []).map((x, i) => ({ i, x }));
+        const covered = (o) => doseIt.some(d => d.step != null ? +d.step === o.i + 1 : !!(d.move && norm(d.move) && (norm(o.x.n).includes(norm(d.move)) || norm(d.move).includes(norm(o.x.n)))));
+        const miss = steps.filter(o => !covered(o));
+        if (miss.length) err('DO: Dosierung im Video fehlt für ' + miss.map(o => 'Schritt ' + (o.i + 1) + ' (' + o.x.n + ' – ' + o.x.d + ')').join(', '), true);
+        doseIt.forEach(d => { const o = steps.find(q => +d.step === q.i + 1); if (!o) return; const a = CE.timeClaims(d.dose)[0], b = CE.timeClaims(o.x.d)[0];
+          const ra = (String(d.dose || '').match(/(\d+)\s*(x|×|mal)/i) || [])[1], rb = (String(o.x.d || '').match(/(\d+)\s*(x|×|mal)/i) || [])[1];
+          if ((a && b && (a.hi < b.lo - Math.max(1, b.lo * 0.1) || a.lo > b.hi + Math.max(1, b.hi * 0.1))) || (ra && rb && ra !== rb)) err('DO: Dosierung für Schritt ' + (o.i + 1) + ' weicht ab („' + d.dose + '“, Sequenz: ' + o.x.d + ')', true); });
+        if ((snap.items || []).some(x => x.side === 'R' || x.side === 'L' || /je seite|rechts|links/i.test(x.d || '')) && !doseIt.concat(lines).some(d => /seite|rechts|links|wechsel/i.test((d.dose || '') + ' ' + (d.text || ''))))
+          err('DO: Seitenwechsel bzw. „je Seite“ wird im Video nicht vermittelt', true);
+        if (di.trainingSec == null) err('DO: tatsächliche Trainingsdauer im Video nicht angegeben (doseInfo.trainingSec)', true);
+        else if (!CE.fits(snap.trainSec, { lo: +di.trainingSec, hi: +di.trainingSec })) err('DO: genannte Trainingsdauer ' + CE.fmtSec(+di.trainingSec) + ' passt nicht zur Routine (' + CE.fmtSec(snap.trainSec) + ')', true);
+        if (vs && snap.trainSec && Math.abs(vs - snap.trainSec) > Math.max(5, snap.trainSec * 0.1) && !String(di.videoVsTraining || '').trim()) err('DO: Video- und Trainingsdauer werden nicht eindeutig unterschieden', true);
+      }
+      doseIt.forEach((d, i) => { if ((d.from != null || d.to != null) && !inVideo(+d.from, +d.to)) err('Dosierungsangabe ' + (i + 1) + ' liegt nicht im Video'); });
+    }
     // Movement Requirements: Status werden übernommen, nie aufgewertet; zusätzliche Handlungen nur fachlich bestätigbar
     const req = CE.reqOfSnap(snap);
     if (req.state === 'nicht erfasst') H('Movement Requirements dieser Sequenz nicht erfasst (Lauf vor PR 1b)');
@@ -164,21 +218,39 @@ const CD = (() => {
     const per = {};
     const chosen = st.effort || 'QUICK';
     [['MINIMAL', areas.minimal], ['ENHANCED', areas.enhanced]].forEach(([name, v]) => {
-      const e = [], h = [], pre = [], block = []; const P = (text, kind, src) => { const k = confirmKey(name + '|' + text); if (!pre.some(x => x.key === k)) pre.push({ key: k, text, kind, src: src || 'erkannt', open: !((ctx.confirmed || {})[k]) }); };
+      const e = [], h = [], pre = [], block = [], todo = [];
+      const P = (text0, kind, src) => { const t0 = String(text0 || ''), text = t0.toLowerCase().startsWith(kind.toLowerCase() + ':') ? t0.slice(kind.length + 1).trim() : t0; const k = confirmKey(name + '|' + t0);
+        if (!pre.some(x => x.key === k)) pre.push({ key: k, text, kind, src: src || 'erkannt', open: !((ctx.confirmed || {})[k]) }); };
       if (name === 'ENHANCED' && (!v || v.skip)) { per[name] = { offered: false, skip: (v && v.skip) || null, errors: (v && String(v.skip || '').trim()) ? [] : ['ENHANCED fehlt ohne Begründung'], hints: [], prereq: [], block: [] };
         per[name].status = per[name].errors.length ? 'ungültig' : 'entfällt'; return; }
       if (!isVariant(v)) { per[name] = { offered: name === 'MINIMAL', errors: [name + ' fehlt oder ist unvollständig'], hints: [], prereq: [], block: [], status: 'ungültig' }; return; }
       if (name === 'ENHANCED' && !String(v.addedValue || '').trim()) e.push('ENHANCED ohne konkreten kreativen Mehrwert');
       if (!LEVELS.includes(v.level)) e.push('Produktionsstufe fehlt');
       else if (LEVELS.indexOf(v.level) > LEVELS.indexOf(chosen)) { if (name === 'MINIMAL') e.push('MINIMAL überschreitet die gewählte Stufe ' + chosen + ' (' + v.level + ')'); else if (!v.deviation) e.push('ENHANCED ist ' + v.level + ' bei gewähltem ' + chosen + ', aber nicht als Abweichung gekennzeichnet'); else h.push('Abweichung: ' + v.level + ' statt ' + chosen + ' (nicht automatisch ausgewählt)'); }
-      const mm = v.minutes || [], cor = CE.EFFORT_MIN[v.level];
-      if (mm.length !== 2) h.push('Geschätzter Gesamtaufwand fehlt (von der Ausarbeitung nicht angegeben)');
-      else if (cor && (mm[1] < cor[0] || mm[0] > cor[1])) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. passt nicht zum Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
+      // Aufwand: vollständige Schätzung; Überschreitung des Korridors transparent (kein technischer Fehler); fehlende Schätzung vor Produktionsfreigabe ergänzen
+      const mm = (v.minutes || []).map(Number).filter(x => isFinite(x)), cor = CE.EFFORT_MIN[v.level], corC = CE.EFFORT_MIN[chosen];
+      if (mm.length !== 2) todo.push('Aufwandsschätzung fehlt – vor der Produktionsfreigabe ergänzen');
+      else {
+        if (cor && mm[1] > cor[1]) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. überschreitet den Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
+        else if (cor && mm[1] < cor[0]) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. liegt unter dem Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.) – realistisch?');
+        if (name === 'MINIMAL' && corC && v.level === chosen && mm[1] > corC[1]) h.push('MINIMAL überschreitet den Zeitkorridor der gewählten Stufe ' + chosen);
+        const rec = String(v.recording || '');
+        if (snap && /vollständig/i.test(rec) && mm[0] * 60 < snap.trainSec + 120) h.push('Schätzung (ab ' + mm[0] + ' Min.) liegt unter der tatsächlichen Aufnahmedauer: vollständige Routine ' + CE.fmtSec(snap.trainSec) + ' plus Aufbau und mindestens ein Durchlauf');
+        if (!rec) h.push('Aufnahmeumfang nicht angegeben (vollständige Routine oder Ausschnitte)');
+      }
       if (String(v.hookChange || '').trim()) h.push('Visueller Einstieg weicht ab: ' + v.hookChange);
       // Einstellungen
       let last = -1; (v.shots || []).forEach((s, i) => { if (!inVideo(+s.from, +s.to)) e.push('Einstellung ' + (i + 1) + ' (' + s.from + '–' + s.to + ' Sek.) liegt nicht im Video'); else if (+s.from < last - 0.5 && !/parallel|gleichzeitig|zweite kamera|zusatzkamera/i.test(s.camera + ' ' + s.cut)) h.push('Einstellung ' + (i + 1) + ' überlappt zeitlich (parallele Kamera?)'); last = Math.max(last, +s.to); });
       if (!(v.shots || []).length) e.push('Keine Einstellung geplant');
-      if (needDo && !v.doseVisible) e.push('DO-Versprechen: Dosierung in dieser Variante nicht sichtbar');
+      if (needDo && !v.doseVisible) e.push('DO: Dosierung in dieser Variante nicht sichtbar');
+      else if (needDo && !String(v.doseHow || '').trim()) e.push('DO: nicht beschrieben, wie diese Variante die Dosierung im Video vermittelt');
+      // Solo-Produzierbarkeit: Oliver kann nicht gleichzeitig im Bild üben und eine Kamera bedienen (Abnahme T1)
+      (v.shots || []).forEach((s, i) => { const op = String(s.operator || ''), t = (s.movement || '') + ' ' + (s.action || '') + ' ' + (s.cut || '');
+        const auto = s.motorized || /automatisch|motoris|programmier|timer|fernauslös|per app/i.test(op + ' ' + (s.movement || ''));
+        const manual = /während der aufnahme/i.test(op) || (!op && !auto && SOLO_RE.test(t));
+        if (manual && s.oliverInFrame !== false && String(s.action || '').trim()) block.push('Solo-Konflikt in Einstellung ' + (i + 1) + ': Oliver soll während der Aufnahme die Kamera bedienen und zugleich im Bild sein – keine bestätigte Solo-Produktion'); });
+      // Veraltetes Equipment (nicht mehr im Produktionsprofil)
+      (v.equipment || []).map(g => g.item).concat((v.shots || []).map(s => s.camera)).forEach(g => { if (g && CE.WRONG_GEAR.test(g)) e.push('Veraltetes Equipment: „' + g + '“ ist nicht (mehr) im Produktionsprofil'); });
       // Equipment und Anwendungen gegen das Profil
       const gear = (v.equipment || []).slice(); (v.shots || []).forEach(s => { if (s.camera && !gear.some(g => norm(g.item) === norm(s.camera))) gear.push({ item: s.camera, use: (s.motorized ? 'motorisierte ' : 'statische ') + 'Aufnahme ' + (s.movement || '') }); });
       let slider = false, stand = false, drone = false;
@@ -197,18 +269,18 @@ const CD = (() => {
       if (String(v.location || '').trim() && !AT_HOME.test(v.location)) P('Drehort oder Drehgenehmigung bestätigen: ' + v.location, 'Drehort oder Drehgenehmigung bestätigen');
       (v.prerequisites || []).forEach(x => P(x.text, PREREQ.includes(x.kind) ? x.kind : 'Konkrete Anwendung praktisch bestätigen', 'ki'));
       if (req.state === 'erfasst') (req.excl || []).forEach(k => { const re = EXCL_RE[k]; if (re && re.test(txt((v.shots || []).map(s => s.action)) + ' ' + v.staging)) P('Inszenierung berührt „' + EXCL_LABEL[k] + '“: fachlich bestätigen', 'Konkrete Anwendung praktisch bestätigen'); });
-      per[name] = { offered: true, errors: e, hints: h, prereq: pre, block };
+      per[name] = { offered: true, errors: [...new Set(e)], hints: h, prereq: pre, block, todo };
     });
     // Requisiten aus der visuellen Gestaltung
     ((areas.visual || {}).props || []).forEach(p => { const it = pfFind(pf, p); if (!it || it.status === 'unbestätigt') conf('Requisite bestätigen: ' + p, 'requisite'); });
     // Status: gemeinsam und je Variante
     const openC = C.filter(x => x.open);
     Object.keys(per).forEach(k => { const x = per[k]; if (x.status) return;
-      x.status = E.length || x.errors.length ? 'ungültig' : x.block.length ? 'blockiert' : (openC.length || x.prereq.some(p => p.open)) ? 'Voraussetzungen offen' : 'technisch bereit'; });
+      x.status = E.length || x.errors.length ? 'ungültig' : x.block.length ? 'blockiert' : (openC.length || x.prereq.some(p => p.open) || (x.todo || []).length) ? 'Voraussetzungen offen' : 'technisch bereit'; });
     const blocking = openC.filter(x => ['persönlich', 'gesundheit'].includes(x.kind));
     blocking.forEach(x => nonComp.push(x.text));
-    const status = E.length ? 'ungültig' : (openC.length || Object.values(per).some(x => x.offered && (x.prereq.some(p => p.open) || x.block.length || x.errors.length))) ? 'Bestätigung erforderlich' : 'technisch gültig';
-    return { status, errors: E, hints: HS, confirmations: C, nonComp, perVariant: per, req };
+    const status = E.length ? 'ungültig' : (openC.length || Object.values(per).some(x => x.offered && (x.prereq.some(p => p.open) || x.block.length || x.errors.length || (x.todo || []).length))) ? 'Bestätigung erforderlich' : 'technisch gültig';
+    return { status, errors: E, hints: HS, confirmations: C, nonComp, perVariant: per, req, engine: CE.VERSION };
   }
 
   // ---------- Status ----------
@@ -233,8 +305,26 @@ const CD = (() => {
       settings: { effort: 'QUICK', autoRevision: false, wish: '', ...(settings || {}) }, versions: [], selected: null, variant: 'MINIMAL',
       editorial: { status: 'entwurf', version: null, variant: null, history: [] }, confirmed: {}, ops: [], chain: null, ce: CE.VERSION };
   }
-  const recheck = (dev, n, ctx) => { const v = verOf(dev, n); if (!v) return; const f = full(dev, n);
-    v.tech = f.ok ? check(f.areas, { ...ctx, settings: dev.settings, claims: (v.meta || {}).claims || [], schemaNotes: (v.meta || {}).schemaNotes || [], confirmed: dev.confirmed }) : { status: 'ungültig', errors: ['Version nicht exakt rekonstruierbar: ' + f.bad.join(', ')], hints: [], confirmations: [], nonComp: [], perVariant: {} }; };
+  // Technische Prüfung einer Version. Wechselt der Prüferstand (oder wird ausdrücklich neu geprüft), bleibt der bisherige Befund mit Stand und
+  // Datum in techHistory erhalten; die Version selbst (Bereiche, Prüfwerte, Review) bleibt unverändert (Korrekturauftrag Abschnitt 13).
+  const techSum = (t) => ({ at: t.at || null, engine: t.engine || 'vor Korrekturstand (unbekannt)', status: t.status, errors: (t.errors || []).slice(), hints: (t.hints || []).slice(),
+    variants: Object.fromEntries(Object.entries(t.perVariant || {}).map(([k, x]) => [k, { status: x.status, errors: (x.errors || []).slice(), block: (x.block || []).slice() }])) });
+  const allErrors = (t) => t ? (t.errors || []).concat(...Object.entries(t.perVariant || t.variants || {}).map(([k, x]) => (x.errors || []).concat(x.block || []).map(e => k + ': ' + e))) : [];
+  const recheck = (dev, n, ctx, opt) => { const v = verOf(dev, n); if (!v) return; const f = full(dev, n);
+    const nt = f.ok ? check(f.areas, { ...ctx, idea: dev.idea, settings: dev.settings, claims: (v.meta || {}).claims || [], schemaNotes: (v.meta || {}).schemaNotes || [], confirmed: dev.confirmed }) : { status: 'ungültig', errors: ['Version nicht exakt rekonstruierbar: ' + f.bad.join(', ')], hints: [], confirmations: [], nonComp: [], perVariant: {}, engine: CE.VERSION };
+    nt.at = (ctx && ctx.now) || (v.tech && v.tech.at) || v.created || null;
+    const old = v.tech;
+    if (old && (old.engine !== nt.engine || (opt && opt.explicit && hash(allErrors(old)) !== hash(allErrors(nt))))) v.techHistory = (v.techHistory || []).concat([techSum(old)]);
+    v.tech = nt; };
+  // Kostenfreie erneute Prüfung aller Versionen mit dem aktuellen Prüfer (kein KI-Aufruf, keine Änderung an Bereichen oder Reviews)
+  function recheckAll(dev0, ctx, now) { const dev = clone(dev0); (dev.versions || []).forEach(v => recheck(dev, v.n, { ...ctx, now }, { explicit: true })); dev.recheckedAt = now; dev.recheckEngine = CE.VERSION; return dev; }
+  // Beruht ein Review auf Prüfbefunden, die der aktuelle Prüfer nicht mehr meldet? (Review bleibt unverändert; nur Kennzeichnung)
+  function reviewBasis(v) {
+    if (!v || !v.review || !v.tech) return null;
+    const seen = v.review.techSeen || ((v.techHistory || [])[0]) || null; if (!seen) return null;
+    const now = new Set(allErrors(v.tech)), gone = allErrors(seen).filter(e => !now.has(e));
+    return gone.length ? { corrected: gone, seenEngine: seen.engine, nowEngine: v.tech.engine } : null;
+  }
   // Manuelle Bearbeitung: neue Version, kein KI-Aufruf; Review der Vorgängerversion gilt als veraltet
   function manualEdit(dev0, area, value, { now, why }, ctx) {
     const dev = clone(dev0); const base = dev.selected; const f = full(dev, base); if (!f.ok) return { dev: dev0, error: 'Basisversion nicht rekonstruierbar' };
@@ -278,12 +368,17 @@ const CD = (() => {
     const cur = dev.selected != null ? full(dev, dev.selected) : null;
     if (op.kind === 'review' || op.kind === 'review2') {
       const v = verOf(dev, op.forVersion), f = full(dev, op.forVersion), t = (v && v.tech) || {};
-      return { ...base, concept: f.areas, tech: { status: t.status, errors: t.errors, hints: t.hints, confirmations: (t.confirmations || []).filter(x => x.open).map(x => x.text),
-        variants: Object.fromEntries(Object.entries(t.perVariant || {}).map(([k, x]) => [k, { status: x.status, errors: x.errors, prereq: (x.prereq || []).filter(p => p.open).map(p => p.text), block: x.block }])) } };
+      // Kreative Alternative: das Review erhält die Vorlage und bewertet den tatsächlichen Unterschied; Familie: das Ausgangskonzept (eigenständig verständlich?)
+      const src = (dev.kind === 'alternative' || dev.kind === 'familie') ? devOf(rec, dev.parentDev) : null, sf = src && src.selected != null ? full(src, src.selected) : null;
+      const srcSum = sf && sf.ok ? { title: sf.areas.concept.title, lead: sf.areas.concept.lead, effect: sf.areas.concept.effect, expression: sf.areas.concept.expression, principle: (sf.areas.dramaturgy || {}).principle,
+        flow: ((sf.areas.dramaturgy || {}).flow || []).map(x => x.from + '–' + x.to + ': ' + x.what), language: (sf.areas.language || {}).mode + ': ' + ((sf.areas.language || {}).lines || []).map(l => l.text).join(' / '),
+        staging: (sf.areas.minimal || {}).staging, shots: ((sf.areas.minimal || {}).shots || []).map(x => x.n + '. ' + x.camera + ', ' + x.framing + ', ' + x.movement + ': ' + x.action) } : null;
+      return { ...base, devKind: dev.kind, source: srcSum, familyInstruction: dev.kind === 'familie' ? ((dev.chain || {}).instruction || '') : null, concept: f.areas, tech: { status: t.status, errors: t.errors, hints: t.hints, confirmations: (t.confirmations || []).filter(x => x.open).map(x => x.text),
+        variants: Object.fromEntries(Object.entries(t.perVariant || {}).map(([k, x]) => [k, { status: x.status, errors: x.errors, prereq: (x.prereq || []).filter(p => p.open).map(p => p.text), block: x.block, todo: x.todo || [] }])) } };
     }
     if (['regen', 'apply', 'revision'].includes(op.kind)) {
       const f = full(dev, op.forVersion);
-      return { ...base, concept: f.areas, targets: op.targets, protectedAreas: AREAS.filter(k => !op.targets.includes(k)), suggestions: op.suggestions || [], instruction: op.instruction || '' };
+      return { ...base, concept: f.areas, targets: op.targets, protectedAreas: AREAS.filter(k => !op.targets.includes(k)), excluded: op.excluded || [], incomplete: op.incomplete || [], suggestions: op.suggestions || [], instruction: op.instruction || '' };
     }
     if (op.kind === 'alternative') { const src = devOf(rec, dev.parentDev), sf = src && src.selected != null ? full(src, src.selected).areas : null;
       return { ...base, instruction: op.instruction || '', previous: sf ? { title: (sf.concept || {}).title, lead: (sf.concept || {}).lead, expression: (sf.concept || {}).expression, effect: (sf.concept || {}).effect, staging: (sf.minimal || {}).staging } : null }; }
@@ -297,7 +392,7 @@ const CD = (() => {
   function applyResult(rec, dev, op, json, ctx, now) {
     if (op.kind === 'review' || op.kind === 'review2') {
       const v = verOf(dev, op.forVersion); if (!v) return { error: 'Geprüfte Version fehlt' };
-      v.review = { op: op.id, at: now, forHash: versionHash(v), ...clone(json) }; return { version: v.n };
+      v.review = { op: op.id, at: now, forHash: versionHash(v), techSeen: v.tech ? techSum(v.tech) : null, ...clone(json) }; return { version: v.n };
     }
     const meta = { claims: json.claims || [], followUps: json.followUps || [], changeNote: json.changeNote || '', selfAssessment: json.selfAssessment || '', footage: json.footage || null, ...(json.sharedFootage ? { sharedFootage: json.sharedFootage } : {}), ...((json.schemaNotes || []).length ? { schemaNotes: json.schemaNotes } : {}) };
     if (FULL_MODES.includes(op.kind)) {
@@ -319,6 +414,11 @@ const CD = (() => {
     const v = makeVersion(dev, op.forVersion, areas, { now, by: op.kind === 'regen' ? 'regeneration' : op.kind === 'apply' ? 'review-umsetzung' : 'revision', op: op.id, why: json.changeNote || OP_NAME[op.kind],
       meta: { ...meta, claims: (json.claims || []).length ? json.claims : (((verOf(dev, op.forVersion) || {}).meta || {}).claims || []), ignored } });
     dev.versions.push(v); recheck(dev, v.n, ctx);
+    // Nachprüfung: ist der ursprüngliche technische Mangel tatsächlich behoben? (kreative Wirkung prüft erst ein neues Review)
+    const bt = (verOf(dev, op.forVersion) || {}).tech, before = allErrors(bt), after = allErrors(v.tech);
+    v.meta.revisionCheck = { fixed: before.filter(e => !after.includes(e)), remaining: before.filter(e => after.includes(e)), added: after.filter(e => !before.includes(e)), suggestions: op.suggestionIds || [] };
+    const mm = noteMismatch(json.changeNote, v.changed); if (mm.length) v.meta.noteMismatch = mm.map(k => AREA_NAME[k]);
+    if (op.kind === 'apply' && (op.suggestions || []).some(t => DO_RE.test(t)) && v.meta.revisionCheck.remaining.concat(v.meta.revisionCheck.added).some(e => /DO:/.test(e))) op.note = 'DO-Mangel nach der Umsetzung nicht vollständig behoben';
     // Auswahl: Eine ungültige neue Fassung verdrängt nie eine gültige. Bei der automatischen Revision entscheidet erst das erneute Review.
     const prevBad = ((verOf(dev, op.forVersion) || {}).tech || {}).status === 'ungültig';
     if (op.kind !== 'revision' && (v.tech.status !== 'ungültig' || prevBad)) dev.selected = v.n;
@@ -430,16 +530,58 @@ const CD = (() => {
     const id = addOp(deps, recId, devId, kind, { forVersion: dev.selected, ...(extra || {}) }); return runOp(recId, devId, id, deps);
   }
   const regenerate = (recId, devId, targets, instruction, deps) => targets && targets.length ? single(recId, devId, 'regen', { targets: targets.filter(k => AREAS.includes(k)), instruction: instruction || '' }, deps) : Promise.resolve({ error: 'Kein Bereich gewählt' });
-  function applySuggestions(recId, devId, picked, extraTargets, deps) {
-    const dev = devOf(deps.get(recId), devId), rv = dev && creativeOf(dev, dev.selected).review; if (!rv) return Promise.resolve({ error: 'Kein Review zur aktuellen Fassung' });
-    const s = (rv.suggestions || []).filter((x, i) => picked.includes(x.id || String(i)));
-    const targets = [...new Set(s.flatMap(x => x.areas || []).concat(extraTargets || []))].filter(k => AREAS.includes(k));
+  // Umfang einer Review-Umsetzung vor dem kostenpflichtigen Aufruf: Bereiche aus den Empfehlungen, notwendige Abhängigkeiten (mit Grund),
+  // mögliche Folgeänderungen; von Oliver ausgeschlossene Bereiche bleiben unverändert, nicht vollständig umsetzbare Empfehlungen werden benannt.
+  function applyPlan(dev, picked, exclude) {
+    const rv = creativeOf(dev, dev.selected).review; if (!rv) return { error: 'Kein Review zur aktuellen Fassung' };
+    const s = (rv.suggestions || []).filter((x, i) => (picked || []).includes(x.id || String(i)));
+    const f = full(dev, dev.selected), enhOn = f.ok && isVariant(f.areas.enhanced);
+    const fromS = [...new Set(s.flatMap(x => x.areas || []))].filter(k => AREAS.includes(k) && (k !== 'enhanced' || enhOn));
+    const req = [];
+    const add = (a, why, sid) => { if (!AREAS.includes(a) || fromS.includes(a) || (a === 'enhanced' && !enhOn)) return; const r = req.find(x => x.area === a);
+      if (r) { if (!r.why.includes(why)) r.why.push(why); if (!r.sids.includes(sid)) r.sids.push(sid); } else req.push({ area: a, why: [why], sids: [sid] }); };
+    s.forEach(x => { const sid = x.id;
+      if (DO_RE.test(x.text)) ['dramaturgy', 'language', 'minimal', 'enhanced'].forEach(a => add(a, 'DO und Dosierung betreffen Dramaturgie, Sprache/Overlays, Regie und beide Varianten', sid));
+      if (PROD_RE.test(x.text)) (x.variant === 'MINIMAL' ? ['minimal'] : x.variant === 'ENHANCED' ? ['enhanced'] : x.variant === 'beide' ? ['minimal', 'enhanced'] : []).forEach(a => add(a, 'Produktionsthema der Empfehlung betrifft ' + a.toUpperCase(), sid)); });
+    const base = fromS.concat(req.map(r => r.area)), ex = new Set((exclude || []).filter(k => AREAS.includes(k)));
+    const optional = dependents(base).filter(k => k !== 'enhanced' || enhOn).map(k => ({ area: k, why: base.filter(x => (DEPS[x] || []).includes(k)).map(x => DEP_NOTE[x]) }));
+    const targets = base.filter(k => !ex.has(k));
+    const incomplete = s.map(x => ({ id: x.id, missing: (x.areas || []).concat(req.filter(r => r.sids.includes(x.id)).map(r => r.area)).filter(a => ex.has(a)) })).filter(x => x.missing.length);
+    return { suggestions: s, fromSuggestions: fromS, required: req, optional, excluded: [...ex], targets, incomplete };
+  }
+  function applySuggestions(recId, devId, picked, extraTargets, deps, opt) {
+    const dev = devOf(deps.get(recId), devId); if (!dev) return Promise.resolve({ error: 'Ausarbeitung nicht gefunden' });
+    const pl = applyPlan(dev, picked, (opt || {}).exclude); if (pl.error) return Promise.resolve(pl);
+    const ex = new Set(pl.excluded), targets = [...new Set(pl.targets.concat(extraTargets || []))].filter(k => AREAS.includes(k) && !ex.has(k));
     if (!targets.length) return Promise.resolve({ error: 'Keine Empfehlung mit Zielbereich gewählt' });
-    return single(recId, devId, 'apply', { targets, suggestions: s.map(x => x.text) }, deps);
+    const nIncomplete = pl.incomplete.map(x => x.id + ' (ohne ' + x.missing.map(a => AREA_NAME[a]).join(', ') + ')');
+    return single(recId, devId, 'apply', { targets, suggestions: pl.suggestions.map(x => x.text), suggestionIds: pl.suggestions.map(x => x.id), excluded: pl.excluded, required: pl.required, incomplete: nIncomplete }, deps);
   }
   const review = (recId, devId, deps) => single(recId, devId, 'review', {}, deps);
   const retryOp = (recId, devId, opId, deps) => { deps.patch(recId, r => { const d = devOf(r, devId), o = d && opOf(d, opId); if (o) { o.retries = (o.retries || 0) + 1; o.failed = (o.failed || []).concat(o.jobId && o.status !== 'nicht gestartet' ? [{ jobId: o.jobId, error: o.error, usage: [], cost: 0, abandoned: true }] : []); o.jobId = null; o.status = 'offen'; delete o.error; } if (d && d.chain) d.chain.done = false; return r; });
     const dev = devOf(deps.get(recId), devId); return dev && dev.chain ? proceed(recId, devId, deps) : runOp(recId, devId, opId, deps); };
+
+  // Rohantwort eines fehlgeschlagenen Auftrags ohne neuen KI-Aufruf erneut verarbeiten (Korrekturauftrag Abschnitt 15). Die Kosten des
+  // ursprünglichen Aufrufs bleiben einmal gebucht; ein Review startet danach nicht automatisch.
+  const REPROCESSABLE = ['schema', 'abgeschnitten', 'format', 'ergebnis'];
+  async function reprocessOp(recId, devId, opId, deps) {
+    const dev = devOf(deps.get(recId), devId), o0 = dev && opOf(dev, opId);
+    if (!o0 || !o0.jobId && !(o0.failed || []).length) return { error: 'Auftrag ohne gespeicherte Rohantwort' };
+    if (!deps.reprocess) return { error: 'Neuverarbeitung nicht verfügbar' };
+    const jobId = o0.jobId || (o0.failed || []).slice(-1)[0].jobId;
+    let d; try { d = await deps.reprocess(jobId, o0.type); } catch (e) { d = { status: 'error', error: e.message }; }
+    const now = deps.now();
+    if (!d || d.status !== 'done') { patchDev(deps, recId, devId, dv => { const o = opOf(dv, opId); if (o) o.reprocess = (o.reprocess || []).concat([{ at: now, ok: false, error: (d && d.error) || 'unbekannt', engine: CE.VERSION }]); }); return { error: 'Rohantwort weiterhin nicht verarbeitbar: ' + ((d && d.error) || 'unbekannt') }; }
+    let res = {};
+    deps.patch(recId, (r) => { const dv = devOf(r, devId), o = dv && opOf(dv, opId); if (!o) return r;
+      const fe = (o.failed || []).filter(x => x.jobId === jobId).pop(); if (fe) fe.recovered = now;
+      o.usage = (fe && fe.usage) || o.usage || []; o.cost = failedCost(o); o.reprocess = (o.reprocess || []).concat([{ at: now, ok: true, engine: CE.VERSION }]); o.finishedAt = now;
+      res = applyResult(r, dv, o, d.json, { snap: snapOf(r, deps.state()), pf: CE.profileOf(deps.state()), format: (r.moveRef || {}).format }, now);
+      if (res.error) { o.status = 'ungültig'; o.error = { stage: 'ergebnis', error: res.error }; } else { o.status = 'fertig'; delete o.error; o.resultVersion = res.version; o.note = 'Rohantwort ohne neuen KI-Aufruf verarbeitet'; }
+      if (dv.chain && !dv.chain.done) dv.chain = { ...dv.chain, done: true, at: now, note: 'Rohantwort ohne KI erneut verarbeitet. Das Creative Review startet nicht automatisch (1 KI-Aufruf, nur auf Wunsch).' };
+      return r; });
+    return res.error ? { error: res.error } : { ok: true, version: res.version };
+  }
 
   // ---------- Kennzahlen ----------
   const devCost = (dev) => (dev.ops || []).reduce((t, o) => t + (o.cost || 0), 0);
@@ -448,5 +590,5 @@ const CD = (() => {
 
   return { AREAS, SHARED, AREA_NAME, VARIANT_KEY, DEPS, DEP_NOTE, EDITORIAL, OP_NAME, OP_TYPE, POLLABLE, PREREQ, MAX_VERSIONS, hash, stable, full, makeVersion, versionHash, protectedSet, prune, chainOf,
     ideaRef, canDevelop, snapOf, check, creativeOf, readiness, newDev, manualEdit, setEditorial, setVariant, setVersion, confirm, compare, dependents, paramsFor, applyResult, revisionPlan,
-    runOp, develop, resume, regenerate, applySuggestions, review, retryOp, devOf, verOf, devCost, devMs, sizes, recheck, isVariant };
+    runOp, develop, resume, regenerate, applySuggestions, applyPlan, review, retryOp, reprocessOp, REPROCESSABLE, devOf, verOf, devCost, devMs, sizes, recheck, recheckAll, reviewBasis, allErrors, isVariant, diffSummary };
 })();

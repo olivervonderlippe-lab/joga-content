@@ -322,10 +322,23 @@ const CE = (() => {
     const n = normName(c.move);
     return snap.items.map((x, i) => ({ x, i })).filter(o => normName(o.x.n).includes(n) || (n.length > 3 && n.includes(normName(o.x.n))));
   }
-  function checkSeqClaims(claims, snap) {
-    return (claims || []).map(c => {
-      const R = (status, note) => ({ ...c, status, note });
+  // Korrekturauftrag PR 2: Trainingsdauer, volle Länge, Videodauer, Clipdauer, Bewegungsdauer, Haltezeit und Wiederholungen sind getrennte Größen.
+  // Eine als Trainingsdauer etikettierte Angabe, die erkennbar die Video- oder volle Länge meint, wird nicht als falsche Trainingsdauer gewertet,
+  // sondern als „falsch klassifiziert“ ausgewiesen und gegen die passende Größe geprüft (Abnahme T6).
+  const VIDEO_WORD = /video|volle[rn]? länge|in voller länge|clip|im film|schnitt/i;
+  function checkSeqClaims(claims, snap, opt) {
+    const o = opt || {};
+    return (claims || []).map(c0 => {
+      let c = c0, reclass = null;
+      if (c.kind === 'Trainingsdauer' && VIDEO_WORD.test(c.value + ' ' + (c.move || ''))) { reclass = /voll|länge/i.test(c.value) ? 'Volle Länge' : 'Videodauer'; c = { ...c0, kind: reclass }; }
+      const R = (status, note) => ({ ...c0, ...(reclass ? { reclassified: reclass } : {}), status: reclass && status !== 'Widerspruch' ? 'falsch klassifiziert' : status, note: reclass ? 'als Trainingsdauer etikettiert, gemeint ist ' + reclass + (note ? ' – ' + note : '') : note });
       if (!snap) return R('Zielwert', 'Es gibt noch keine Sequenz');
+      if (c.kind === 'Volle Länge') { const t = timeClaims(c.value)[0]; if (!t || snap.videoSec == null) return R('nicht prüfbar', 'Wert nicht lesbar');
+        return fits(snap.videoSec, t) ? R('stimmt') : R('Widerspruch', 'Sequenz in voller Länge: ' + fmtSec(snap.videoSec)); }
+      if (c.kind === 'Videodauer') { const t = timeClaims(c.value)[0]; if (!t || !o.videoSec) return R('nicht prüfbar', 'Wert nicht lesbar');
+        return fits(o.videoSec, t) ? R('stimmt') : R('Widerspruch', 'Videodauer: ' + o.videoSec + ' Sek.'); }
+      if (c.kind === 'Clipdauer') return R('nicht prüfbar', 'Clipdauer ist eine Schnittentscheidung');
+      if (c.kind === 'Bewegungsdauer') c = { ...c, kind: 'Haltezeit' };
       if (c.kind === 'Trainingsdauer') { const t = timeClaims(c.value)[0]; if (!t) return R('nicht prüfbar', 'Wert nicht lesbar');
         return fits(snap.trainSec, t) ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + fmtSec(snap.trainSec)); }
       if (c.kind === 'Bewegungsname') { // Name steht je nach Ausarbeitung in move oder value; Dosierungsangaben („8 Sek.“, „1x rechts“) sind kein Name
@@ -615,7 +628,7 @@ const CE = (() => {
   const indexOnly = (s) => { const have = new Set((s.labConcepts || []).map(c => c.id)); return (s.labConceptIndex || []).filter(x => !have.has(x.id)).length; };
   const storage = (s) => ({ devs: (s.labConcepts || []).reduce((n, c) => n + (c.devs || []).length, 0), versions: (s.labConcepts || []).reduce((n, c) => n + (c.devs || []).reduce((m, d) => m + (d.versions || []).length, 0), 0), devBytes: (s.labConcepts || []).reduce((n, c) => n + ((c.devs || []).length ? bytes(c.devs) : 0), 0), concepts: (s.labConcepts || []).length, conceptBytes: bytes(s.labConcepts || []), index: (s.labConceptIndex || []).length, indexBytes: bytes(s.labConceptIndex || []), snaps: Object.keys(s.labMoveSnaps || {}).length, snapBytes: bytes(s.labMoveSnaps || {}), indexOnly: indexOnly(s) });
 
-  return { BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
+  return { WRONG_GEAR, BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
     profileOf, profileText, gearMatch, reqOfSnap, EFFORT_MIN, PF_STATUS, clip, EMOJI, PLACEHOLDER, MEASURE, PERSONAL, fits, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, checkSeqClaims, textStatus, buildContext, classifyNeed, checkIdeas, choose,
     newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage };
 })();

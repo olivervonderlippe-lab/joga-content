@@ -15,3 +15,18 @@ export async function runClaimed(store, { jobId, type, params }, run) {
   await store.setJSON('job/' + jobId, rec);
   return { ran: true, rec };
 }
+// Kostenfreie Neuverarbeitung einer gespeicherten Rohantwort (Korrekturauftrag PR 2, Abschnitt 15). Nur Creative-Development-Aufträge mit
+// gespeicherter vollständiger Rohantwort; erfolgreiche Annahme ersetzt den Auftragsstatus, der ursprüngliche Fehler bleibt unter previous.
+export async function reprocessJob(store, jobId, now = () => new Date().toISOString()) {
+  const { ceAccept, CE_NO_AUTO_RETRY } = await import('./content-ai.mjs');
+  const rec = await store.get('job/' + jobId, { type: 'json' });
+  if (!rec) return { status: 'error', stage: 'reprocess', error: 'Auftrag unbekannt' };
+  if (rec.status === 'done') return rec;
+  if (rec.status !== 'error' || !CE_NO_AUTO_RETRY.includes(rec.type) || !rec.input) return { status: 'error', stage: 'reprocess', error: 'Keine vollständige Rohantwort gespeichert' + (rec.stage ? ' (Abbruchgrund: ' + rec.stage + ')' : '') };
+  const acc = ceAccept(rec.type, rec.input);
+  if (acc.status !== 'done') return { status: 'error', stage: 'reprocess', error: acc.error, previous: { stage: rec.stage, error: rec.error } };
+  const next = { ...rec, status: 'done', json: acc.json, reprocessed: { at: now(), previous: { stage: rec.stage, error: rec.error } } };
+  delete next.stage; delete next.error;
+  await store.setJSON('job/' + jobId, next);
+  return next;
+}

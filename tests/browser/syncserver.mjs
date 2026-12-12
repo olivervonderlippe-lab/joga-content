@@ -4,7 +4,7 @@ const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 process.env.APP_PIN = '4711'; process.env.ADMIN_PIN = 'adm-geheim';
 const { makeHandler } = await import(REPO + '/netlify/functions/data.mjs');
 const { makeBackupHandler } = await import(REPO + '/netlify/functions/backup.mjs');
-const { claimJob } = await import(REPO + '/netlify/lib/jobs.mjs');
+const { claimJob, reprocessJob } = await import(REPO + '/netlify/lib/jobs.mjs');
 let bkFail = false, liveMode = false;
 // Live-Simulation: Anfragen laufen über die Hauptadresse mit Production-Kontext, wie auf Netlify
 const reqUrl = (req) => (liveMode ? 'https://joga-content.netlify.app' : 'http://localhost') + req.url;
@@ -85,10 +85,15 @@ http.createServer(async (req, res) => {
     ceStarted++; ceByType[type] = (ceByType[type] || 0) + 1; ceLast[type] = params; ceJobs[jobId] = { status: 'running', params, type };
     const done = (p) => { const u = { input_tokens: 4000, output_tokens: 3000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
       return type === 'ceDevelop' ? { status: 'done', json: devDone(p), usage: u, usageParts: [{ note: '', usage: u }], ms: 200 } : type === 'ceReview' ? { status: 'done', json: JSON.parse(JSON.stringify(revStub)), usage: u, usageParts: [{ note: '', usage: u }], ms: 100 } : ceDone(p); };
+    if (ceMode === 'schema' && type === 'ceDevelop') { setTimeout(() => { ceJobs[jobId] = { status: 'error', stage: 'schema', type, error: 'Antwort passt nicht zum Schema: ergebnis.enhanced.staging: erwartet string (Test)', usage: { input_tokens: 4000, output_tokens: 3000 }, input: devDone(params) }; }, ceDelay); res.statusCode = 202; res.end(''); return; }
     const fails = ceMode === 'error' && (!ceErrType || ceErrType === type);
     if (ceMode === 'ok' || (ceMode === 'error' && !fails)) setTimeout(() => { ceJobs[jobId] = done(params); }, ceDelay);
     if (fails) setTimeout(() => { ceJobs[jobId] = { status: 'error', stage: 'api', error: 'Testfehler', usage: { input_tokens: 100, output_tokens: 0 } }; }, ceDelay);
     res.statusCode = 202; res.end(''); return; }
+  // Kostenfreie Neuverarbeitung einer gespeicherten Rohantwort (echte Logik aus netlify/lib/jobs.mjs, Auftragsdaten im Arbeitsspeicher)
+  if (u.pathname === '/api/lab-job' && req.method === 'POST' && u.searchParams.get('reprocess') === '1') { const id = u.searchParams.get('id');
+    const st = { get: async (k) => ceJobs[k.slice(4)] ? JSON.parse(JSON.stringify(ceJobs[k.slice(4)])) : null, setJSON: async (k, v) => { ceJobs[k.slice(4)] = v; } };
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(await reprocessJob(st, id))); return; }
   if (u.pathname === '/api/lab-job') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(ceJobs[u.searchParams.get('id')] || { status: 'pending' })); return; }
   if (u.pathname === '/api/joga') { res.statusCode = 404; res.end('{}'); return; }
   // Statische Markendateien wie auf Netlify (publish = Repository-Wurzel)

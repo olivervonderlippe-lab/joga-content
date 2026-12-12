@@ -103,7 +103,9 @@
     "motorized": false,
     "action": "Routine ausführen",
     "moveSection": "1–4",
-    "cut": "Anfang und Ende gekürzt"
+    "cut": "Anfang und Ende gekürzt",
+    "operator": "niemand – statisch",
+    "oliverInFrame": true
    }
   ],
   "light": "vorhandenes Licht",
@@ -133,7 +135,8 @@
    "Caption ergänzen"
   ],
   "prerequisites": [],
-  "doseVisible": false
+  "doseVisible": false,
+  "recording": "Ausschnitte"
  },
  "enhanced": {
   "staging": "Langsame seitliche Fahrt mit dem Pico Pro als Einstieg, danach die statische Einstellung.",
@@ -159,7 +162,9 @@
     "motorized": true,
     "action": "Ausgangsstellung",
     "moveSection": "1",
-    "cut": "Anfang und Ende gekürzt"
+    "cut": "Anfang und Ende gekürzt",
+    "operator": "automatisch – motorisiert oder programmiert",
+    "oliverInFrame": true
    },
    {
     "n": 2,
@@ -174,7 +179,9 @@
     "motorized": false,
     "action": "Routine ausführen",
     "moveSection": "1–4",
-    "cut": "Anfang und Ende gekürzt"
+    "cut": "Anfang und Ende gekürzt",
+    "operator": "niemand – statisch",
+    "oliverInFrame": true
    }
   ],
   "light": "vorhandenes Licht",
@@ -210,7 +217,8 @@
    }
   ],
   "doseVisible": false,
-  "skip": null
+  "skip": null,
+  "recording": "Ausschnitte"
  },
  "claims": [],
  "footage": {
