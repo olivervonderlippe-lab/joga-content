@@ -48,6 +48,8 @@ async def main():
         cmp=await A.locator('[data-cd-compare]').inner_text()
         ok('Kompakte Gegenüberstellung: Equipment, Aufwand, Mehrwert, Voraussetzungen, Status', all(x in cmp for x in ['Equipment','Aufwand','Kreativer Mehrwert','Offene Voraussetzungen','Voraussetzungen offen','Pico Pro']), cmp.replace('\n',' | ')[:300])
         ok('Acht Konzeptbereiche aufklappbar', await A.locator('[data-cd-area]').count()==8)
+        dr=await A.locator('[data-cd-area="direction"]').inner_text(); pl=await A.locator('[data-cd-area="plan"]').inner_text()
+        ok('Regie/Kamera und Produktionsplan der Variante werden angezeigt (Abnahme-Befund T1)', 'Inszenierung' in dr and 'Equipment' in pl and 'Anweisung' in pl, (dr+' | '+pl).replace('\n',' ')[:160])
         rv=await A.locator('[data-cd-review]').inner_text()
         ok('Review sichtbar: Substanz, Handwerk, Empfehlung, Vorschläge, Variantenbewertung', all(x in rv for x in ['Kreative Substanz','Handwerk','Empfehlung','Verbesserungsvorschläge'])  and await A.locator('[data-cd-varreview]').count()==1)
         d=await srvdoc(A); dv=dev0(d)

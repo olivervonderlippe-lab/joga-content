@@ -278,6 +278,10 @@ await t('Nachtests 10.12.: DO-Regel, Aussagen über die Sequenz, persönliche Au
   assert.deepEqual(J(S([{ kind: 'Wiederholungen', move: 'Katze-Kuh', value: '10x' }, { kind: 'Wiederholungen', move: 'Katze-Kuh', value: '12' }, { kind: 'Trainingsdauer', value: '5 Minuten' }, { kind: 'Haltezeit', move: 'Yoga-Zauber', value: '5 Sek.' }], NT_MOVES)),
     ['stimmt', 'Widerspruch', 'stimmt', 'nicht prüfbar']);
   assert.deepEqual(J(S([{ kind: 'Haltezeit', value: '30 Sek.' }], null)), ['Zielwert'], 'Weg B: nur Zielwerte');
+  // Kreative Abnahme PR 2, T1: Name in move, Dosierung in value darf nicht als Bewegungsname gelten
+  assert.deepEqual(J(S([{ kind: 'Bewegungsname', move: 'Verschränkter Twist', value: '8 Sek.' }, { kind: 'Bewegungsname', move: 'Low Lunge Rotation', value: '1x rechts' },
+    { kind: 'Bewegungsname', value: '8 Sek.' }, { kind: 'Bewegungsname', move: 'Cobra', value: '8 Sek.' }, { kind: 'Bewegungsname', move: 'Twist', value: 'Verschränkter Twist' }], NT_FLOW)),
+    ['stimmt', 'stimmt', 'nicht prüfbar', 'Widerspruch', 'stimmt']);
   // Messwerte: Nachtest 1 B (geschätzte Bogenlängen) unbestätigt; echte Messung im Dreh bleibt möglich
   const b1 = ntIdea('F', { key: 'B', goal: 'WATCH', doInstruction: false, layers: sp(STUB.ideas[0].layers, true), production: { needs: ['vorhandenes Equipment', 'praktische Prüfung'], note: 'Die Zahlenwerte müssen vor dem Dreh plausibel berechnet oder geschätzt werden.' },
     keyTexts: [{ role: 'Overlay', text: '38 cm' }, { role: 'Overlay', text: '147 cm' }] });

@@ -328,8 +328,11 @@ const CE = (() => {
       if (!snap) return R('Zielwert', 'Es gibt noch keine Sequenz');
       if (c.kind === 'Trainingsdauer') { const t = timeClaims(c.value)[0]; if (!t) return R('nicht prüfbar', 'Wert nicht lesbar');
         return fits(snap.trainSec, t) ? R('stimmt') : R('Widerspruch', 'Sequenz: ' + fmtSec(snap.trainSec)); }
-      if (c.kind === 'Bewegungsname') { const n = normName(c.value || c.move);
-        return snap.items.some(x => normName(x.n).includes(n) || (n.length > 3 && n.includes(normName(x.n)))) ? R('stimmt') : R('Widerspruch', 'Keine Bewegung „' + (c.value || c.move) + '“ in der Sequenz'); }
+      if (c.kind === 'Bewegungsname') { // Name steht je nach Ausarbeitung in move oder value; Dosierungsangaben („8 Sek.“, „1x rechts“) sind kein Name
+        const named = (t) => { const n = normName(t); return n && snap.items.some(x => normName(x.n).includes(n) || (n.length > 3 && n.includes(normName(x.n)))); };
+        const cands = [c.move, c.value].filter(t => t && normName(t) && !secsOf(t) && repsOf(t) == null && !/^\s*(\d+\s*x\s*)?(rechts|links|beide seiten|je seite)\s*$/i.test(t));
+        if (!cands.length) return R('nicht prüfbar', 'Kein Bewegungsname angegeben');
+        return cands.some(named) ? R('stimmt') : R('Widerspruch', 'Keine Bewegung „' + cands[0] + '“ in der Sequenz'); }
       const hits = itemsFor(snap, c);
       if (!hits.length) return R('nicht prüfbar', 'Schritt oder Bewegung nicht zuordenbar');
       if (c.kind === 'Haltezeit') { const v = secsOf(c.value); if (!v) return R('nicht prüfbar', 'Wert nicht lesbar');

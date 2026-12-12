@@ -44,6 +44,11 @@ function CdField({ k, v, onChange, depth }) {
 const cdList = (a) => (a || []).filter(x => x != null && x !== '').join(' · ');
 function CdShots({ v }) { return <div data-cd-shots>{(v.shots || []).map((s, i) => <div key={i} style={{ marginTop: 2 }}>{s.n || i + 1}. {s.from}–{s.to} Sek. · <b>{s.camera}</b> · {cdList([s.framing, s.position, s.height, s.perspective])} · {s.movement}{s.motorized ? ' (motorisiert)' : ''}<div style={{ marginLeft: 12 }}>{s.action}{s.moveSection ? ' · Bewegung ' + s.moveSection : ''}{s.cut ? ' · ' + s.cut : ''}</div></div>)}</div>; }
 function CdArea({ k, a, v }) {
+  if (k === 'direction') return v && !v.skip ? <div><div><b>Inszenierung:</b> {v.staging}</div>{v.hookChange && <div style={{ color: LAB_PROV_COL.abgeleitet }}><b>Abweichender Einstieg:</b> {v.hookChange}</div>}<CdShots v={v} /></div> : <div className="meta" style={cdMeta}>{v && v.skip ? 'ENHANCED entfällt: ' + v.skip : '–'}</div>;
+  if (k === 'plan') return v && !v.skip ? <div><div className="meta" style={cdMeta}>{v.level} · geschätzt {(v.minutes || []).join('–')} Min. Gesamtaufwand{v.deviation ? ' · Abweichung von der gewählten Stufe' : ''}</div>
+    <div><b>Equipment:</b> {(v.equipment || []).map(e => e.item + ' (' + e.use + ')').join(', ') || '–'}</div><div><b>Drehort:</b> {v.location}{v.setup ? ' · Setup ' + v.setup : ''}</div>
+    <div><b>Anweisung:</b><ol style={{ margin: '2px 0 2px 18px', padding: 0 }}>{(v.steps || []).map((s, i) => <li key={i}>{s}</li>)}</ol></div>
+    {(v.shootOrder || []).length > 0 && <div><b>Drehreihenfolge:</b> {v.shootOrder.join(' → ')}</div>}{(v.editOrder || []).length > 0 && <div><b>Schnittreihenfolge:</b> {v.editOrder.join(' → ')}</div>}</div> : <div className="meta" style={cdMeta}>–</div>;
   if (!a) return <div className="meta" style={cdMeta}>–</div>;
   if (k === 'concept') return <div><div><b>Leitidee:</b> {a.lead}</div><div><b>Zuschauerwirkung:</b> {a.effect}</div><div><b>Bewegungsfunktion:</b> {a.movementFunction}</div><div><b>Besonderheit:</b> {a.special}</div><div><b>Begründung:</b> {a.why}</div>
     <div className="meta" style={cdMeta}>{cdList([a.goal + (a.goal2 ? ' + ' + a.goal2 : ''), a.doPromise ? 'mit Anleitungsversprechen' : null, 'Video ' + a.videoSec + ' Sek.', a.expression, 'Idee ' + a.ideaStrength])}</div>
@@ -54,11 +59,6 @@ function CdArea({ k, a, v }) {
     {a.doseInfo && <div><b>Dosierung im Video ({a.doseInfo.channel}):</b> {a.doseInfo.text}</div>}</div>;
   if (k === 'sound') return <div>{(a.layers || []).map((l, i) => <div key={i}>{l.kind}: {l.how}</div>)}{a.music && <div><b>Musik (Referenz, Verfügbarkeit und Rechte nicht geprüft):</b> {a.music.reference}{a.music.note ? ' – ' + a.music.note : ''}</div>}{a.why && <div className="meta" style={cdMeta}>{a.why}</div>}</div>;
   if (k === 'caption') return <div><div data-cd-caption style={{ whiteSpace: 'pre-wrap' }}>{a.text}</div><div className="meta" style={cdMeta}>{(a.hashtags || []).map(h => '#' + String(h).replace(/^#/, '')).join(' ')}{(a.keywords || []).length ? ' · Keywords: ' + a.keywords.join(', ') : ''}{a.cta ? ' · CTA: ' + a.cta : ''}</div></div>;
-  if (k === 'direction') return v && !v.skip ? <div><div><b>Inszenierung:</b> {v.staging}</div>{v.hookChange && <div style={{ color: LAB_PROV_COL.abgeleitet }}><b>Abweichender Einstieg:</b> {v.hookChange}</div>}<CdShots v={v} /></div> : <div className="meta" style={cdMeta}>{v && v.skip ? 'ENHANCED entfällt: ' + v.skip : '–'}</div>;
-  if (k === 'plan') return v && !v.skip ? <div><div className="meta" style={cdMeta}>{v.level} · geschätzt {(v.minutes || []).join('–')} Min. Gesamtaufwand{v.deviation ? ' · Abweichung von der gewählten Stufe' : ''}</div>
-    <div><b>Equipment:</b> {(v.equipment || []).map(e => e.item + ' (' + e.use + ')').join(', ') || '–'}</div><div><b>Drehort:</b> {v.location}{v.setup ? ' · Setup ' + v.setup : ''}</div>
-    <div><b>Anweisung:</b><ol style={{ margin: '2px 0 2px 18px', padding: 0 }}>{(v.steps || []).map((s, i) => <li key={i}>{s}</li>)}</ol></div>
-    {(v.shootOrder || []).length > 0 && <div><b>Drehreihenfolge:</b> {v.shootOrder.join(' → ')}</div>}{(v.editOrder || []).length > 0 && <div><b>Schnittreihenfolge:</b> {v.editOrder.join(' → ')}</div>}</div> : <div className="meta" style={cdMeta}>–</div>;
   return <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{JSON.stringify(a, null, 1)}</pre>;
 }
 // Acht fachliche Bereiche → Speicherbereiche; Regie und Kamera sowie Produktionsplan gehören zur gewählten Variante

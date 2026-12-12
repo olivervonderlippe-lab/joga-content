@@ -180,7 +180,7 @@ const CD = (() => {
         if (!it) P('Zusätzliches Equipment erforderlich: ' + g.item, 'Zusätzliches Equipment erforderlich');
         else if (it.status === 'unbestätigt' || it.ok === false) P('Im Profil unbestätigt: ' + it.name, 'Zusätzliches Equipment erforderlich');
         else { if (/slider/i.test(it.name + ' ' + (it.alias || ''))) slider = true; if (it.kind === 'Stativ') stand = true; if (it.safety) drone = true;
-          if (!usesCover(it, g.use)) P('Konkrete Anwendung praktisch bestätigen: ' + it.name + ' – ' + (g.use || 'Einsatz'), 'Konkrete Anwendung praktisch bestätigen'); } });
+          if (!usesCover(it, g.use)) P(it.name + ' – ' + (g.use || 'Einsatz'), 'Konkrete Anwendung praktisch bestätigen'); } });
       if (slider) P('Mechanische Kompatibilität und Stabilität bestätigen: Slider, Kamera' + (stand ? ', Stativ' : '') + ' und Zubehör', 'Mechanische Kompatibilität bestätigen');
       if (drone) { P('Sicherheitsbedingungen bestätigen (Drohne): Abstand, Raum, Hinderniserkennung', 'Sicherheitsbedingungen bestätigen');
         const during = (v.shots || []).some(s => /drohne|neo/i.test(s.camera || '') && String(s.action || '').trim() && !/testflug|ohne person|leer|vor der bewegung|nach der bewegung/i.test(s.action + ' ' + s.movement));
