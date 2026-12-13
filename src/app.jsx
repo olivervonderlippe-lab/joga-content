@@ -7100,6 +7100,22 @@ function App() {
     return () => { window.removeEventListener('online', on); window.removeEventListener('beforeunload', leave); window.removeEventListener('storage', other); };
   }, []);
   const retrySave = () => { if (blocked.current === 'nichtgeladen') { if (!pending.current) return load(); blocked.current = null; } retryN.current = 0; saveNow(); };
+  // PR 2: Vor einem kostenpflichtigen Auftrag muss der Server die Auftragsreferenz bestätigt haben. Wartet, bis der Zustand die Referenz
+  // enthält (pred), speichert sofort und meldet 'ok' erst, wenn genau dieser Stand vom Server bestätigt ist. Sonst ein Grund; dann startet nichts.
+  const ensureSaved = async (pred, ms = 20000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const st = stateRef.current;
+      if (st && pred(st)) {
+        if (blocked.current) return 'Speichern blockiert (' + blocked.current + ')';
+        if (!pending.current && !inflight.current) return 'ok';
+        if (!inflight.current) { const r = await saveNow(); if (r === 'ok' && !pending.current && pred(stateRef.current)) return 'ok'; if (r === 'conflict' || r === 'toolarge') return r === 'conflict' ? 'Konflikt' : 'Dokument zu groß'; if (r === 'error') return 'Serverfehler beim Speichern'; }
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+    return 'keine Serverbestätigung nach ' + Math.round(ms / 1000) + ' Sek.';
+  };
+  window.__jogaEnsureSaved = ensureSaved;
   const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
   // Konflikt lösen – nur ausdrücklich: Serverstand übernehmen (eigene ungespeicherte Änderungen verwerfen) oder eigenen Stand bewusst darüberschreiben
   const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); info({ conflict: null }); load(); };

@@ -47,7 +47,7 @@ async def main():
         ok('   genau ein KI-Auftrag', await count(A)==1, await count(A))
         ok('Ergebnis: Titel, Zusammenfassung mit Video- und Trainingsdauer, Grundidee', 'Training' in await A.locator('[data-ce-summary]').inner_text() and await A.locator('[data-ce-idea]').first.count()==1)
         q=await A.locator('[data-ce-quality]').inner_text()
-        ok('Drei getrennte Qualitätsebenen: technisch, kreativ (nicht unabhängig), redaktionell', 'Technische Gültigkeit' in q and 'noch nicht unabhängig' in q and 'Redaktionelle Auswahl: offen' in q, q.replace('\n',' | ')[:200])
+        ok('Drei getrennte Qualitätsebenen: technisch, kreativ (nicht unabhängig), redaktionell', 'Technische Gültigkeit' in q and 'nicht unabhängig' in q and 'Redaktionelle Auswahl: offen' in q, q.replace('\n',' | ')[:200])
         ok('Sechs vertiefende Bereiche', await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-sec]').count()==6)
         await A.locator('[data-ce-sec="bewegung"] summary').first.click()
         ok('Bewegungsbereich zeigt die unveränderte Sequenz aus dem Snapshot', await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-snap]').count()==1 and 'unverändert' in await A.locator('[data-ce-concept] > [data-ce-idea] [data-ce-snap]').inner_text())
@@ -56,7 +56,7 @@ async def main():
         d=await srvdoc(A)
         ok('Server: Konzept, Index und ein Snapshot gespeichert, als Test markiert', len(d.get('labConcepts',[]))==1 and len(d.get('labConceptIndex',[]))==1 and len(d.get('labMoveSnaps',{}))==1 and d['labConcepts'][0].get('env')=='test' and d['labConceptIndex'][0].get('env')=='test')
         cpt=d['labConcepts'][0]
-        ok('   Versionen beider Engines und Größe erfasst', cpt['versions']['ce'].startswith('CE1-a+') and cpt['versions']['movement']==await A.evaluate('LABI.ENGINE_VERSION') and cpt['versions']['ce']=='CE1-a+c6aea804' and cpt['bytes']>2000, cpt['versions'])
+        ok('   Versionen beider Engines und Größe erfasst', cpt['versions']['ce'].startswith('CE2-a+') and cpt['versions']['movement']==await A.evaluate('LABI.ENGINE_VERSION') and cpt['versions']['ce']==await A.evaluate('CE.VERSION') and cpt['bytes']>2000, cpt['versions'])
         ok('   Präferenz bleibt Präferenz (keine Prüfregel)', cpt['params']['soft']==[['Tonalität','Ruhig']] and cpt['params']['hard']==[['Format', {'F':'Mini Flow','M':'Daily Moves','S':'Daily Stretch'}[cpt['params']['format']]]])
         # Redaktion
         await A.locator('[data-ce-pick="C"] button').click(); await A.wait_for_timeout(400)

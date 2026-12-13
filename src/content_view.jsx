@@ -21,6 +21,8 @@ async function cePoll(jobId, type, opts = {}) {
     if (rec.status === 'done') return { json: rec.json, usage: rec.usage, usageParts: rec.usageParts, truncRetry: !!rec.truncRetry, ms: rec.ms };
     if (rec.status === 'error') throw new LabError({ ...rec, type: type || rec.type });
     if (rec.status === 'pending' && opts.startWait && Date.now() - t0 > opts.startWait) throw new LabError({ status: 'error', stage: 'start', type, error: 'Hintergrundfunktion hat nach ' + Math.round(opts.startWait / 1000) + ' Sek. nicht begonnen' });
+    // PR 2: Bei der Wiederaufnahme kennt der Server den Auftrag nicht → Status unklar (nie als „nie gestartet“ gewertet, kein automatischer Neustart)
+    if (rec.status === 'pending' && opts.unknownAfter && Date.now() - t0 > opts.unknownAfter) throw new LabError({ status: 'error', stage: 'unbekannt', type, error: 'Der Server kennt den Auftrag (noch) nicht. Er wurde möglicherweise nie gestartet. „Fortsetzen“ fragt erneut ab; ein neuer Auftrag entsteht nur über „Erneut versuchen“.' });
   }
   throw new LabError({ status: 'error', stage: 'zeit', type, error: 'Keine Antwort nach ' + Math.round(limit / 1000) + ' Sek. Der Auftrag kann auf dem Server noch fertig werden; „Ergebnis erneut abfragen“ startet keinen neuen Auftrag.' });
 }
@@ -37,6 +39,12 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState(null), [openId, setOpenId] = useState(null);
   const active = useRef({}); // Läufe, die dieser Tab gerade ausführt
   const save = ceSaver(update);
+  // PR 2: synchroner Datensatz-Speicher für Ausarbeitungen (Ablauf und Bearbeitung über dieselbe patch-Funktion)
+  const mirror = useRef({}), stRef = useRef(state); stRef.current = state;
+  const store = cdStore(mirror, stRef, save);
+  useEffect(() => { Object.keys(mirror.current).forEach(id => { if (!active.current[id]) delete mirror.current[id]; }); }, [state]);
+  const runDev = (recId) => async (fn) => { if (busy) return; setBusy(true); setErr(null); active.current[recId] = true;
+    try { const r = await fn(cdDeps(store)); if (r && r.error) setErr(r.error); return r; } catch (e) { setErr(e.message); } finally { delete active.current[recId]; setBusy(false); } };
   const concepts = state.labConcepts || [];
   const runs = CE.runsOf(state).slice(0, 12);
   const used = {}; (state.labConceptIndex || []).forEach(x => { if (x.seq) used[x.seq] = (used[x.seq] || 0) + 1; });
@@ -88,11 +96,12 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
     {stuck.length > 0 && <div className="card slim" data-ce-stuck style={{ marginTop: 8, borderColor: LAB_PROV_COL.abgeleitet }}><b>Unterbrochene Läufe</b>
       {stuck.map(c => <div key={c.id} className="row between" style={{ margin: '4px 0', fontSize: 13 }}><span>{(c.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[c.params.start]} · {c.status === 'läuft' ? 'KI-Auftrag gestartet, Ergebnis noch nicht abgeholt' : 'Abfrage abgebrochen'}</span>
         <span data-ce-resume><Btn small disabled={busy} onClick={() => resume(c)}>{c.status === 'läuft' ? 'Fortsetzen' : 'Ergebnis erneut abfragen'}</Btn></span></div>)}</div>}
-    {cur && <CeConcept c={cur} state={state} update={update} busy={busy} onAgain={(runId) => go('gezielt', { start: 'bewegung', runId, prefs: {}, wish: '' })} onRetry={() => resume(cur)} />}
+    <CdProfile state={state} update={update} />
+    {cur && <CeConcept c={cur} state={state} update={update} store={store} runDev={runDev(cur.id)} busy={busy} onAgain={(runId) => go('gezielt', { start: 'bewegung', runId, prefs: {}, wish: '' })} onRetry={() => resume(cur)} />}
     {concepts.length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-ce-list><summary><b>Bisherige Konzeptläufe ({concepts.length}, volle Details)</b></summary>
       {concepts.map(c => { const I = CE.ideaOf(c) || {}; return <div key={c.id} data-ce-item={c.id} onClick={() => setOpenId(c.id)} style={{ cursor: 'pointer', fontSize: 13, marginTop: 4, fontWeight: c.id === openId ? 700 : 400 }}>
-        {(c.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[c.params.start]} · {I.title || '–'} · {c.status} · {((c.quality || {}).editorial || {}).status} · {lpSec(c.totalMs)} · {lpCt(c.totalCost || 0)}</div>; })}</details>}
-    <div className="meta" data-ce-storage style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Speicher: {st.concepts} Konzeptläufe mit vollen Details ({ceKb(st.conceptBytes)}) · Index {st.index} Einträge ({ceKb(st.indexBytes)}) · {st.snaps} Bewegungs-Snapshots ({ceKb(st.snapBytes)}){st.indexOnly ? ' · ' + st.indexOnly + ' ältere, nicht gespeicherte Läufe nur noch im Index' : ''}. Volle Details: gespeicherte und ausgewählte Konzepte immer, sonst die neuesten {CE.FULL_UNSAVED}. Content Engine {CE.VERSION}.</div>
+        {(c.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[c.params.start]} · {I.title || '–'} · {c.status} · {((c.quality || {}).editorial || {}).status} · {lpSec(c.totalMs)} · {lpCt(c.totalCost || 0)}{(c.devs || []).length ? ' · ' + c.devs.length + ' Ausarbeitung' + (c.devs.length > 1 ? 'en' : '') : ''}</div>; })}</details>}
+    <div className="meta" data-ce-storage style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Speicher: {st.concepts} Konzeptläufe mit vollen Details ({ceKb(st.conceptBytes)}) · Index {st.index} Einträge ({ceKb(st.indexBytes)}) · {st.snaps} Bewegungs-Snapshots ({ceKb(st.snapBytes)}){st.indexOnly ? ' · ' + st.indexOnly + ' ältere, nicht gespeicherte Läufe nur noch im Index' : ''}{st.devs ? ' · ' + st.devs + ' Ausarbeitungen mit ' + st.versions + ' Versionen (' + ceKb(st.devBytes) + ')' : ''}. Volle Details: gespeicherte und ausgewählte Konzepte immer, sonst die neuesten {CE.FULL_UNSAVED}. Content Engine {CE.VERSION}.</div>
   </div>;
 }
 
@@ -123,10 +132,10 @@ function CeIdea({ I, c, state, compact }) {
       <details style={{ marginTop: 4 }} data-ce-sec="plan"><summary><b>4 · Dreh- und Schnittplan</b></summary><div style={{ fontSize: 13 }}>
         <div>Aufwand: {I.effort}{I.effortNote ? ' – ' + I.effortNote : ''}</div><div>Equipment: {(I.equipment || []).join(', ') || '–'} · Requisiten: {(I.props || []).join(', ') || '–'}</div>
         {I.production && <div data-ce-production><b>Voraussetzungen:</b> {(I.production.needs || []).join(', ') || '–'}{I.production.note ? ' – ' + I.production.note : ''}{I.production.alternative ? <div><b>Realistische Alternative:</b> {I.production.alternative}</div> : null}</div>}
-        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der vollständige Dreh- und Schnittplan mit Zeitachse entsteht beim Weiterentwickeln (PR 2).</div></div></details>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der vollständige Dreh- und Schnittplan entsteht mit „Konzept ausarbeiten“.</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="text"><summary><b>5 · Text und Gestaltung</b></summary><div style={{ fontSize: 13 }}>
         <div data-ce-keytexts><b>Tragende Texte:</b> {(I.keyTexts || []).length ? (I.keyTexts || []).map((k, i) => <div key={i}>{k.role}{k.when ? ' (' + k.when + ')' : ''}: „{k.text}“{(chk.textStatus || [])[i] ? <span data-ce-textstatus style={{ color: LAB_PROV_COL.abgeleitet }}> · {chk.textStatus[i]}</span> : null}</div>) : (I.textHook ? '„' + I.textHook + '“' : 'keine (Idee ohne Sprache und Text)')}</div>
-        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Caption, Overlays und Cover folgen mit dem vollständigen Konzept (PR 2).</div></div></details>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Caption, Overlays und Cover entstehen mit „Konzept ausarbeiten“.</div></div></details>
       <details style={{ marginTop: 4 }} data-ce-sec="pruefung"><summary><b>6 · Qualitätsprüfung</b></summary><div style={{ fontSize: 13 }}>
         <div style={{ color: ceTechCol(chk.status) }}>Technisch: {chk.status}</div>
         {(chk.errors || []).map((x, i) => <div key={'e' + i} style={{ color: LAB_PROV_COL.offen }}>✗ {x}</div>)}
@@ -151,9 +160,9 @@ function CeNeed({ need }) {
     <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Der Movement-Lauf für diese Richtung folgt mit PR 3. Harte Anforderungen werden nie stillschweigend zu Wünschen.</div></div>;
 }
 
-function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
+function CeConcept({ c, state, update, store, runDev, busy, onAgain, onRetry }) {
   const I = CE.ideaOf(c), q = c.quality || {}, ed = (q.editorial || {}).status || 'offen';
-  const set = (fn) => update(s => CE.store(s, fn((s.labConcepts || []).find(x => x.id === c.id) || c)));
+  const set = (fn) => store ? store.patch(c.id, fn) : update(s => CE.store(s, fn((s.labConcepts || []).find(x => x.id === c.id) || c)));
   const now = () => new Date().toISOString();
   const snap = c.moveRef ? ((state.labMoveSnaps || {})[c.moveRef.snap] || CE.snapFor(state, c.moveRef.runId)) : null;
   return <div className="card" data-ce-concept={c.id} style={{ marginTop: 8 }}>
@@ -164,7 +173,7 @@ function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
       <div className="meta" data-ce-summary style={{ textTransform: 'none', letterSpacing: 0 }}>{ceList([CE.FORMATS[I.format], I.goal + (I.goal2 ? ' + ' + I.goal2 : ''), 'Video ' + I.videoSec + ' Sek.', snap ? 'Training ' + CE.fmtSec(snap.trainSec) : null, 'Aufwand ' + I.effort, CE_START_NAME[c.params.start]])}</div>
       <div data-ce-quality style={{ fontSize: 13, marginTop: 4 }}>
         <div data-ce-q-tech style={{ color: ceTechCol((q.tech || {}).status) }}>Technische Gültigkeit: {(q.tech || {}).status}{(q.tech || {}).errors && q.tech.errors.length ? ' (' + q.tech.errors.length + ' Fehler)' : ''}{(q.tech || {}).hints && q.tech.hints.length ? ' · ' + q.tech.hints.length + ' Hinweise' : ''}</div>
-        <div data-ce-q-creative>Kreative Qualität: noch nicht unabhängig geprüft (folgt mit PR 2). KI-Auswahlbegründung: {(q.creative || {}).why}</div>
+        <div data-ce-q-creative>Kreative Qualität der Ideenauswahl: Vorauswahl der Exploration, nicht unabhängig geprüft; das unabhängige Review erfolgt mit der Ausarbeitung. KI-Auswahlbegründung: {(q.creative || {}).why}</div>
         {c.selection && c.selection.patternNote && <div data-ce-patternnote>Häufiges Muster, Begründung der KI: {c.selection.patternNote}</div>}
         {c.selection && (c.selection.comparison || []).length > 0 && <details data-ce-comparison><summary className="meta">Vergleichende Beurteilung der KI (Vorauswahl, keine endgültige kreative Auswahl)</summary>
           {c.selection.comparison.map(x => <div key={x.key}><b>{x.key}</b> · Stärken: {x.strengths} · Schwächen: {x.weaknesses} · Aufwand: {x.effort}</div>)}</details>}
@@ -191,10 +200,10 @@ function CeConcept({ c, state, update, busy, onAgain, onRetry }) {
           {ed === 'verworfen' ? <span data-ce-undiscard><Btn small onClick={() => set(r => CE.setEditorial(r, 'offen', now()))}>Verwerfen aufheben</Btn></span>
             : <span data-ce-discard><Btn small onClick={() => set(r => CE.setEditorial(r, 'verworfen', now()))}>Verwerfen</Btn></span>}
           {c.moveRef && <span data-ce-again><Btn small disabled={busy} onClick={() => onAgain(c.moveRef.runId)}>Neue Interpretation derselben Bewegung</Btn></span>}
-          <Btn small disabled>Konzept weiterentwickeln (PR 2)</Btn>
         </div>
-        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Gespeicherte Konzepte bleiben dauerhaft vollständig erhalten. Produktionsübernahme folgt mit dem vollständigen Konzept.</div>
+        <div className="meta" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 4 }}>Gespeicherte und ausgearbeitete Konzepte bleiben dauerhaft vollständig erhalten. Produktionsübernahme folgt mit PR 4.</div>
       </div>
+      {store && c.status === 'fertig' && <CdPanel c={c} state={state} store={store} runDev={runDev} busy={busy} />}
     </>}
     <details style={{ marginTop: 10 }} data-ce-tech><summary className="meta">Technische Details: Stufen, Kosten {lpCt(c.totalCost || 0)}, Laufzeit {lpSec(c.totalMs)}, Größe {ceKb(c.bytes)}, Versionen</summary>
       <div style={{ fontSize: 13 }}>

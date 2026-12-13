@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildBackup, verifyBackup, DATA_VERSION } from '../netlify/lib/backup.mjs';
-import { cePrompt, CE_SCHEMAS, ceCheckSchema, runContent, CE_BRAND, CE_RULES, CE_MODEL } from '../netlify/lib/content-ai.mjs';
+import { cePrompt, CE_SCHEMAS, ceCheckSchema, runContent, CE_BRAND, CE_RULES, CE_MODEL, CE_DEV_RULES, CE_REVIEW_RULES, ceAccept, CE_NO_AUTO_RETRY } from '../netlify/lib/content-ai.mjs';
 
 let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
 const stub = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_explore_stub.json', import.meta.url), 'utf8'));
@@ -58,5 +58,81 @@ await t('Backup und Restore enthalten Konzepte, Konzeptindex und Bewegungs-Snaps
   const raw = JSON.stringify(doc); const b = buildBackup({ raw, entry: { etag: 'e', metadata: { rev: 3 } }, env: 'test', kind: 'manual', now: new Date('2026-12-09T20:00:00Z'), app: {} });
   const v = verifyBackup(b.body, { dataVersion: DATA_VERSION }); assert.equal(v.ok, true, v.errors.join('; ')); assert.equal(v.raw, raw);
   assert.deepEqual(v.doc.labConcepts, doc.labConcepts); assert.deepEqual(v.doc.labConceptIndex, doc.labConceptIndex); assert.deepEqual(v.doc.labMoveSnaps, doc.labMoveSnaps);
+});
+await t('Abnahme T2b: ENHANCED darf ohne Einstellungen entfallen, optionale Gestaltungsfelder dürfen null sein', () => {
+  const dev = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  assert.deepEqual(ceCheckSchema(dev, CE_SCHEMAS.ceDevelop, 'd'), []);
+  const x = JSON.parse(JSON.stringify(dev)); x.enhanced = { ...x.enhanced, shots: [], skip: 'Kein Mehrwert gegenüber MINIMAL' }; x.visual = { ...x.visual, color: null, typography: null };
+  assert.deepEqual(ceCheckSchema(x, CE_SCHEMAS.ceDevelop, 'd'), []);
+  const z = JSON.parse(JSON.stringify(dev)); z.enhanced = { ...z.enhanced, staging: null, light: null, location: null, minutes: [] }; z.visual.color = null;
+  assert.ok(ceCheckSchema(z, CE_SCHEMAS.ceDevelop, 'd').every(e => !/visual/.test(e)), 'optionales null ist erlaubt');
+  const m = JSON.parse(JSON.stringify(dev)); delete m.minimal.minutes; assert.deepEqual(ceCheckSchema(m, CE_SCHEMAS.ceDevelop, 'd'), [], 'Abnahme T4: fehlende Aufwandsschätzung verwirft das Ergebnis nicht');
+  const y = JSON.parse(JSON.stringify(dev)); y.minimal.shots = []; assert.ok(ceCheckSchema(y, CE_SCHEMAS.ceDevelop, 'd').some(e => /minimal.shots: mindestens 1/.test(e)), 'MINIMAL braucht weiter Einstellungen');
+});
+await t('Abnahme T3: begründet entfallenes ENHANCED mit null-Feldern wird angenommen und auf die Begründung reduziert', async () => {
+  const dev = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  dev.enhanced = { skip: 'Kein Mehrwert gegenüber MINIMAL', staging: null, light: null, location: null, shots: [], minutes: [] };
+  const rep = (j) => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input: j }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'tool_use' }) });
+  const r = await runContent('ceDevelop', {}, { key: 'k', fetchImpl: async () => rep(dev) });
+  assert.equal(r.status, 'done', r.error); assert.deepEqual(r.json.enhanced, { skip: 'Kein Mehrwert gegenüber MINIMAL' });
+});
+await t('Abnahme PR 2: Schema-Regressionsmatrix – nur tragende Abweichungen verwerfen, Nebenabweichungen werden ausgewiesen', async () => {
+  const D = () => JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  const R = () => JSON.parse(fs.readFileSync(new URL('./fixtures/ce_review_stub.json', import.meta.url), 'utf8'));
+  const rep = (j) => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input: j }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'tool_use' }) });
+  const run = async (type, j) => runContent(type, {}, { key: 'k', fetchImpl: async () => rep(j) });
+  let r = await run('ceDevelop', D()); assert.equal(r.status, 'done'); assert.equal(r.json.schemaNotes, undefined, 'vollständige Varianten: keine Notizen');
+  const cases = [
+    ['ENHANCED begründet entfallen, Restfelder null', (d) => { d.enhanced = { skip: 'kein Mehrwert', staging: null, level: null, shots: null }; }, 'done'],
+    ['ENHANCED begründet entfallen, nur Begründung', (d) => { d.enhanced = { skip: 'kein Mehrwert' }; }, 'done'],
+    ['ENHANCED null', (d) => { d.enhanced = null; }, 'done'],
+    ['Aufwandsschätzung fehlt (Hinweis in der Prüfung)', (d) => { delete d.minimal.minutes; }, 'done'],
+    ['sechs Hashtags', (d) => { d.caption.hashtags = ['a', 'b', 'c', 'd', 'e', 'f']; }, 'done', /hashtags/],
+    ['unbekannte Voraussetzungsart', (d) => { d.minimal.prerequisites = [{ text: 'x', kind: 'Sonstiges' }]; }, 'done', /prerequisites/],
+    ['Einstellung ohne Position', (d) => { delete d.minimal.shots[0].position; }, 'done', /position/],
+    ['optionale Gestaltungsfelder null', (d) => { d.visual.color = null; d.visual.typography = null; d.dramaturgy.note = null; }, 'done'],
+    ['Ziel ungültig', (d) => { d.concept.goal = 'LEARN'; }, 'error'],
+    ['Leitidee fehlt', (d) => { delete d.concept.lead; }, 'error'],
+    ['MINIMAL ohne Einstellungen', (d) => { d.minimal.shots = []; }, 'error'],
+    ['Typfehler Objekt statt Text', (d) => { d.visual.light = { a: 1 }; }, 'error'],
+    ['Stufe ungültig', (d) => { d.minimal.level = 'MEGA'; }, 'error'],
+  ];
+  for (const [name, mut, want, note] of cases) { const d = D(); mut(d); r = await run('ceDevelop', d); assert.equal(r.status, want, name + ': ' + (r.error || ''));
+    if (note) assert.ok((r.json.schemaNotes || []).some(x => note.test(x)), name + ': Notiz'); if (want === 'error') assert.ok(r.input, name + ': Rohantwort vollständig im Auftrag'); }
+  r = await run('ceReview', R()); assert.equal(r.status, 'done');
+  let v = R(); v.strengths = ['a', 'b', 'c', 'd', 'e']; r = await run('ceReview', v); assert.equal(r.status, 'done'); assert.ok(r.json.schemaNotes.some(x => /strengths/.test(x)));
+  v = R(); v.verdict = 'super'; r = await run('ceReview', v); assert.equal(r.status, 'error');
+  v = R(); delete v.suggestions; r = await run('ceReview', v); assert.equal(r.status, 'error');
+  const e = JSON.parse(JSON.stringify(stub)); e.ideas[0].goal = 'LEARN'; r = await runContent('ceExplore', {}, { key: 'k', fetchImpl: async () => rep(e) }); assert.equal(r.status, 'error', 'Exploration (PR 1) bleibt streng');
+});
+await t('Korrekturauftrag 15: Creative Development ohne automatische zweite kostenpflichtige Anfrage bei Abschneiden; Rohantwort bleibt; Exploration unverändert', async () => {
+  const D = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  for (const type of ['ceDevelop', 'ceReview']) { let n = 0;
+    const r = await runContent(type, {}, { key: 'k', fetchImpl: async () => { n++; return { ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'tool_use', name: 'ergebnis', input: { concept: D.concept } }], usage: { input_tokens: 10, output_tokens: 16000 }, stop_reason: 'max_tokens' }) }; } });
+    assert.equal(n, 1, type + ': genau eine Anfrage'); assert.equal(r.stage, 'abgeschnitten'); assert.ok(r.retryOffered); assert.ok(r.input && r.input.concept, 'Rohantwort erhalten'); assert.ok(!r.truncRetry); }
+  assert.deepEqual(CE_NO_AUTO_RETRY, ['ceDevelop', 'ceReview']);
+  let n = 0; await runContent('ceExplore', {}, { key: 'k', fetchImpl: async () => { n++; return { ok: true, status: 200, text: async () => JSON.stringify({ content: [], usage: {}, stop_reason: 'max_tokens' }) }; } });
+  assert.equal(n, 2, 'Exploration (PR 1): Verhalten unverändert');
+});
+await t('Korrekturauftrag: Annahme ohne KI (ceAccept) – gleiche Regeln wie beim Aufruf', () => {
+  const D = JSON.parse(fs.readFileSync(new URL('./fixtures/ce_develop_stub.json', import.meta.url), 'utf8'));
+  assert.equal(ceAccept('ceDevelop', D).status, 'done'); const b = JSON.parse(JSON.stringify(D)); delete b.concept.lead; const r = ceAccept('ceDevelop', b); assert.equal(r.status, 'error'); assert.ok(r.input, 'Rohantwort im Fehlerdatensatz');
+  const e = JSON.parse(JSON.stringify(D)); e.enhanced = { skip: 'kein Mehrwert', staging: null }; assert.deepEqual(ceAccept('ceDevelop', e).json.enhanced, { skip: 'kein Mehrwert' });
+});
+await t('Korrekturauftrag 1–11: Arbeitsregeln und Schemas enthalten die verbindlichen Präzisierungen', () => {
+  ['Think like a Creative Director. Produce like a Creator.', 'QUICK beschreibt den Produktionsaufwand, nicht die kreative Ambition', 'kein Standard', 'doseItems', 'videoVsTraining', 'Die Caption darf ergänzen, aber nie ersetzen', 'doseHow',
+    'Tageslicht, ein iPhone und ein statisches Stativ', 'Eine zusätzliche Kamera allein ist kein Mehrwert', 'keine Synonyme für QUICK und SIGNATURE', 'tatsächliche Aufnahmedauer', 'operator', 'Oliver ist eine One-Man-Show',
+    'DJI Pocket 3', 'Erfinde keine persönlichen Tatsachen', 'goalConflict', 'Keine erfundenen Links', 'volle Länge'].forEach(x => assert.ok(CE_DEV_RULES.includes(x), x));
+  ['techFindings', 'Technische Sperren hebst du nie auf', 'handwerklich sauber, kreativ interessant, eigenständig, außergewöhnlich', 'Eine gut formulierte Ausarbeitung ist nicht automatisch eine gute Idee', 'alternativeCheck', 'erfundene Links',
+    'kein schwerer Fehler', 'Movement Requirements sind keine Zeitangaben', 'ohne vorherige Folgen verständlich'].forEach(x => assert.ok(CE_REVIEW_RULES.includes(x), x));
+  const dv = CE_SCHEMAS.ceDevelop.properties; assert.ok(dv.language.properties.doseItems && dv.language.properties.doseInfo.properties.trainingSec && dv.minimal.properties.doseHow && dv.minimal.properties.recording && dv.minimal.properties.shots.items.properties.operator);
+  assert.ok(dv.claims.items.properties.kind.enum.includes('Volle Länge') && dv.claims.items.properties.kind.enum.includes('Videodauer'));
+  const rv = CE_SCHEMAS.ceReview.properties; assert.ok(rv.level && rv.techFindings && rv.solo && rv.doCheck && rv.alternativeCheck); assert.equal(rv.criteria.items.properties.name.enum.length, 10);
+  const alt = cePrompt('ceDevelop', { mode: 'alternative', previous: { title: 'X' }, idea: {} }); assert.match(alt, /Inszenierungsvariante ≠ Produktionsvariante/); assert.match(alt, /substanziell/);
+  const fam = cePrompt('ceDevelop', { mode: 'family', source: { title: 'X' }, idea: {} }); assert.match(fam, /ohne Kenntnis vorheriger Folgen/); assert.match(fam, /totalEffort/);
+  const doP = cePrompt('ceDevelop', { mode: 'develop', idea: { goal: 'THINK', goal2: 'DO' } }); assert.match(doP, /DO-Regeln gelten verbindlich/);
+  const rp = cePrompt('ceReview', { devKind: 'alternative', source: { title: 'Vorlage' }, idea: {}, concept: {}, tech: {} }); assert.match(rp, /Vorlage, zu der dieses Konzept eine kreative Alternative/); assert.match(rp, /kein vorgegebenes Urteil/);
+  const ap = cePrompt('ceDevelop', { mode: 'apply', targets: ['language'], protectedAreas: ['enhanced'], excluded: ['enhanced'], incomplete: ['s3 (ohne ENHANCED)'], suggestions: ['x'], concept: {}, idea: {} });
+  assert.match(ap, /ausdrücklich ausgeschlossen: ENHANCED/); assert.match(ap, /nicht vollständig umsetzbar: s3/);
 });
 console.log(pass + ' Content-KI-Tests bestanden');
