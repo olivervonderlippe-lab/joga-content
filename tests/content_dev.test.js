@@ -507,6 +507,9 @@ await t('Korrekturrunde 2/8 / E5: Einzelmangel behoben, andere offen – getrenn
   const rs = CD.revisionStatus(dev, 2); assert.deepEqual(rs.fixed.map(f => f.key.split('|')[1]), ['do.step#2', 'do.step#6']); assert.equal(rs.remaining.length, 1); assert.ok(/Trainingsdauer/.test(rs.remaining[0].text));
   assert.ok(rs.reviewPending && rs.reviewOf === 1 && rs.techDone && rs.sameEngine, 'Review der neuen Version steht aus, vorhandenes Review gehört zu V1');
   assert.equal(CD.creativeOf(dev, 2).of, 1);
+  // Damals behobener Befund, den der aktuelle Prüfer (geänderte Regel „je Seite“) auch in V1 nicht mehr meldet → als Regeländerung gekennzeichnet
+  const dv = J(dev); dv.versions[0].tech = t2; dv.versions[1].meta = { revisionCheck: { fixed: [t1.errors[0]], remaining: [t1.errors[1]], added: [] } };
+  const rs2 = CD.revisionStatus(dv, 2); assert.equal(rs2.fixed.length, 0); assert.equal(rs2.ruleChanged.length, 1);
   // Review der neuen Version sagt „DO erfüllt“, Prüfung meldet weiterhin die Trainingsdauer → Konflikt sichtbar, Review unverändert
   const v2 = J(dev.versions[1]); v2.review = { verdict: 'überzeugend', doCheck: { fulfilled: 'erfüllt' } }; const k = CD.reviewConflicts(v2); assert.equal(k.length, 1); assert.ok(/nicht als vollständig erfüllt/.test(k[0].text)); assert.equal(v2.review.doCheck.fulfilled, 'erfüllt');
   const v3 = J(v2); v3.tech = { errors: [], perVariant: {} }; assert.equal(CD.reviewConflicts(v3).length, 0);

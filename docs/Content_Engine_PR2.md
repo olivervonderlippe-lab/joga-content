@@ -8,7 +8,7 @@ und Implementierungsfreigabe Version 2.0 vom 12.12.2026. Nur Preview, keine Live
 | | vorher | nachher |
 |---|---|---|
 | Movement Engine | P1-d+2a866393 | P1-d+2a866393 (unverändert, Prüfskript und Unit-Test) |
-| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+82538300 (Korrekturauftrag, Endabnahme) → CE2-a+9489349f (finale Korrekturrunde) |
+| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+82538300 (Korrekturauftrag, Endabnahme) → CE2-a+484e3e82 (finale Korrekturrunde) |
 
 - Content-Version: `src/content_engine.js`, **neu `src/content_dev.js`**, `netlify/lib/content-ai.mjs`. Reine Darstellung
   (`src/content_view.jsx`, **neu `src/content_dev_view.jsx`**) ist nicht im Hash.
@@ -186,7 +186,8 @@ Leitsatz „Think like a Creative Director. Produce like a Creator.“ Alle zwö
   Ein umformulierter, weiter bestehender Mangel erscheint nie als korrigiert. Historische Reviews und Befunde bleiben unverändert.
 - **Revision** (`revisionStatus`, Anzeige `data-cd-revstatus`): neue Version vorhanden, technische Nachprüfung (Basis mit demselben
   Prüfer), behoben / weiterhin offen / neu (live, über stabile Befundarten), Stand zum Zeitpunkt der Revision, Review der neuen Version
-  ausstehend. Kein automatisches kostenpflichtiges Review. Ein Review der Vorgängerversion erscheint nur zugeklappt als solches.
+  ausstehend. Meldet der aktuelle Prüfer einen damals behobenen Befund auch in der Basis nicht mehr (geänderte Regel, z. B. „je Seite“
+  in E2 V1), wird das als Regeländerung gekennzeichnet, nicht als Behebung. Kein automatisches kostenpflichtiges Review. Ein Review der Vorgängerversion erscheint nur zugeklappt als solches.
 - **Versionsnotiz** (`noteCheck`): verbindlich ist das automatische Änderungsprotokoll. Deterministisch geprüft: genannte Bereiche gegen
   den Feldvergleich, „unverändert/bleibt“-Aussagen, Zeitangaben gegen tatsächlich vorkommende Zeiten, genannte Geräte gegen das
   Equipment. Inhaltliche Freitext-Aussagen werden ausdrücklich als ohne KI nicht zuverlässig prüfbar gekennzeichnet (Abnahme E3).

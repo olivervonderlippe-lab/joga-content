@@ -448,8 +448,11 @@ const CD = (() => {
   function revisionStatus(dev, n) {
     const v = verOf(dev, n); if (!v || v.base == null) return null; const b = verOf(dev, v.base); if (!b) return null;
     const c = compareFindings(b.tech, v.tech), cr = creativeOf(dev, n), sameEngine = !!(b.tech && v.tech && b.tech.engine === v.tech.engine);
+    // Zum Zeitpunkt der Revision behobene Befunde, die der aktuelle Prüfer auch in der Basis nicht mehr meldet (geänderte Regel, z. B. „je Seite“)
+    const at = (v.meta || {}).revisionCheck || null, baseKeys = new Set(findingsOf(b.tech).map(f => f.key));
+    const ruleChanged = at ? (at.fixed || []).filter(tx => { const m = String(tx).match(/^(MINIMAL|ENHANCED): (.*)$/); return fkeys(m ? m[1] : 'gemeinsam', 'Fehler', m ? m[2] : tx).every(f => !baseKeys.has(f.key)); }) : [];
     return { version: n, base: v.base, by: v.by, techDone: !!v.tech, engine: (v.tech || {}).engine || null, sameEngine, fixed: c.gone, remaining: c.unchanged.concat(c.reworded), added: c.added, changed: c.changed,
-      atRevision: (v.meta || {}).revisionCheck || null, reviewOwn: !!v.review, reviewPending: !v.review, reviewOf: cr.of || null, verdict: v.review ? v.review.verdict : null };
+      atRevision: at, ruleChanged, reviewOwn: !!v.review, reviewPending: !v.review, reviewOf: cr.of || null, verdict: v.review ? v.review.verdict : null };
   }
   // Abgleich der KI-Versionsnotiz mit den tatsächlichen Daten (Korrekturrunde Abschnitt 4). Verbindlich ist das automatisch ermittelte
   // Änderungsprotokoll; die Notiz ist redaktionelle Beschreibung. Geprüft wird nur Deterministisches: genannte Bereiche gegen den Feldvergleich,
