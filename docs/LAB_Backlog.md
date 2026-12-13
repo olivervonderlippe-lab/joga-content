@@ -67,3 +67,27 @@ Die kreative und choreografische Weiterentwicklung der Movement Engine ist eine 
 | Mini Flow: unklare Funktion der Hüftbeuger-Dehnung | lp-ve2jo0a | 3 Sek. je Seite gehalten | Als gehaltene Station kaum wirksam, als Durchgangsposition nicht ausgewiesen (Review: „kaum spürbar“). |
 | Daily Stretch: teilweise anspruchsvolle Positionswechsel | lp-ru850cc | Rolle aus der Rückenlage zum Sitz, Aufrichten aus der Hocke | Vom Review benannt. |
 | Daily Moves: hoher statischer Anteil | lp-mx6rw4a | 150 von 259 Sek. gehalten (≈ 58 %): Loaded Beast 30 Sek., Tiefe Hocke 60 Sek., Horse Stance 60 Sek. | Daily Moves ist überwiegend dynamisch definiert. |
+
+## Content Engine: kreative Bandbreite (verbindliche Entwicklungsaufgabe aus der Endabnahme von PR #48, 13.12.2026)
+**Produktionsökonomie ist keine kreative Stilvorgabe.**
+
+Die Endabnahme zeigt eine zu starke Konzentration auf statische Kamera, Originalton, keine Musik, stille Bewegung und einen einzelnen
+trockenen Satz. Einzelne Konzepte überzeugen, in ihrer Gesamtheit entsteht ein wiederkehrendes Muster.
+
+- Menschliche Nahbarkeit, Solo-Produktion und geringer Aufwand dürfen nicht automatisch zu einer reduzierten Inszenierung führen.
+- Musikalische Choreografien, visueller Humor, Rhythmus, spielerische Inszenierungen, Interaktion, Mini-Sketches, Experimente,
+  überraschende Perspektiven und reine Bewegungsfaszination bleiben gleichberechtigte kreative Möglichkeiten.
+- Keine verpflichtenden Stilquoten, keine künstliche Zufallsauswahl, keine neuen starren Kreativschablonen.
+- Das Creative Review muss stärker unterscheiden zwischen einer eigenständigen Idee, einer dramaturgisch überzeugenden Idee und einem
+  tatsächlich interessanten Zuschauererlebnis.
+- Umsetzung später auf Grundlage praktischer Nutzung und gezielter Qualitätsentwicklung; in PR #48 keine Prompt-Überarbeitung und
+  keine zusätzlichen KI-Tests.
+
+## Content Engine: Speicherarchitektur (nach Abschluss von PR #48 vorzubereiten)
+Eigenständige Architekturentscheidung, nicht Teil von PR #48. Gemessen in der Endabnahme: 886,9 KB Konzeptläufe, davon 464,1 KB
+Ausarbeitungen (13 Ausarbeitungen, 12 Versionen) im 6-MB-Datenbestand; Auftragsdatensätze mit Rohantworten getrennt, unbegrenzt
+aufbewahrt, nicht im Backup (Schätzung rund 20 KB je Aufruf). Zu entscheiden: Auslagerung vollständiger Ausarbeitungen, Reviews und
+Versionshistorien; dauerhafter kompakter Index; unveränderliche Movement-Snapshots; ausgewählte, gespeicherte und produktionsrelevante
+Konzepte; getrennt gespeicherte Rohantworten; Aufbewahrungsregeln; Backup und Restore; TEST-/LIVE-Trennung; Migration und
+Rückwärtskompatibilität; Ladezeiten und Synchronisation. Keine automatische Löschung relevanter Konzepte oder Versionen.
+

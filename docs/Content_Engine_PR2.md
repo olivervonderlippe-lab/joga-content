@@ -8,7 +8,7 @@ und Implementierungsfreigabe Version 2.0 vom 12.12.2026. Nur Preview, keine Live
 | | vorher | nachher |
 |---|---|---|
 | Movement Engine | P1-d+2a866393 | P1-d+2a866393 (unverändert, Prüfskript und Unit-Test) |
-| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+82538300 (Korrekturauftrag) |
+| Content Engine | CE1-a+c6aea804 | CE2-a+608c3024 (Zwischenabnahme) → CE2-a+5b46d55c (Korrekturen 1–6) → CE2-a+82538300 (Korrekturauftrag, Endabnahme) → CE2-a+9489349f (finale Korrekturrunde) |
 
 - Content-Version: `src/content_engine.js`, **neu `src/content_dev.js`**, `netlify/lib/content-ai.mjs`. Reine Darstellung
   (`src/content_view.jsx`, **neu `src/content_dev_view.jsx`**) ist nicht im Hash.
@@ -169,6 +169,38 @@ Leitsatz „Think like a Creative Director. Produce like a Creator.“ Alle zwö
   (`POST /api/lab-job?reprocess=1`, `jobs.mjs/reprocessJob`, `CD.reprocessOp`): Kosten bleiben einmal gebucht, ursprünglicher
   Befund bleibt (`reprocessed.previous`), ein Review startet nicht automatisch. Neuer Versuch nur ausdrücklich.
 
+## Kreative Endabnahme (12./13.12.2026)
+10 bezahlte Aufrufe, 1,36 $, keine Fehlschläge (Bericht als Doc). Ergebnis: bedingte Abnahme; finale Korrekturrunde ohne KI-Aufrufe.
+
+## Finale Korrekturrunde (13.12.2026, ohne KI-Aufrufe)
+- **DO-Trainingsdauer im Video** (`check`): Bei DO als Haupt- oder Nebenziel muss die tatsächliche Trainingsdauer in einem Videoelement
+  stehen (Sprache, Voiceover, Overlay, Endcard) – mit Zeitfenster und Dauer innerhalb des Videos. Geprüft wird der Wortlaut der Elemente
+  (Zahlwörter und Rundungen wie „Fünf Minuten“ für 5,3 Min. zulässig, eine einzelne Haltezeit zählt nicht als Gesamtdauer). Caption,
+  `doseInfo.trainingSec` und rechnerisch ableitbare Haltezeiten genügen nicht. Dosierungsnachweise ohne wahrnehmbares Zeitfenster
+  zählen nicht. „45 Sek. je Seite“ deckt die Gegenseite derselben Übung ab (gleiche Übung, andere Seite, gleiche Dosierung, eindeutige
+  „je Seite“-Angabe); keine doppelten Overlays nötig.
+- **Review und DO** (`reviewConflicts`, Anzeige): Bewertet ein Review DO als „erfüllt“, während die Prüfung DO-Befunde meldet, wird
+  das sichtbar; DO gilt dann nicht als vollständig erfüllt. Das Review bleibt unverändert. Arbeitsregel des Reviews um einen Satz ergänzt.
+- **Befunde mit stabiler Art** (`findingsOf`, `compareFindings`, `reviewBasis`): Vergleich über Befundart, Bereich/Variante und
+  Schritt/Text/Einstellung statt Meldungstext. Unterschieden: unverändert, umformuliert, entfallen, neu, geänderte Bewertung.
+  Ein umformulierter, weiter bestehender Mangel erscheint nie als korrigiert. Historische Reviews und Befunde bleiben unverändert.
+- **Revision** (`revisionStatus`, Anzeige `data-cd-revstatus`): neue Version vorhanden, technische Nachprüfung (Basis mit demselben
+  Prüfer), behoben / weiterhin offen / neu (live, über stabile Befundarten), Stand zum Zeitpunkt der Revision, Review der neuen Version
+  ausstehend. Kein automatisches kostenpflichtiges Review. Ein Review der Vorgängerversion erscheint nur zugeklappt als solches.
+- **Versionsnotiz** (`noteCheck`): verbindlich ist das automatische Änderungsprotokoll. Deterministisch geprüft: genannte Bereiche gegen
+  den Feldvergleich, „unverändert/bleibt“-Aussagen, Zeitangaben gegen tatsächlich vorkommende Zeiten, genannte Geräte gegen das
+  Equipment. Inhaltliche Freitext-Aussagen werden ausdrücklich als ohne KI nicht zuverlässig prüfbar gekennzeichnet (Abnahme E3).
+- **Aufwand** (`effortFloor`): Richtwert für die gesamte Solo-Produktion aus Bausteinen (Vorbereitung, je Kameraposition, je Licht, Ton,
+  Testaufnahme, Aufnahme vollständig oder je Clip, Schnitt je Clip, Overlays, Export), bewusst grob und niedrig. Liegt die Schätzung
+  deutlich darunter: Hinweis mit den Bausteinen, keine Sperre. Fehlende Schätzung bleibt offene Voraussetzung. Doppelte
+  Korridor-Meldung entfernt (gewählte Stufe nur, wenn sie von der Variantenstufe abweicht).
+- **Zeitliche Konsistenz**: Text ohne sichtbare Dauer oder erst am Videoende (z. B. Endcard 55–55 Sek.) ist Fehler (gesprochen: Hinweis)
+  und kein DO-Nachweis; Dramaturgie-Ende gegen Videodauer, Lücken/Überschneidungen, in einem Abschnitt genannte Sekunden außerhalb
+  des Abschnitts, Einstellungen, die das Video nicht abdecken (Hinweise). Keine pauschalen Mindestzeiten für Overlays.
+- **Hashtags**: eigenständiger Hashtag `#yoga` (jede Schreibweise) ist Fehler; Yoga-Begriffe im Text bleiben erlaubt; höchstens fünf,
+  doppelte zählen einmal; keine Emojis. Historische Captions werden nicht überschrieben, Verstöße bei der Neuprüfung gekennzeichnet.
+  Arbeitsregel ergänzt.
+
 ## Speicher
 Ausarbeitungen liegen im Konzeptsatz (Datenbestand `state.json`, 6-MB-Grenze); Backup, Restore und TEST-Neubefüllung erfassen sie.
 Gemessen in der Zwischenabnahme (reale Inhalte): vollständige Ausarbeitung mit Review 32,6–43,3 KB, jede selektive Version etwa 13 KB
@@ -181,6 +213,10 @@ je Ausarbeitung, 10–15 KB je Review, also rund 40–50 KB je Konzept mit Revie
 keine Aufbewahrungsregel (werden nie gelöscht). Für Wiederherstellung nicht nötig (der Datenbestand enthält alle übernommenen
 Ergebnisse); für Diagnose und kostenfreie Neuverarbeitung nützlich, solange sie existieren.
 
+Gemessen in der Endabnahme: 15 Konzeptläufe 886,9 KB, davon 13 Ausarbeitungen mit 12 Versionen 464,1 KB; neue Ausarbeitung mit Review
+33,6–45,4 KB, mit selektiver Version und zweitem Review 76,6 KB. Die eigenständige Speicher-Architekturentscheidung wird nach
+Abschluss von PR #48 vorbereitet (siehe `LAB_Backlog.md`), nicht in PR #48 umgesetzt.
+
 **Architekturvorschlag (nicht umgesetzt):** vollständige Ausarbeitungen (Versionen, Reviews) je Ausarbeitung in eigene Blobs
 (`dev/<conceptId>/<devId>`) auslagern; im Datenbestand bleiben Zusammenfassung, gewählte Version, Status und Prüfwerte. Bedingungen:
 Backup und Restore erfassen die Ausarbeitungs-Blobs (Manifest mit Prüfwerten), Wiederherstellung prüft jede geschützte Version
@@ -188,9 +224,9 @@ exakt; Laden bei Bedarf; Auftragsdatensätze mit Aufbewahrung (z. B. 90 Tage fü
 Rohantwort bis zur Klärung). Keine Löschung geschützter Versionen, keine Produktionsmigration in PR 2.
 
 ## Tests
-- Unit: `tests/content_dev.test.js` (40, davon 12 aus den realen Fällen T1–T6 des Korrekturauftrags), `tests/content_ai.test.mjs` (14,
+- Unit: `tests/content_dev.test.js` (48, davon 12 aus den realen Fällen T1–T6 des Korrekturauftrags und 8 aus E1–E5 und der Content-Familie der Endabnahme), `tests/content_ai.test.mjs` (14,
   u. a. Schema-Regressionsmatrix, keine automatische Wiederholung, Annahme ohne KI, Arbeitsregeln), `tests/content_engine.test.js` (18),
   `tests/lab_requirements.test.js`.
-- Browser: `tests/browser/content_dev.py` (48) mit lokalem KI-Ersatz in `syncserver.mjs` (inkl. Schemafehler-Modus und echter
+- Browser: `tests/browser/content_dev.py` (51) mit lokalem KI-Ersatz in `syncserver.mjs` (inkl. Schemafehler-Modus und echter
   Neuverarbeitung aus `jobs.mjs`); `content_engine.py` (38) und alle bestehenden Regressionen grün.
 - Technische Tests weisen keine kreative Qualität nach; diese prüft die kreative Endabnahme.

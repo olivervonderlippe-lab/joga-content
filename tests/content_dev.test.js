@@ -219,6 +219,7 @@ await t('Prüfung (Korrekturauftrag 3): DO primär oder sekundär verlangt eine 
   const sn = snapM(); const P = (a, idea) => CD.check(a, { snap: sn, pf: CE.PROFILE_DEFAULT, settings: { effort: 'QUICK' }, claims: a.__claims || [], idea });
   const full = (a) => { a.language.doseInfo = { channel: 'Overlay', text: 'Routine insgesamt ' + CE.fmtSec(sn.trainSec), trainingSec: sn.trainSec, videoVsTraining: 'Overlay am Anfang: Video zeigt Ausschnitte, Routine dauert ' + CE.fmtSec(sn.trainSec) };
     a.language.doseItems = sn.items.map((x, i) => ({ step: i + 1, move: x.n, dose: x.d + ' je Seite', channel: 'Overlay', from: 1, to: 2 }));
+    a.language.lines.push({ kind: 'Overlay', text: 'Routine insgesamt ' + CE.fmtSec(sn.trainSec), from: 1, to: 3 });
     a.minimal.doseVisible = true; a.minimal.doseHow = 'Overlay je Übung'; a.enhanced.doseVisible = true; a.enhanced.doseHow = 'Overlay je Übung'; return a; };
   let a = baseAreas(); a.concept.goal = 'DO'; let c = P(a); assert.ok(c.errors.some(e => /DO: Dosierung und tatsächliche/.test(e))); assert.ok(c.nonComp.length);
   a = full(baseAreas()); a.concept.goal = 'DO'; c = P(a); assert.deepEqual(c.errors.filter(e => /DO/.test(e)), [], 'vollständige Anleitung: keine DO-Fehler'); assert.ok(!c.perVariant.MINIMAL.errors.length && !c.perVariant.ENHANCED.errors.length);
@@ -227,7 +228,8 @@ await t('Prüfung (Korrekturauftrag 3): DO primär oder sekundär verlangt eine 
   a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseItems[0].channel = 'Caption'; assert.ok(P(a).errors.some(e => /fehlt für Schritt 1/.test(e)), 'Caption-Dosierung zählt nicht');
   a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.trainingSec = sn.trainSec * 3; assert.ok(P(a).errors.some(e => /genannte Trainingsdauer/.test(e)));
   a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.trainingSec = Math.round(sn.trainSec / 60) * 60; assert.ok(!P(a).errors.some(e => /Trainingsdauer/.test(e)), 'kommunikative Rundung zulässig');
-  a = full(baseAreas()); a.concept.goal = 'DO'; delete a.language.doseInfo.trainingSec; assert.ok(P(a).errors.some(e => /Trainingsdauer im Video nicht angegeben/.test(e)));
+  a = full(baseAreas()); a.concept.goal = 'DO'; delete a.language.doseInfo.trainingSec; assert.ok(!P(a).errors.some(e => /Trainingsdauer/.test(e)), 'Korrekturrunde: maßgeblich ist das Video, nicht das Nachweisfeld');
+  a = full(baseAreas()); a.concept.goal = 'DO'; a.language.lines.pop(); assert.ok(P(a).errors.some(e => /Trainingsdauer .* wird im Video nicht ausdrücklich vermittelt/.test(e)), 'Trainingsdauer nur im Nachweisfeld genügt nicht');
   a = full(baseAreas()); a.concept.goal = 'DO'; a.language.doseInfo.videoVsTraining = ''; assert.ok(P(a).errors.some(e => /nicht eindeutig unterschieden/.test(e)));
   a = full(baseAreas()); a.concept.goal = 'DO'; a.minimal.doseVisible = false; c = P(a); assert.ok(c.perVariant.MINIMAL.errors.some(e => /nicht sichtbar/.test(e)) && !c.perVariant.ENHANCED.errors.length, 'je Variante separat');
   a = full(baseAreas()); a.concept.goal = 'DO'; a.enhanced.doseHow = ''; assert.ok(P(a).perVariant.ENHANCED.errors.some(e => /nicht beschrieben/.test(e)));
@@ -413,6 +415,113 @@ await t('Serverseitige Neuverarbeitung (jobs.mjs): nur mit vollständiger Rohant
   const bad = J(input); bad.concept.goal = 'LEARN'; data['job/q1w2e3'] = { status: 'error', stage: 'schema', type: 'ceDevelop', error: 'alt', input: bad };
   r = await reprocessJob(st, 'q1w2e3'); assert.equal(r.status, 'error'); assert.equal(data['job/q1w2e3'].status, 'error');
   data['job/l1a2b3'] = { status: 'error', stage: 'schema', type: 'labChoreo', error: 'alt', input: {} }; r = await reprocessJob(st, 'l1a2b3'); assert.equal(r.status, 'error', 'Movement-Aufträge unverändert');
+});
+
+// ===================== Korrekturrunde nach der kreativen Endabnahme (13.12.): reale Fälle E1–E5 und Content-Familie als kostenfreie Regression =====================
+const doAreas = (sn, vs) => { const a = baseAreas(); a.concept.goal = 'DO'; a.concept.goal2 = null; a.concept.videoSec = vs; a.dramaturgy.flow = [{ from: 0, to: vs, what: 'Routine' }];
+  a.minimal.shots[0].to = vs; if (a.enhanced && a.enhanced.shots) a.enhanced = { skip: 'kein Mehrwert' }; a.minimal.doseVisible = true; a.minimal.doseHow = 'Overlay je Übung';
+  a.language = { mode: 'Text', lines: [], doseInfo: { channel: 'Overlay', text: 'Overlay je Übung', trainingSec: sn.trainSec, videoVsTraining: 'Ausschnitte; Haltezeiten im Bild' }, doseItems: [], why: '' }; return a; };
+const errs = (c) => c.errors.concat(...Object.values(c.perVariant).map(x => x.errors || []));
+await t('Korrekturrunde 2 / E2 V1: „45 Sek. je Seite“ deckt die Gegenseite ab; Trainingsdauer nur in Caption/Nachweisfeld genügt nicht', () => {
+  const sn = snS(), vs = 45; const a = doAreas(sn, vs);
+  // Overlays wie in E2 V1: Name und Haltezeit mit „je Seite“, keine Gesamtdauer im Video; Gesamtdauer nur in der Caption
+  a.language.lines = [{ kind: 'Hook', text: 'Ich hab null Bock. Ich mach\'s trotzdem.', from: 0, to: 5 }, { kind: 'Overlay', text: 'Lunge Rock · 8x je Seite', from: 7, to: 12 }, { kind: 'Overlay', text: 'Deep Lunge · 45 Sek. je Seite', from: 12, to: 18 },
+    { kind: 'Overlay', text: 'Open Book · 10x je Seite', from: 18, to: 24 }, { kind: 'Overlay', text: 'Brust öffnen · 45 Sek.', from: 24, to: 30 }, { kind: 'Overlay', text: '90/90 · 45 Sek. je Seite', from: 30, to: 36 }, { kind: 'Overlay', text: 'Tiefe Hocke · 1 Min.', from: 36, to: 42 }];
+  a.language.doseItems = [[1, '8x je Seite', 7, 12], [2, '45 Sek. je Seite', 12, 18], [5, '10x je Seite', 18, 24], [7, '45 Sek.', 24, 30], [8, '45 Sek. je Seite', 30, 36], [10, '1 Min.', 36, 42]].map(([st, dose, from, to]) => ({ step: st, move: sn.items[st - 1].n, dose, channel: 'Overlay', from, to }));
+  a.caption.text = 'Kein Bock. Trotzdem gemacht.\n\nDaily Stretch · ' + CE.fmtSec(sn.trainSec) + '\nHaltezeiten wie im Video.';
+  let c = PC(a, { snap: sn }); const e = errs(c);
+  assert.ok(!e.some(x => /fehlt für Schritt/.test(x)), 'je Seite deckt beide Seiten ab: ' + e.join(' | '));
+  assert.ok(e.some(x => /Trainingsdauer .* wird im Video nicht ausdrücklich vermittelt/.test(x)), 'nur Caption und doseInfo.trainingSec: Mangel bleibt');
+  // Ohne „je Seite“ ist die Zuordnung nicht eindeutig: Gegenseite fehlt
+  const b = J(a); b.language.doseItems[0].dose = '8x'; b.language.lines[1].text = 'Lunge Rock · 8x'; assert.ok(errs(PC(b, { snap: sn })).some(x => /fehlt für Schritt 3/.test(x)), 'ohne je Seite: Schritt 3 fehlt');
+  // E5 V2: Trainingsdauer ausdrücklich als Overlay im Video → DO-Trainingsdauer erfüllt
+  const v2 = J(a); v2.language.lines.push({ kind: 'Overlay', text: 'Ganze Routine: ' + CE.fmtSec(sn.trainSec), from: 42, to: 45 }); c = PC(v2, { snap: sn });
+  assert.ok(!errs(c).some(x => /Trainingsdauer/.test(x)), errs(c).join(' | '));
+  // Gesprochene Rundung mit Zahlwort zählt („Acht Minuten.“ für 7,7 Min.); eine einzelne Haltezeit („1 Min.“) zählt nicht als Gesamtdauer
+  const sp = J(a); sp.language.lines.push({ kind: 'Gesprochen', text: 'Acht Minuten. Mehr nicht.', from: 42, to: 45 }); assert.ok(!errs(PC(sp, { snap: sn })).some(x => /Trainingsdauer/.test(x)));
+  assert.equal(CD.durClaims('Fünf Minuten. Merkst du dir das?')[0].lo, 300); assert.equal(CD.durClaims('Achteinhalb Minuten')[0].lo, 510); assert.equal(CD.durClaims('Eine Minute halten')[0].lo, 60);
+});
+await t('Korrekturrunde 6 / E1: Endcard erst am Videoende ohne Dauer ist kein wirksamer Nachweis; gesprochene Gesamtdauer trägt', () => {
+  const sn = snapM(), vs = 30; const a = doAreas(sn, vs);
+  a.language.mode = 'Sprache und Text';
+  a.language.lines = [{ kind: 'Hook', text: 'Ich zeig dir das jetzt.', from: 0, to: 3 }].concat(sn.items.map((x, i) => ({ kind: 'Gesprochen', text: x.n.split(' ')[0] + '. ' + x.d + '.', from: 3 + i * 5, to: 7 + i * 5 })))
+    .concat([{ kind: 'Gesprochen', text: 'Vier Minuten. Merkst du dir das?', from: 25, to: 30 }, { kind: 'Endcard', text: 'Alle Übungen · ' + CE.fmtSec(sn.trainSec), from: 30, to: 30 }]);
+  a.language.doseItems = sn.items.map((x, i) => ({ step: i + 1, move: x.n, dose: x.d, channel: 'Sprache', from: 3 + i * 5, to: 7 + i * 5 })).concat([{ step: null, move: 'Gesamt', dose: CE.fmtSec(sn.trainSec), channel: 'Endcard', from: 30, to: 30 }]);
+  let c = PC(a, { snap: sn }); const e = errs(c);
+  assert.ok(e.some(x => /Text 7 \(Endcard, 30–30 Sek\.\) hat im Video keine sichtbare/.test(x)), 'Endcard ohne Dauer: ' + e.join(' | '));
+  assert.ok(!e.some(x => /Trainingsdauer/.test(x)), 'gesprochene Rundung „Vier Minuten“ trägt die Trainingsdauer');
+  // Ohne den gesprochenen Satz trägt nur die wirkungslose Endcard → Trainingsdauer nicht vermittelt
+  const b = J(a); b.language.lines.splice(5, 1); assert.ok(errs(PC(b, { snap: sn })).some(x => /Trainingsdauer .* nicht ausdrücklich/.test(x)));
+  // Endcard mit sichtbarer Dauer vor dem Videoende: wirksam
+  const g = J(b); g.language.lines[g.language.lines.length - 1].from = 26; g.language.lines[g.language.lines.length - 1].to = 30; assert.ok(!errs(PC(g, { snap: sn })).some(x => /Trainingsdauer|keine sichtbare/.test(x)));
+});
+await t('Korrekturrunde 6 / E3: Dramaturgie nennt Zeitpunkte außerhalb ihres Abschnitts; Ende gegen Videodauer; Einstellungen decken das Video nicht ab', () => {
+  const a = baseAreas(); a.concept.videoSec = 107; a.dramaturgy.flow = [{ from: 0, to: 4, what: 'Leere Wand. Stille.' }, { from: 4, to: 35, what: 'Knie ab (ca. Sek. 18), Ferse (ca. Sek. 23), Seitenwechsel (ca. Sek. 50).' },
+    { from: 35, to: 100, what: 'Freie Spiralen (ca. Sek. 92–100).' }, { from: 100, to: 107, what: 'Oliver tritt ins Bild.' }]; a.minimal.shots[0].to = 107; a.enhanced = { skip: 'kein Mehrwert' }; a.language.lines = [];
+  a.language.mode = 'keine';
+  let c = PC(a, { snap: CE.snapOf(J(valid('F'))) }); assert.ok(c.hints.some(h => /Abschnitt 2 \(4–35 Sek\.\) nennt Zeitpunkte außerhalb des Abschnitts: Sek\. 50/.test(h)), c.hints.join(' | '));
+  assert.ok(!c.hints.some(h => /Abschnitt 3 .*außerhalb/.test(h)), 'Sek. 92–100 liegt im Abschnitt');
+  const b = J(a); b.dramaturgy.flow.pop(); b.minimal.shots[0].to = 90; c = PC(b, { snap: CE.snapOf(J(valid('F'))) });
+  assert.ok(c.hints.some(h => /Dramaturgie endet bei 100 Sek\., das Video dauert 107/.test(h))); assert.ok(c.perVariant.MINIMAL.hints.some(h => /decken das Video nur bis 90/.test(h)));
+});
+await t('Korrekturrunde 5 / E2, E4: Plausibilität des Gesamtaufwands; keine doppelte Korridor-Meldung; fehlende Schätzung bleibt offene Voraussetzung', () => {
+  const sn = snS(); const a = baseAreas(); a.concept.videoSec = 45; a.minimal.shots = [{ n: 1, from: 0, to: 7, camera: 'iPhone', position: 'Sofa, Halbnahe', movement: 'statisch', action: 'Satz', operator: 'niemand – statisch', oliverInFrame: true },
+    { n: 2, from: 7, to: 45, camera: 'iPhone', position: 'Esszimmer, Doppelflügeltür, Ganzkörper', movement: 'statisch', action: 'Positionen', operator: 'niemand – statisch', oliverInFrame: true }];
+  a.minimal.equipment = [{ item: 'iPhone', use: 'statisch' }, { item: 'Pro-Mikrofon', use: 'Satz' }, { item: 'ChillBeam LED', use: 'Aufheller' }, { item: 'NEEWER 80 W COB + Parabol-Softbox 90 cm', use: 'Hauptlicht' }];
+  a.minimal.recording = 'Ausschnitte'; a.minimal.minutes = [5, 10]; a.minimal.level = 'QUICK'; a.enhanced = { skip: 'kein Mehrwert' };
+  a.language.lines = [1, 2, 3, 4, 5].map(i => ({ kind: 'Overlay', text: 'Übung ' + i, from: i * 6, to: i * 6 + 5 }));
+  let c = PC(a, { snap: sn }); const low = c.perVariant.MINIMAL.hints.find(h => /wirkt unrealistisch niedrig/.test(h)); assert.ok(low, c.perVariant.MINIMAL.hints.join(' | '));
+  assert.ok(/2 Positionen/.test(low) && /Licht \(2\)/.test(low) && /Clips/.test(low) && /Export/.test(low), low); assert.notEqual(c.perVariant.MINIMAL.status, 'ungültig', 'keine Sperre');
+  const ok = J(a); ok.minimal.minutes = [25, 40]; assert.ok(!PC(ok, { snap: sn }).perVariant.MINIMAL.hints.some(h => /unrealistisch/.test(h)));
+  // E4: CREATIVE gewählt, MINIMAL CREATIVE 25–40 Min. → genau eine Korridor-Meldung
+  const e4 = J(ok); e4.minimal.level = 'CREATIVE'; e4.minimal.recording = 'vollständige Routine'; const h4 = PC(e4, { snap: CE.snapOf(J(valid('F'))), effort: 'CREATIVE' }).perVariant.MINIMAL.hints.filter(h => /Korridor/.test(h));
+  assert.equal(h4.length, 1, h4.join(' | '));
+  // QUICK gewählt, MINIMAL CREATIVE (Abweichung ist ohnehin Fehler) – Korridor der gewählten Stufe wird gesondert genannt
+  const m = J(a); delete m.minimal.minutes; c = PC(m, { snap: sn }); assert.ok(c.perVariant.MINIMAL.todo.some(x => /Aufwandsschätzung fehlt/.test(x)) && c.perVariant.MINIMAL.status === 'Voraussetzungen offen');
+});
+await t('Korrekturrunde 7: #yoga nicht zulässig (Groß-/Kleinschreibung), Yoga-Begriffe erlaubt, höchstens fünf Hashtags, keine Emojis', () => {
+  const P = (a) => PC(a).errors; let a = baseAreas(); a.caption.hashtags = ['joga', 'Yoga']; assert.ok(P(a).some(e => /#yoga ist in JOGA-Captions nicht zulässig/.test(e)));
+  a = baseAreas(); a.caption.text += ' #YOGA'; assert.ok(P(a).some(e => /#yoga/.test(e)));
+  a = baseAreas(); a.caption.hashtags = ['#yogamatte', 'joga']; a.caption.text = 'Nicht Yoga. Aber die Taube aus dem Yoga ist drin.'; assert.ok(!P(a).some(e => /#yoga/.test(e)), 'nur der eigenständige Hashtag');
+  a = baseAreas(); a.caption.hashtags = ['joga', '#joga']; assert.deepEqual(CD.tagsOf(a.caption), ['#joga'], 'doppelte Hashtags zählen einmal');
+});
+await t('Korrekturrunde 3 / Content-Familie: umformulierter, weiter bestehender Mangel erscheint nie als korrigiert; neue, entfallene und geänderte Befunde getrennt', () => {
+  const seen = { engine: 'vor Korrekturstand (unbekannt)', status: 'ungültig', errors: ['Text 8 (Anweisung) nicht ausformuliert'], hints: [],
+    variants: { MINIMAL: { status: 'ungültig', errors: ['DO-Versprechen: Dosierung in dieser Variante nicht sichtbar'], block: [] }, ENHANCED: { status: 'ungültig', errors: ['DO-Versprechen: Dosierung in dieser Variante nicht sichtbar'], block: [] } } };
+  const now = { engine: CE.VERSION, status: 'ungültig', errors: ['Text 8 (Anweisung) nicht ausformuliert', 'DO: Dosierung im Video fehlt für Schritt 1 (Handgelenke vorbereiten – 30 Sek.), Schritt 2 (Katze-Kuh – 10x)',
+    'DO: tatsächliche Trainingsdauer (5,3 Min.) wird im Video nicht ausdrücklich vermittelt – Caption, interne Angaben und rechnerisch ableitbare Haltezeiten genügen nicht', 'DO: Video- und Trainingsdauer werden nicht eindeutig unterschieden'], hints: [],
+    perVariant: { MINIMAL: { status: 'ungültig', errors: ['DO: Dosierung in dieser Variante nicht sichtbar'], block: [], hints: [], todo: [] }, ENHANCED: { status: 'ungültig', errors: ['DO: Dosierung in dieser Variante nicht sichtbar'], block: [], hints: [], todo: [] } } };
+  const v = { review: { verdict: 'Verbesserungsbedarf', techSeen: null }, tech: now, techHistory: [seen] }; const b = CD.reviewBasis(v);
+  assert.deepEqual(b.corrected, [], 'nichts als korrigiert dargestellt'); assert.equal(b.reworded.length, 2); assert.ok(b.reworded.every(f => /Dosierung in dieser Variante/.test(f.text)));
+  assert.equal(b.unchanged.length, 1); assert.deepEqual(b.added.map(f => f.key.split('|')[1]).sort(), ['do.step#1', 'do.step#2', 'do.training_missing', 'do.video_vs_training']);
+  // tatsächlich entfallen und geänderte Bewertung
+  const later = J(now); later.errors = later.errors.filter(e => !/Text 8/.test(e)); later.perVariant.MINIMAL.errors = []; later.perVariant.MINIMAL.block = ['DO: Dosierung in dieser Variante nicht sichtbar'];
+  const c = CD.compareFindings(now, later); assert.deepEqual(c.gone.map(f => f.text), ['Text 8 (Anweisung) nicht ausformuliert']); assert.equal(c.changed.length, 1); assert.equal(c.changed[0].before, 'Fehler'); assert.equal(c.changed[0].sev, 'Blockade');
+  // alter Prüfertext „doseInfo.trainingSec“ und neuer Text sind derselbe Befund
+  const o = { errors: ['DO: tatsächliche Trainingsdauer im Video nicht angegeben (doseInfo.trainingSec)'] }, n2 = { errors: [now.errors[2]] }; const r = CD.compareFindings(o, n2); assert.equal(r.reworded.length, 1); assert.equal(r.gone.length + r.added.length, 0);
+});
+await t('Korrekturrunde 2/8 / E5: Einzelmangel behoben, andere offen – getrennt dargestellt; Review der Vorgängerversion gilt nicht für die neue; Review darf bestehenden DO-Mangel nicht als erfüllt ausweisen', () => {
+  const t1 = { engine: CE.VERSION, status: 'ungültig', errors: ['DO: Dosierung im Video fehlt für Schritt 2 (Deep Lunge – Knie angehoben – 45 Sek. links), Schritt 6 (Halber Frosch – 1 Min. links)', 'DO: tatsächliche Trainingsdauer (8,5 Min.) wird im Video nicht ausdrücklich vermittelt – Caption, interne Angaben und rechnerisch ableitbare Haltezeiten genügen nicht'], hints: [], perVariant: {} };
+  const t2 = { engine: CE.VERSION, status: 'ungültig', errors: [t1.errors[1]], hints: [], perVariant: {} };
+  const dev = { versions: [{ n: 1, base: null, by: 'ki', tech: t1, review: { verdict: 'Verbesserungsbedarf', doCheck: { fulfilled: 'teilweise' } }, changed: [], hashes: {} }, { n: 2, base: 1, by: 'review-umsetzung', tech: t2, review: null, changed: ['dramaturgy', 'language', 'minimal', 'enhanced'], hashes: {} }], selected: 2 };
+  const rs = CD.revisionStatus(dev, 2); assert.deepEqual(rs.fixed.map(f => f.key.split('|')[1]), ['do.step#2', 'do.step#6']); assert.equal(rs.remaining.length, 1); assert.ok(/Trainingsdauer/.test(rs.remaining[0].text));
+  assert.ok(rs.reviewPending && rs.reviewOf === 1 && rs.techDone && rs.sameEngine, 'Review der neuen Version steht aus, vorhandenes Review gehört zu V1');
+  assert.equal(CD.creativeOf(dev, 2).of, 1);
+  // Review der neuen Version sagt „DO erfüllt“, Prüfung meldet weiterhin die Trainingsdauer → Konflikt sichtbar, Review unverändert
+  const v2 = J(dev.versions[1]); v2.review = { verdict: 'überzeugend', doCheck: { fulfilled: 'erfüllt' } }; const k = CD.reviewConflicts(v2); assert.equal(k.length, 1); assert.ok(/nicht als vollständig erfüllt/.test(k[0].text)); assert.equal(v2.review.doCheck.fulfilled, 'erfüllt');
+  const v3 = J(v2); v3.tech = { errors: [], perVariant: {} }; assert.equal(CD.reviewConflicts(v3).length, 0);
+});
+await t('Korrekturrunde 4 / E3, E5: Versionsnotiz – deterministische Widersprüche erkannt, Freitext ausdrücklich ungeprüft', () => {
+  const a = baseAreas(); a.concept.videoSec = 30; const mk = (why, areas2, changed) => { const dev = { idea: { videoSec: 30 }, versions: [] }; const v1 = CD.makeVersion(dev, null, a, { now: 'x', by: 'alternative', why: 'Statt einer abstrakten Beobachtung erlebt der Zuschauer die Sequenz von innen: Das Bild beginnt mit Olivers Augen, die sich schließen.' }); dev.versions.push(v1);
+    if (areas2) { const v2 = CD.makeVersion(dev, 1, areas2, { now: 'y', by: 'review-umsetzung', why }); dev.versions.push(v2); } return dev; };
+  let dev = mk(); let nc = CD.noteCheck(dev, 1, snapM(), CE.PROFILE_DEFAULT); assert.equal(nc.status, 'keine deterministischen Widersprüche'); assert.ok(nc.unchecked, 'E3: Freitext bleibt ausdrücklich ungeprüft');
+  // E5-artig: Notiz nennt genau die geänderten Bereiche → kein Widerspruch
+  const b = J(a); b.dramaturgy.principle += ' mit Seitenwechsel'; b.language.lines.push({ kind: 'Overlay', text: 'Seite 2', from: 10, to: 12 });
+  dev = mk('Dramaturgie und Sprache/Overlays wurden angepasst, um je Seite ein eigenes Zeitfenster zu geben.', b); nc = CD.noteCheck(dev, 2, snapM(), CE.PROFILE_DEFAULT); assert.deepEqual(nc.findings, [], nc.findings.join(' | '));
+  // Widersprüche: Caption als geändert behauptet (unverändert), Leitidee als unverändert behauptet (geändert), Zeitangabe ohne Entsprechung, Gerät nicht eingeplant
+  const c2 = J(a); c2.concept.lead = 'Ganz neue Leitidee'; dev = mk('Caption überarbeitet. Leitidee unverändert. Video jetzt 47 Sek. Mit Insta360 GO Ultra als Zusatzkamera.', c2); nc = CD.noteCheck(dev, 2, snapM(), CE.PROFILE_DEFAULT);
+  assert.equal(nc.status, 'Widerspruch'); const f = nc.findings.join(' | ');
+  assert.ok(/Caption und Veröffentlichung“ als geändert/.test(f) && /Kreativkonzept“ als unverändert/.test(f) && /„47 Sek\.“ kommt im Konzept nicht vor/.test(f) && /GO Ultra.*in keiner Variante/.test(f), f);
 });
 console.log(n, 'Tests bestanden');
 })().catch(e => { console.error(e); process.exit(1); });

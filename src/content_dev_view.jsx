@@ -11,6 +11,8 @@ const CD_LBL = { title: 'Titel', lead: 'Leitidee', effect: 'Zuschauerwirkung', m
 const cdCol = (st) => ({ 'technisch gültig': 'var(--ok)', 'technisch bereit': 'var(--ok)', 'produktionsbereit': 'var(--ok)', 'überzeugend': 'var(--ok)', 'Bestätigung erforderlich': LAB_PROV_COL.abgeleitet, 'Voraussetzungen offen': LAB_PROV_COL.abgeleitet, 'Verbesserungsbedarf': LAB_PROV_COL.abgeleitet, 'veraltet nach relevanter Änderung': LAB_PROV_COL.abgeleitet, 'technisch bereit, redaktionell nicht freigegeben': LAB_PROV_COL.abgeleitet, ungültig: LAB_PROV_COL.offen, blockiert: LAB_PROV_COL.offen, 'nicht überzeugend': LAB_PROV_COL.offen })[st];
 const CdSt = ({ s, d }) => <span data-cd-st={d} style={{ color: cdCol(s) }}>{s || '–'}</span>;
 const cdMeta = { textTransform: 'none', letterSpacing: 0 };
+// Kreativ-Status zur gewählten Version: ein Review einer Vorgängerversion erscheint nie als Review der aktuellen Version
+const cdCrLabel = (cr, n) => cr.of ? 'Review ausstehend für V' + n + ' (letztes Review zu V' + cr.of + ')' : cr.status;
 
 // Synchroner Datensatz-Speicher für Abläufe und Bearbeitung: alle Änderungen eines Konzepts laufen über patch(), damit Ablauf und
 // manuelle Eingriffe sich nicht gegenseitig überschreiben. Der Spiegel gilt nur, solange in diesem Tab ein Ablauf läuft.
@@ -105,7 +107,7 @@ function CdPanel({ c, state, store, runDev, busy }) {
     </div>}
     {nFailed > 0 && <label data-cd-showfailed className="meta" style={{ ...cdMeta, display: 'block', marginTop: 6 }}><input type="checkbox" checked={showFailed} onChange={e => setShowFailed(e.target.checked)} /> {nFailed} fehlgeschlagene Ausarbeitung{nFailed > 1 ? 'en' : ''} ohne Ergebnis anzeigen (Kosten und Diagnose bleiben erhalten)</label>}
     {shown.length > 0 && <div data-cd-devs style={{ marginTop: 8 }}>{shown.map(d => { const v = CD.verOf(d, d.selected) || {}; return <div key={d.id} data-cd-devitem={d.id} onClick={() => setOpen(d.id)} style={{ cursor: 'pointer', fontSize: 13, fontWeight: cur && cur.id === d.id ? 700 : 400 }}>
-      {cur && cur.id === d.id ? '● ' : '○ '}{{ ausarbeitung: 'Ausarbeitung', alternative: 'Kreative Alternative', familie: 'Content-Familie' }[d.kind]} · {d.title || '…'} · V{d.selected || '–'} · {d.variant} · {(d.editorial || {}).status} · {(v.tech || {}).status || '–'} · {CD.creativeOf(d, d.selected).status}</div>; })}</div>}
+      {cur && cur.id === d.id ? '● ' : '○ '}{{ ausarbeitung: 'Ausarbeitung', alternative: 'Kreative Alternative', familie: 'Content-Familie' }[d.kind]} · {d.title || '…'} · V{d.selected || '–'} · {d.variant} · {(d.editorial || {}).status} · {(v.tech || {}).status || '–'} · {cdCrLabel(CD.creativeOf(d, d.selected), d.selected)}</div>; })}</div>}
     {cur && <CdDev key={cur.id} c={c} dev={cur} state={state} store={store} runDev={runDev} busy={busy} onOpen={setOpen} />}
   </div>;
 }
@@ -125,7 +127,7 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
   const rv = cr.review, followUps = ((v && v.meta) || {}).followUps || [];
   const basis = rv && cr.status !== 'veraltet nach relevanter Änderung' ? CD.reviewBasis(v) : null;
   const pickedS = Object.keys(sugg).filter(k => sugg[k]), plan = pickedS.length ? CD.applyPlan(dev, pickedS, Object.keys(aEx).filter(k => aEx[k])) : null;
-  const rc = ((v && v.meta) || {}).revisionCheck;
+  const rc = ((v && v.meta) || {}).revisionCheck, rs = n != null ? CD.revisionStatus(dev, n) : null, rcon = rv && !cr.of ? CD.reviewConflicts(v) : [];
   return <div data-cd-dev={dev.id} style={{ marginTop: 8 }}>
     {stuck.length > 0 && <div data-cd-stuck style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>{stuck.map(o => <div key={o.id}>{CD.OP_NAME[o.kind]}: {o.status === 'läuft' ? 'Auftrag gestartet, Ergebnis noch nicht abgeholt' : 'Status unklar – ' + o.error.error}</div>)}
       <span data-cd-resume><Btn small disabled={busy} onClick={() => runDev((deps) => CD.resume(c.id, dev.id, deps))}>Fortsetzen (nur abfragen, kein neuer Auftrag)</Btn></span></div>}
@@ -140,10 +142,17 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
         <div className="hook" data-cd-title>{A.concept.title}</div>
         <div style={{ fontSize: 14 }}><b>Leitidee:</b> {A.concept.lead}</div>
         <div className="meta" style={cdMeta}>{cdList([CE.FORMATS[(ctx.snap || {}).format], A.concept.goal + (A.concept.goal2 ? ' + ' + A.concept.goal2 : ''), 'Video ' + A.concept.videoSec + ' Sek.', ctx.snap ? 'Routine ' + CE.fmtSec(ctx.snap.trainSec) : null, 'Stufe ' + dev.settings.effort, va && !va.skip ? 'Aufwand ' + cdMin(va) + ' (' + dev.variant + ', ' + va.level + ')' : null, 'Version ' + n + ' von ' + dev.versions.length])}</div>
-        <div style={{ fontSize: 13, marginTop: 2 }}>Technisch: <CdSt s={t.status} d="tech" /> · Kreativ: <CdSt s={cr.status} d="creative" /> · Redaktionell: <span data-cd-st="editorial">{(dev.editorial || {}).status}</span> · {dev.variant}: <CdSt s={rd.status} d="readiness" /></div>
+        <div style={{ fontSize: 13, marginTop: 2 }}>Technisch: <CdSt s={t.status} d="tech" /> · Kreativ: <CdSt s={cdCrLabel(cr, n)} d="creative" /> · Redaktionell: <span data-cd-st="editorial">{(dev.editorial || {}).status}</span> · {dev.variant}: <CdSt s={rd.status} d="readiness" /></div>
         {(openPre.length > 0 || openC.length > 0 || ((pv[dev.variant] || {}).todo || []).length > 0) && <div data-cd-open style={{ fontSize: 13, color: LAB_PROV_COL.abgeleitet }}>Offen: {openC.concat(openPre).map(x => x.text).concat((pv[dev.variant] || {}).todo || []).join(' · ')}</div>}
         {((pv[dev.variant] || {}).block || []).length > 0 && <div data-cd-block style={{ fontSize: 13, color: LAB_PROV_COL.offen }}>⛔ {pv[dev.variant].block.join(' · ')}</div>}
-        {rc && <div data-cd-revcheck className="meta" style={cdMeta}>Nachprüfung der Revision (technisch): behoben {rc.fixed.length ? rc.fixed.join(' · ') : 'nichts'}{rc.remaining.length ? ' · weiterhin offen: ' + rc.remaining.join(' · ') : ''}{rc.added.length ? ' · neu: ' + rc.added.join(' · ') : ''}. Die kreative Wirkung prüft erst ein neues Review.</div>}
+        {rs && <div data-cd-revstatus className="card slim" style={{ marginTop: 4, padding: 6, fontSize: 13 }}>
+          <div data-cd-rev-new>Neue Version vorhanden: V{rs.version} (aus V{rs.base}, {rs.by})</div>
+          <div data-cd-rev-tech>Technische Nachprüfung: {rs.techDone ? 'durchgeführt (' + rs.engine + (rs.sameEngine ? ', Basis mit demselben Prüfer' : ', Basis mit anderem Prüferstand – „Ohne KI erneut prüfen“ gleicht an') + ')' : 'ausstehend'}</div>
+          <div data-cd-rev-fixed style={{ color: 'var(--ok)' }}>Behoben: {rs.fixed.length ? rs.fixed.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ') : 'nach aktuellem Prüfer nichts'}</div>
+          <div data-cd-rev-open style={{ color: rs.remaining.length ? LAB_PROV_COL.offen : 'var(--ok)' }}>Weiterhin offen: {rs.remaining.length ? rs.remaining.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ') : 'nichts'}</div>
+          {rs.added.length > 0 && <div data-cd-rev-added style={{ color: LAB_PROV_COL.offen }}>Neu hinzugekommen: {rs.added.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ')}</div>}
+          {rc && <div data-cd-revcheck className="meta" style={cdMeta}>Zum Zeitpunkt der Revision ({rc.engine || 'Prüferstand nicht gespeichert'}): behoben {rc.fixed.length ? rc.fixed.join(' · ') : 'nichts'}{rc.remaining.length ? ' · weiterhin offen: ' + rc.remaining.join(' · ') : ''}{rc.added.length ? ' · neu: ' + rc.added.join(' · ') : ''}.</div>}
+          <div data-cd-rev-review style={{ color: rs.reviewPending ? LAB_PROV_COL.abgeleitet : 'var(--ok)' }}>Unabhängiges Review der neuen Version: {rs.reviewPending ? 'noch ausstehend' + (rs.reviewOf ? ' (vorhandenes Review gilt V' + rs.reviewOf + ')' : '') + ' – startet nicht automatisch (1 KI-Aufruf)' : 'vorhanden (' + rs.verdict + ')'}</div></div>}
         <div data-cd-next style={{ fontSize: 13, marginTop: 2 }}><b>Nächste Aktion:</b> {cdNext(dev, v, cr, rd)}</div>
       </div>
       <div className="card slim" data-cd-variants style={{ marginTop: 6 }}>
@@ -153,7 +162,7 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
           {[['Inszenierung', x => x.staging], ['Equipment', x => (x.equipment || []).map(e => e.item).join(', ')], ['Aufwand', x => x.level + ' · ' + cdMin(x)], ['Kreativer Mehrwert', x => x.addedValue || '–'], ['Offene Voraussetzungen', (x, k) => ((pv[k] || {}).prereq || []).filter(p => p.open).length + ((pv[k] || {}).block || []).length || 'keine'], ['Status', (x, k) => (pv[k] || {}).status]].map(([l, fn]) =>
             <tr key={l}><td className="meta" style={{ ...cdMeta, verticalAlign: 'top', paddingRight: 6 }}>{l}</td>{['MINIMAL', 'ENHANCED'].map(k => { const vv = A[CD.VARIANT_KEY[k]]; return <td key={k} style={{ verticalAlign: 'top', paddingRight: 6 }}>{vv && !vv.skip ? fn(vv, k) : (k === 'ENHANCED' && l === 'Inszenierung' ? 'entfällt: ' + ((vv && vv.skip) || '–') : '')}</td>; })}</tr>)}
         </tbody></table>
-        {rv && rv.variants && <div className="meta" data-cd-varreview style={cdMeta}>Review zu den Varianten: bevorzugt {rv.variants.preferred}, Mehrwert ENHANCED {rv.variants.enhancedValue}{rv.variants.why ? ' – ' + rv.variants.why : ''}</div>}
+        {rv && !cr.of && rv.variants && <div className="meta" data-cd-varreview style={cdMeta}>Review zu den Varianten: bevorzugt {rv.variants.preferred}, Mehrwert ENHANCED {rv.variants.enhancedValue}{rv.variants.why ? ' – ' + rv.variants.why : ''}</div>}
       </div>
       {CD_VIEW.map(([k, label, area]) => { const ek = area || vkey; const off = !area && (!va || va.skip);
         return <details key={k} data-cd-area={k} style={{ marginTop: 4 }} open={k === 'concept'}><summary><b>{label}</b>{!area ? ' (' + dev.variant + ')' : ''}</summary><div style={{ fontSize: 13 }}>
@@ -172,9 +181,16 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
         {(v.techHistory || []).length > 0 && <details data-cd-techhist><summary className="meta">Frühere Prüfbefunde dieser Version ({v.techHistory.length})</summary>{v.techHistory.map((h, i) => <div key={i} className="meta" style={cdMeta}>{h.engine}{h.at ? ' · ' + String(h.at).slice(0, 16).replace('T', ' ') : ''}: {h.status}{CD.allErrors(h).length ? ' – ' + CD.allErrors(h).join(' · ') : ''}</div>)}</details>}
         <span data-cd-recheck><Btn small disabled={!!running} onClick={() => patchDev(d => CD.recheckAll(d, ctx, now()))}>Ohne KI erneut prüfen (aktueller Prüfer {CE.VERSION})</Btn></span>
         <div className="meta" style={cdMeta}>Die erneute technische Prüfung ändert keine Version und kein Review und ersetzt kein neues Creative Review.</div></div></details>
-      <details className="card slim" data-cd-review open={!!rv} style={{ marginTop: 6 }}><summary><b>Creative Review</b> · <CdSt s={cr.status} />{cr.of ? ' (zu Version ' + cr.of + ')' : ''}</summary><div style={{ fontSize: 13 }}>
-        {rv ? <>
-          {basis && <div data-cd-reviewbasis style={{ color: LAB_PROV_COL.abgeleitet }}>Dieses Review beruht teilweise auf inzwischen korrigierten technischen Befunden ({basis.seenEngine} → {basis.nowEngine}): {basis.corrected.join(' · ')}. Das Review bleibt unverändert; für ein aktuelles Urteil ist ein neues Review nötig.</div>}
+      <details className="card slim" data-cd-review open={!!rv} style={{ marginTop: 6 }}><summary><b>Creative Review</b> · <CdSt s={cdCrLabel(cr, n)} /></summary><div style={{ fontSize: 13 }}>
+        {cr.of && <div data-cd-reviewpending style={{ color: LAB_PROV_COL.abgeleitet }}>Für V{n} liegt noch kein unabhängiges Review vor. Das folgende Review gehört zu V{cr.of} und gilt nicht für die aktuelle Version.</div>}
+        {rv ? <details data-cd-reviewbody open={!cr.of}><summary className="meta">{cr.of ? 'Review der Vorgängerversion V' + cr.of + ' anzeigen' : 'Review zu V' + n}</summary>
+          {basis && <div data-cd-reviewbasis style={{ color: LAB_PROV_COL.abgeleitet }}>Technische Befunde beim Review ({basis.seenEngine}) gegenüber heute ({basis.nowEngine}):
+            {basis.gone.length > 0 && <div data-cd-basis-gone>Inzwischen entfallen (Review beruht teilweise darauf): {basis.gone.map(f => f.text).join(' · ')}</div>}
+            {basis.added.length > 0 && <div data-cd-basis-added>Seit dem Review zusätzlich erkannt (im Review nicht berücksichtigt): {basis.added.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ')}</div>}
+            {basis.reworded.length > 0 && <div data-cd-basis-reworded>Umformuliert, weiterhin bestehend (nicht korrigiert): {basis.reworded.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ')}</div>}
+            {basis.changed.length > 0 && <div data-cd-basis-changed>Geänderte Bewertung: {basis.changed.map(f => f.text + ' (' + f.before + ' → ' + f.sev + ')').join(' · ')}</div>}
+            <div>Das Review bleibt unverändert; für ein aktuelles Urteil ist ein neues Review nötig.</div></div>}
+          {rcon.map((x, i) => <div key={i} data-cd-reviewconflict style={{ color: LAB_PROV_COL.offen }}>{x.text}</div>)}
           <div><b>Originalität:</b> {rv.originality}{rv.level ? <> · <b>Einordnung:</b> <span data-cd-level>{rv.level}</span></> : null} · <b>Empfehlung:</b> {rv.recommendation}{rv.recommendationWhy ? ' – ' + rv.recommendationWhy : ''}</div>
           {rv.alternativeCheck && <div data-cd-altcheck><b>Abgrenzung zur Vorlage:</b> {rv.alternativeCheck.kind} – {rv.alternativeCheck.difference}</div>}
           {rv.doCheck && rv.doCheck.fulfilled !== 'nicht zutreffend' && <div data-cd-docheck><b>DO-Ziel:</b> {rv.doCheck.fulfilled} – {rv.doCheck.why}</div>}
@@ -196,7 +212,7 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
               <div className="meta" style={cdMeta}>Nicht gewählte und ausgeschlossene Bereiche bleiben unverändert. Die bisherige Version bleibt vollständig erhalten.</div></div>}
             <span data-cd-apply><Btn small disabled={busy || !!running || !pickedS.length} onClick={() => runDev(deps => CD.applySuggestions(c.id, dev.id, pickedS, Object.keys(aOpt).filter(k => aOpt[k]), deps, { exclude: Object.keys(aEx).filter(k => aEx[k]) })).then(() => { setSugg({}); setAEx({}); setAOpt({}); })}>Ausgewählte umsetzen (1 KI-Aufruf)</Btn></span></div>}
           <details><summary className="meta">Befunde je Kriterium</summary>{(rv.criteria || []).map((x, i) => <div key={i}><b>{x.name}:</b> {x.finding}</div>)}</details>
-        </> : <div className="meta" style={cdMeta}>Noch kein Review zu dieser Version.</div>}
+        </details> : <div className="meta" style={cdMeta}>Noch kein Review zu dieser Version.</div>}
         {(cr.status === 'nicht geprüft' || cr.status === 'veraltet nach relevanter Änderung') && <span data-cd-rereview><Btn small disabled={busy || !!running} onClick={() => runDev(deps => CD.review(c.id, dev.id, deps))}>Unabhängig prüfen (1 KI-Aufruf)</Btn></span>}
       </div></details>
       <details className="card slim" data-cd-regen style={{ marginTop: 6 }}><summary><b>Bereiche gezielt neu entwickeln</b></summary><div style={{ fontSize: 13 }}>
@@ -208,7 +224,8 @@ function CdDev({ c, dev, state, store, runDev, busy, onOpen }) {
       <details className="card slim" data-cd-versions style={{ marginTop: 6 }}><summary><b>Versionen ({dev.versions.length})</b></summary><div style={{ fontSize: 13 }}>
         {dev.versions.slice().reverse().map(x => <div key={x.n} data-cd-ver={x.n} style={{ marginTop: 3, fontWeight: x.n === n ? 700 : 400 }}>V{x.n}{x.base != null ? ' (aus V' + x.base + ')' : ''} · {x.by} · {(x.created || '').slice(5, 16).replace('T', ' ')} · {x.why} · geändert: {x.changed.map(k => CD.AREA_NAME[k]).join(', ') || '–'} · <CdSt s={(x.tech || {}).status} /> · <CdSt s={CD.creativeOf(dev, x.n).status} />
           {(x.diff || []).length > 0 && <div data-cd-diff className="meta" style={{ ...cdMeta, marginLeft: 12 }}>Tatsächlich geändert (automatisch ermittelt): {x.diff.join(' · ')}</div>}
-          {((x.meta || {}).noteMismatch || []).length > 0 && <div data-cd-notemismatch style={{ marginLeft: 12, color: LAB_PROV_COL.abgeleitet }}>Änderungsnotiz nennt Bereiche, die nicht geändert wurden: {x.meta.noteMismatch.join(', ')}</div>}
+          {(() => { const nc = CD.noteCheck(dev, x.n, ctx.snap, ctx.pf); return nc && nc.status !== 'keine Notiz' && <div data-cd-notecheck={nc.findings.length ? 'widerspruch' : 'ohne'} style={{ marginLeft: 12, color: nc.findings.length ? LAB_PROV_COL.abgeleitet : undefined }} className={nc.findings.length ? '' : 'meta'}>
+            Versionsnotiz (KI, redaktionell; verbindlich ist das automatisch ermittelte Änderungsprotokoll): {nc.findings.length ? 'Widerspruch – ' + nc.findings.join(' · ') : 'keine deterministisch erkennbaren Widersprüche'}. Inhaltliche Freitext-Aussagen der Notiz sind ohne KI nicht zuverlässig prüfbar.</div>; })()}
           {x.n !== n && <span data-cd-pick-ver> <Btn small onClick={() => patchDev(d => CD.setVersion(d, x.n, now()))}>Diese Version wählen</Btn></span>}
           {x.n !== n && <span data-cd-cmp> <Btn small onClick={() => setCmp(CD.compare(dev, x.n, n))}>Mit gewählter vergleichen</Btn></span>}</div>)}
         {(dev.pruned || []).length > 0 && <div className="meta" style={cdMeta}>Verdichtet (nicht geschützte Zwischenstände): {dev.pruned.map(p => p.removed.join(', ')).join('; ')}</div>}

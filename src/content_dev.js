@@ -131,6 +131,35 @@ const CD = (() => {
   const SOLO_RE = /manuelle?[rn]? (pan|schwenk|kamerafahrt|nachführ)|kamera (manuell|von hand|händisch)|(schwenkt|dreht|bewegt|führt) (oliver )?(die )?kamera|oliver (schwenkt|dreht|führt|bewegt) (die )?kamera|von hand (geschwenkt|nachgeführt)/i;
   const LINK_RE = /link in (der |meiner )?bio|in der bio|bio-?link|link (unten|im profil|in den kommentaren)|im profil verlinkt|full routine|komplette routine (findest|gibt'?s|unter)|zum (kurs|programm|download|shop)|newsletter|rabatt|gutschein(code)?|\brabattcode\b|jetzt (buchen|kaufen|anmelden)/i;
   const confirmKey = (t) => hash(String(t || '').trim().toLowerCase());
+  // Zahlwörter für die Dauerprüfung („Fünf Minuten.“ im gesprochenen Text, Abnahme E1); nur hier, die Sequenzprüfung bleibt unverändert
+  const NUMW = { eine: 1, einer: 1, ein: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwölf: 12, fünfzehn: 15, zwanzig: 20, dreißig: 30, vierzig: 40, fünfzig: 50, sechzig: 60, neunzig: 90 };
+  const NUMW_RE = Object.keys(NUMW).sort((a, b) => b.length - a.length).join('|');
+  const durClaims = (t) => CE.timeClaims(String(t || '')
+    .replace(new RegExp('\\b(' + NUMW_RE + ')einhalb(?=\\s*min)', 'gi'), (m, w) => NUMW[w.toLowerCase()] + ',5')
+    .replace(/\b(\d+)\s*einhalb(?=\s*min)/gi, (m, a) => a + ',5')
+    .replace(new RegExp('\\b(' + NUMW_RE + ')(?=\\s*(sekunde|sek\\b|minute|min\\b))', 'gi'), (m) => String(NUMW[m.toLowerCase()]))
+    .replace(/\b(Minute|Sekunde)\b/gi, (m) => m + 'n'));
+  // Texte im Bild (sichtbar) und gesprochene Texte; ein Element ohne sichtbare Dauer im Video vermittelt nichts (Abnahme E1: Endcard 55–55 Sek.)
+  const SPOKEN_KIND = /gesprochen|voiceover|dialog/i;
+  const winOk = (x, vs) => x && x.from != null && x.to != null && +x.to > +x.from && +x.from < vs;
+  // Hashtags: #yoga ist in JOGA-Captions nicht zulässig (eigenständiger Hashtag, Groß-/Kleinschreibung egal; Yoga-Terminologie bleibt erlaubt)
+  const tagsOf = (cap) => [...new Set((cap.hashtags || []).map(h => '#' + String(h || '').trim().replace(/^#+/, '')).concat(String(cap.text || '').match(/#[\wäöüß]+/gi) || []).map(h => h.toLowerCase()))].filter(h => h.length > 1);
+  const BANNED_TAG = /^#yoga$/i;
+  // Richtwert für den Mindestaufwand einer Solo-Produktion aus Bausteinen (bewusst grob und eher niedrig; kein präziser Zeitwert):
+  // Vorbereitung, je Kameraposition, je Licht, Ton, Testaufnahme, Aufnahme (vollständige Routine oder je Ausschnitt), Schnitt je Clip, Overlays, Export
+  const LIGHT_RE = /licht|\bled\b|\bcob\b|softbox|chillbeam|leuchte|lampe/i, MIC_RE = /mikro|\bmic\b|lavalier|rode|dji mic/i;
+  function effortFloor(v, ctx2) {
+    const shots = v.shots || [], eq = (v.equipment || []).map(g => g.item || '');
+    const positions = new Set(shots.map(s => norm(s.camera) + '|' + norm(String(s.position || '').slice(0, 60)))).size || 1;
+    const lights = eq.filter(x => LIGHT_RE.test(x)).length, mic = eq.some(x => MIC_RE.test(x)) ? 1 : 0;
+    const full = /vollständig/i.test(String(v.recording || '')), steps = ctx2.steps || 0;
+    const clips = full ? shots.length : Math.max(steps, ctx2.doseItems || 0) + Math.max(0, shots.length - 1);
+    const rec = full ? ((ctx2.trainSec || 60) + 60) / 60 : clips * 0.75;
+    const parts = [['Vorbereitung', 2], ['Kamera (' + positions + ' Position' + (positions > 1 ? 'en' : '') + ')', 2 * positions], ['Licht (' + lights + ')', 2 * lights], ['Ton', mic], ['Testaufnahme', 1],
+      [full ? 'Aufnahme vollständige Routine' : 'Aufnahme (' + clips + ' Clips)', rec], ['Schnitt', 2 + 0.25 * (shots.length + (full ? 0 : clips))], ['Overlays (' + (ctx2.overlays || 0) + ')', 0.25 * (ctx2.overlays || 0)], ['Export', 1]].filter(p => p[1] > 0);
+    const sum = parts.reduce((t, p) => t + p[1], 0);
+    return { sum, min: Math.max(5, Math.round(sum / 5) * 5), parts: parts.map(p => p[0]) };
+  }
   function pfFind(pf, name) { const n = norm(name); if (!n) return null;
     return (pf.items || []).find(y => CE.gearMatch(name, y.name)) || (pf.items || []).find(y => { const na = norm(y.alias); return na && n.includes(na); }) || null; }
   const usesCover = (it, use) => { const u = norm(use); return (it.uses || []).some(x => { const nx = norm(x); return nx && u && (nx.includes(u) || u.includes(nx) || (/statisch/.test(nx) && /statisch|stativ|fest/.test(u) && !/fahrt|bewegt|motor/.test(u))); }); };
@@ -162,16 +191,32 @@ const CD = (() => {
       else err('Trainingsdauer „' + c.raw + '“ passt nicht zur Sequenz (' + CE.fmtSec(snap.trainSec) + '): verfälschte Dosierung', true); }));
     // Zeiten im Video
     const inVideo = (a, b) => a != null && b != null && a >= 0 && b >= a && b <= vs + 1;
-    lines.forEach((l, i) => { if ((l.from != null || l.to != null) && !inVideo(+l.from, +l.to)) err('Zeit von Text ' + (i + 1) + ' (' + l.from + '–' + l.to + ' Sek.) liegt nicht im Video (' + vs + ' Sek.)'); });
-    ((areas.dramaturgy || {}).flow || []).forEach((f, i) => { if (!inVideo(+f.from, +f.to)) err('Dramaturgie-Abschnitt ' + (i + 1) + ' (' + f.from + '–' + f.to + ' Sek.) liegt nicht im Video'); });
+    lines.forEach((l, i) => { if ((l.from != null || l.to != null) && !inVideo(+l.from, +l.to)) err('Zeit von Text ' + (i + 1) + ' (' + l.from + '–' + l.to + ' Sek.) liegt nicht im Video (' + vs + ' Sek.)');
+      // Zeitlich eindeutig: ein Element, das erst zum Videoende beginnt oder keine Dauer hat, ist im Video nicht wahrnehmbar (Korrekturrunde Abschnitt 6)
+      else if (vs && l.from != null && l.to != null && inVideo(+l.from, +l.to) && !winOk(l, vs)) {
+        const t = 'Text ' + (i + 1) + ' (' + (l.kind || 'Text') + ', ' + l.from + '–' + l.to + ' Sek.) hat im Video keine sichtbare bzw. hörbare Dauer' + (+l.from >= vs ? ' (beginnt erst am Videoende, ' + vs + ' Sek.)' : '');
+        if (SPOKEN_KIND.test(l.kind || '')) H(t); else err(t); } });
+    const flow = (areas.dramaturgy || {}).flow || [];
+    flow.forEach((f, i) => { if (!inVideo(+f.from, +f.to)) err('Dramaturgie-Abschnitt ' + (i + 1) + ' (' + f.from + '–' + f.to + ' Sek.) liegt nicht im Video'); });
+    // Zeitliche Konsistenz der Dramaturgie: Ende gegen Videodauer, Lücken/Überschneidungen, genannte Sekunden außerhalb des eigenen Abschnitts (Abnahme E3)
+    if (vs && flow.length) {
+      const fs = flow.map((f, i) => ({ i, a: +f.from, b: +f.to, what: String(f.what || '') })).filter(x => isFinite(x.a) && isFinite(x.b)).sort((x, y) => x.a - y.a);
+      const end = Math.max(...fs.map(x => x.b));
+      if (fs.length && end < vs - 1) H('Dramaturgie endet bei ' + end + ' Sek., das Video dauert ' + vs + ' Sek.');
+      fs.slice(1).forEach((x, k) => { const p = fs[k]; if (x.a > p.b + 1) H('Dramaturgie: Lücke zwischen ' + p.b + ' und ' + x.a + ' Sek.'); else if (x.a < p.b - 0.5) H('Dramaturgie: Abschnitte ' + (p.i + 1) + ' und ' + (x.i + 1) + ' überschneiden sich (' + p.a + '–' + p.b + ' / ' + x.a + '–' + x.b + ' Sek.)'); });
+      fs.forEach(x => { const re = /(?:\bsek(?:unde)?\.?|\bsekunde)\s*(\d+(?:[.,]\d+)?)(?:\s*(?:–|-|bis)\s*(\d+(?:[.,]\d+)?))?/gi; let m; const out = [];
+        while ((m = re.exec(x.what))) { const lo = parseFloat(m[1].replace(',', '.')), hi = m[2] ? parseFloat(m[2].replace(',', '.')) : lo; if (lo < x.a - 1 || hi > x.b + 1) out.push(m[0].trim()); }
+        if (out.length) H('Dramaturgie-Abschnitt ' + (x.i + 1) + ' (' + x.a + '–' + x.b + ' Sek.) nennt Zeitpunkte außerhalb des Abschnitts: ' + out.join(', ')); });
+    }
     // Sprache und Texte
     const mode = lang.mode || 'keine';
     if (mode !== 'keine' && !lines.length) err('Sprache oder Text vorgesehen, aber keine Formulierung geliefert');
     if (mode === 'keine' && lines.length) err('Texte geliefert, obwohl das Konzept ohne Sprache und Text vorgesehen ist');
     lines.forEach((l, i) => { if (!String(l.text || '').trim() || CE.PLACEHOLDER.test(l.text)) err('Text ' + (i + 1) + ' (' + l.kind + ') nicht ausformuliert'); });
     // Caption-Regeln
-    const ctext = String(cap.text || ''), tags = (cap.hashtags || []).length + (ctext.match(/#[\wäöüß]+/gi) || []).length;
+    const ctext = String(cap.text || ''), tagList = tagsOf(cap), tags = tagList.length;
     if (!ctext.trim()) err('Caption fehlt'); if (CE.EMOJI.test(ctext)) err('Emoji in der Caption'); if (tags > 5) err(tags + ' Hashtags (höchstens fünf)');
+    if (tagList.some(h => BANNED_TAG.test(h))) err('Hashtag #yoga ist in JOGA-Captions nicht zulässig (Yoga-Begriffe im Text bleiben erlaubt)');
     if (CE.PLACEHOLDER.test(ctext)) err('Caption enthält Platzhalter');
     if (CE.EMOJI.test(lines.map(l => l.text).join(' '))) err('Emoji in einem Text im Video');
     // Persönliche Aussagen, Messwerte, Gesundheitsversprechen
@@ -187,14 +232,19 @@ const CD = (() => {
     if (String(cp.goalConflict || '').trim()) H('Konflikt zwischen Ziel und Inszenierung (Ziel bleibt): ' + cp.goalConflict);
     // DO (primär oder sekundär): das Video enthält eine tatsächlich nutzbare Anleitung – je Übung, Seiten, Wiederholungen, Trainingsdauer, getrennt von der Videodauer
     const needDo = cp.goal === 'DO' || cp.goal2 === 'DO' || cp.doPromise === true;
-    const doseIt = (lang.doseItems || []).filter(x => x && !/caption/i.test(x.channel || ''));
+    // Nachweise nur aus Elementen, die im Video tatsächlich wahrnehmbar sind (Zeitfenster mit Dauer innerhalb der Videodauer, falls angegeben)
+    const doseIt = (lang.doseItems || []).filter(x => x && !/caption/i.test(x.channel || '') && ((x.from == null && x.to == null) || !vs || winOk(x, vs)));
     if (needDo) {
       const di = lang.doseInfo || {};
       if (!String(di.text || '').trim()) err('DO: Dosierung und tatsächliche Routinedauer werden im Video nicht vermittelt', true);
       else if (/caption/i.test(di.channel || '')) err('DO: Dosierung nur in der Caption – die Caption darf ergänzen, aber nicht ersetzen', true);
       if (snap) {
         const steps = (snap.items || []).map((x, i) => ({ i, x }));
-        const covered = (o) => doseIt.some(d => d.step != null ? +d.step === o.i + 1 : !!(d.move && norm(d.move) && (norm(o.x.n).includes(norm(d.move)) || norm(d.move).includes(norm(o.x.n)))));
+        const covers1 = (d, o) => d.step != null ? +d.step === o.i + 1 : !!(d.move && norm(d.move) && (norm(o.x.n).includes(norm(d.move)) || norm(d.move).includes(norm(o.x.n))));
+        // „45 Sek. je Seite“ deckt die Gegenseite derselben Übung ab, wenn die Zuordnung eindeutig ist (gleiche Übung, andere Seite, gleiche Dosierung) – keine künstlich doppelten Overlays
+        const sideOf = (x) => x.side === 'R' || /\brechts\b/i.test(x.d || '') ? 'R' : x.side === 'L' || /\blinks\b/i.test(x.d || '') ? 'L' : null;
+        const pairOf = (o) => steps.find(q => q.i !== o.i && norm(q.x.n) === norm(o.x.n) && sideOf(q.x) && sideOf(o.x) && sideOf(q.x) !== sideOf(o.x) && Math.abs(q.i - o.i) <= 3 && hash(CE.timeClaims(q.x.d).map(c => c.lo)) === hash(CE.timeClaims(o.x.d).map(c => c.lo)));
+        const covered = (o) => doseIt.some(d => covers1(d, o)) || (() => { const p = pairOf(o); return !!(p && doseIt.some(d => covers1(d, p) && /je seite|pro seite|beide seiten|jede seite|rechts und links|links und rechts/i.test(String(d.dose || '') + ' ' + String(d.move || '')))); })();
         const miss = steps.filter(o => !covered(o));
         if (miss.length) err('DO: Dosierung im Video fehlt für ' + miss.map(o => 'Schritt ' + (o.i + 1) + ' (' + o.x.n + ' – ' + o.x.d + ')').join(', '), true);
         doseIt.forEach(d => { const o = steps.find(q => +d.step === q.i + 1); if (!o) return; const a = CE.timeClaims(d.dose)[0], b = CE.timeClaims(o.x.d)[0];
@@ -202,8 +252,12 @@ const CD = (() => {
           if ((a && b && (a.hi < b.lo - Math.max(1, b.lo * 0.1) || a.lo > b.hi + Math.max(1, b.hi * 0.1))) || (ra && rb && ra !== rb)) err('DO: Dosierung für Schritt ' + (o.i + 1) + ' weicht ab („' + d.dose + '“, Sequenz: ' + o.x.d + ')', true); });
         if ((snap.items || []).some(x => x.side === 'R' || x.side === 'L' || /je seite|rechts|links/i.test(x.d || '')) && !doseIt.concat(lines).some(d => /seite|rechts|links|wechsel/i.test((d.dose || '') + ' ' + (d.text || ''))))
           err('DO: Seitenwechsel bzw. „je Seite“ wird im Video nicht vermittelt', true);
-        if (di.trainingSec == null) err('DO: tatsächliche Trainingsdauer im Video nicht angegeben (doseInfo.trainingSec)', true);
-        else if (!CE.fits(snap.trainSec, { lo: +di.trainingSec, hi: +di.trainingSec })) err('DO: genannte Trainingsdauer ' + CE.fmtSec(+di.trainingSec) + ' passt nicht zur Routine (' + CE.fmtSec(snap.trainSec) + ')', true);
+        // Trainingsdauer: muss ausdrücklich im fertigen Video stehen (Sprache, Voiceover, Overlay, Endcard mit sichtbarer Dauer). Caption, strukturierte
+        // Angaben (doseInfo.trainingSec) und eine nur aus Haltezeiten ableitbare Dauer genügen nicht (Korrekturrunde Abschnitt 2).
+        const durEl = lines.map((l, i) => ({ l, i })).filter(({ l }) => !/caption/i.test(l.kind || '') && (!vs || l.from == null || winOk(l, vs)))
+          .find(({ l }) => durClaims(l.text).some(c => CE.fits(snap.trainSec, c) && (c.kind === 'training' || (snap.items || []).length < 2 || stepOf(c) < 0)));
+        if (!durEl) err('DO: tatsächliche Trainingsdauer (' + CE.fmtSec(snap.trainSec) + ') wird im Video nicht ausdrücklich vermittelt – Caption, interne Angaben und rechnerisch ableitbare Haltezeiten genügen nicht', true);
+        if (di.trainingSec != null && !CE.fits(snap.trainSec, { lo: +di.trainingSec, hi: +di.trainingSec })) err('DO: genannte Trainingsdauer ' + CE.fmtSec(+di.trainingSec) + ' passt nicht zur Routine (' + CE.fmtSec(snap.trainSec) + ')', true);
         if (vs && snap.trainSec && Math.abs(vs - snap.trainSec) > Math.max(5, snap.trainSec * 0.1) && !String(di.videoVsTraining || '').trim()) err('DO: Video- und Trainingsdauer werden nicht eindeutig unterschieden', true);
       }
       doseIt.forEach((d, i) => { if ((d.from != null || d.to != null) && !inVideo(+d.from, +d.to)) err('Dosierungsangabe ' + (i + 1) + ' liegt nicht im Video'); });
@@ -233,15 +287,22 @@ const CD = (() => {
       else {
         if (cor && mm[1] > cor[1]) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. überschreitet den Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.)');
         else if (cor && mm[1] < cor[0]) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. liegt unter dem Korridor ' + v.level + ' (' + cor[0] + '–' + cor[1] + ' Min.) – realistisch?');
-        if (name === 'MINIMAL' && corC && v.level === chosen && mm[1] > corC[1]) h.push('MINIMAL überschreitet den Zeitkorridor der gewählten Stufe ' + chosen);
+        // Gewählte Stufe nur gesondert melden, wenn sie sich von der Stufe der Variante unterscheidet (sonst doppelte Meldung, Abnahme E4)
+        if (name === 'MINIMAL' && corC && v.level !== chosen && mm[1] > corC[1]) h.push('MINIMAL überschreitet den Zeitkorridor der gewählten Stufe ' + chosen + ' (' + corC[0] + '–' + corC[1] + ' Min.)');
         const rec = String(v.recording || '');
         if (snap && /vollständig/i.test(rec) && mm[0] * 60 < snap.trainSec + 120) h.push('Schätzung (ab ' + mm[0] + ' Min.) liegt unter der tatsächlichen Aufnahmedauer: vollständige Routine ' + CE.fmtSec(snap.trainSec) + ' plus Aufbau und mindestens ein Durchlauf');
         if (!rec) h.push('Aufnahmeumfang nicht angegeben (vollständige Routine oder Ausschnitte)');
+        // Plausibilität der gesamten Solo-Produktion (Vorbereitung bis Export), auch für Ausschnitt-Drehs mit mehreren Aufbauten und vielen Clips (Abnahme E2).
+        // Nur Hinweis, keine Sperre; der Richtwert ist grob und bewusst niedrig angesetzt.
+        const fl = effortFloor(v, { steps: snap ? (snap.items || []).length : 0, trainSec: snap ? snap.trainSec : null, doseItems: (lang.doseItems || []).filter(x => x && x.step != null).length,
+          overlays: lines.filter(l => /overlay|endcard|anweisung|cta/i.test(l.kind || '')).length });
+        if (mm[1] < fl.sum * 0.8) h.push('Geschätzter Aufwand ' + mm[0] + '–' + mm[1] + ' Min. wirkt unrealistisch niedrig: Richtwert für die Solo-Produktion mindestens ca. ' + fl.min + ' Min. (' + fl.parts.join(', ') + ')');
       }
       if (String(v.hookChange || '').trim()) h.push('Visueller Einstieg weicht ab: ' + v.hookChange);
       // Einstellungen
       let last = -1; (v.shots || []).forEach((s, i) => { if (!inVideo(+s.from, +s.to)) e.push('Einstellung ' + (i + 1) + ' (' + s.from + '–' + s.to + ' Sek.) liegt nicht im Video'); else if (+s.from < last - 0.5 && !/parallel|gleichzeitig|zweite kamera|zusatzkamera/i.test(s.camera + ' ' + s.cut)) h.push('Einstellung ' + (i + 1) + ' überlappt zeitlich (parallele Kamera?)'); last = Math.max(last, +s.to); });
       if (!(v.shots || []).length) e.push('Keine Einstellung geplant');
+      else if (vs) { const end = Math.max(...v.shots.map(s => +s.to).filter(x => isFinite(x))); if (isFinite(end) && end < vs - 1) h.push('Einstellungen decken das Video nur bis ' + end + ' Sek. ab (Video ' + vs + ' Sek.)'); }
       if (needDo && !v.doseVisible) e.push('DO: Dosierung in dieser Variante nicht sichtbar');
       else if (needDo && !String(v.doseHow || '').trim()) e.push('DO: nicht beschrieben, wie diese Variante die Dosierung im Video vermittelt');
       // Solo-Produzierbarkeit: Oliver kann nicht gleichzeitig im Bild üben und eine Kamera bedienen (Abnahme T1)
@@ -318,12 +379,106 @@ const CD = (() => {
     v.tech = nt; };
   // Kostenfreie erneute Prüfung aller Versionen mit dem aktuellen Prüfer (kein KI-Aufruf, keine Änderung an Bereichen oder Reviews)
   function recheckAll(dev0, ctx, now) { const dev = clone(dev0); (dev.versions || []).forEach(v => recheck(dev, v.n, { ...ctx, now }, { explicit: true })); dev.recheckedAt = now; dev.recheckEngine = CE.VERSION; return dev; }
-  // Beruht ein Review auf Prüfbefunden, die der aktuelle Prüfer nicht mehr meldet? (Review bleibt unverändert; nur Kennzeichnung)
+  // ---------- Befunde mit stabiler Art (Korrekturrunde Abschnitt 3) ----------
+  // Ein Befund wird über Art, Bereich bzw. Variante und gegebenenfalls Schritt/Text/Einstellung identifiziert, nicht über den Wortlaut.
+  // So erscheint ein umformulierter, weiter bestehender Mangel („DO-Versprechen: …“ → „DO: …“) nie als korrigiert.
+  const FKIND = [
+    ['do.variant_visible', /dosierung in dieser variante nicht sichtbar/], ['do.variant_how', /nicht beschrieben, wie diese variante/],
+    ['do.caption_only', /dosierung nur in der caption/], ['do.dose_missing', /dosierung und tatsächliche routinedauer werden im video nicht vermittelt|dosierung wird im video nicht vermittelt/],
+    ['do.sides', /seitenwechsel bzw\.|seitenwechsel .*nicht vermittelt/], ['do.training_missing', /trainingsdauer.*(nicht angegeben|nicht ausdrücklich vermittelt|nicht vermittelt|fehlt)/],
+    ['do.training_wrong', /genannte trainingsdauer .* passt nicht/], ['do.video_vs_training', /video- und trainingsdauer/], ['do.dose_wrong', /dosierung für schritt (\d+) weicht ab/, 1],
+    ['do.dose_window', /dosierungsangabe (\d+) liegt nicht im video/, 1], ['text.unwritten', /text (\d+) .*nicht ausformuliert/, 1], ['text.window', /zeit von text (\d+)/, 1],
+    ['text.no_duration', /text (\d+) .*keine sichtbare/, 1], ['flow.window', /dramaturgie-abschnitt (\d+) \(.*liegt nicht im video/, 1], ['flow.refs', /dramaturgie-abschnitt (\d+) .*außerhalb des abschnitts/, 1],
+    ['flow.end', /dramaturgie endet bei/], ['flow.gap', /dramaturgie: lücke/], ['flow.overlap', /dramaturgie: abschnitte (\d+) und (\d+)/, 1],
+    ['shot.window', /einstellung (\d+) .*liegt nicht im video/, 1], ['shot.overlap', /einstellung (\d+) überlappt/, 1], ['shot.cover', /einstellungen decken das video nur/], ['shot.none', /keine einstellung geplant/],
+    ['solo', /solo-konflikt in einstellung (\d+)/, 1], ['drone', /drohne während der bewegungsausführung/], ['goal.changed', /ziel eigenständig geändert/],
+    ['seq.claim', /aussage über die sequenz widerspricht[^„]*„([^“]*)“/, 1], ['seq.training', /trainingsdauer „([^“]*)“ passt nicht zur sequenz/, 1], ['seq.reclass', /sequenzaussage falsch klassifiziert[^„]*„([^“]*)“/, 1],
+    ['caption.missing', /^caption fehlt/], ['caption.emoji', /emoji in der caption/], ['caption.count', /hashtags \(höchstens fünf\)/], ['caption.yoga', /#yoga/], ['caption.placeholder', /caption enthält platzhalter/],
+    ['text.emoji', /emoji in einem text/], ['gear.old', /veraltetes equipment: „([^“]*)“/, 1], ['motor', /motorisierte einstellung/], ['level.missing', /produktionsstufe fehlt/],
+    ['level.minimal', /minimal überschreitet die gewählte stufe/], ['level.deviation', /ist (creative|signature) bei gewähltem .* nicht als abweichung/], ['enh.value', /enhanced ohne konkreten/], ['enh.skip', /enhanced fehlt ohne begründung/],
+    ['variant.incomplete', /(minimal|enhanced) fehlt oder ist unvollständig/], ['effort.missing', /aufwandsschätzung fehlt/], ['effort.low', /wirkt unrealistisch niedrig/], ['effort.recording', /liegt unter der tatsächlichen aufnahmedauer/],
+    ['effort.over', /überschreitet den korridor/], ['effort.under', /liegt unter dem korridor/], ['effort.chosen', /überschreitet den zeitkorridor der gewählten stufe/], ['effort.recording_missing', /aufnahmeumfang nicht angegeben/],
+    ['video.missing', /^videodauer fehlt/], ['video.range', /videodauer .* außerhalb des formatrahmens/], ['area.missing', /^bereich fehlt: (.*)/, 1], ['req.missing', /movement requirement nicht erfüllt: (.*)/, 1],
+    ['req.none', /movement requirements dieser sequenz nicht erfasst/], ['move.ref', /bewegungsreferenz nicht auflösbar/], ['lang.mode', /texte geliefert, obwohl|sprache oder text vorgesehen, aber/], ['schema', /antwort wich vom schema ab/],
+    ['lead.changed', /leitidee verändert/], ['idea.weak', /stuft die ausgangsidee selbst als schwach ein/], ['goal.conflict', /konflikt zwischen ziel und inszenierung/], ['hook.change', /visueller einstieg weicht ab/]];
+  const stripPre = (s) => String(s || '').replace(/^(do-versprechen|do):\s*/i, 'DO: ');
+  function fkeys(scope, sev, text) {
+    const t = stripPre(text), low = t.toLowerCase();
+    // „Dosierung im Video fehlt für Schritt 2 (…), Schritt 6 (…)“ → je Schritt ein eigener Befund
+    if (/dosierung im video fehlt für/.test(low)) { const parts = t.split(/,\s*(?=Schritt \d+)/).map(p => p.replace(/^.*?(Schritt \d+)/, '$1')); return parts.map(p => ({ key: scope + '|do.step#' + ((p.match(/Schritt (\d+)/) || [])[1] || '?'), scope, sev, text: p.trim(), raw: String(text).replace(/:.*$/, '') + ': ' + p.trim() })); }
+    for (const [kind, re, g] of FKIND) { const m = low.match(re); if (m) return [{ key: scope + '|' + kind + (g ? '#' + norm(m[g]) : ''), scope, sev, text: t, raw: String(text) }]; }
+    return [{ key: scope + '|x#' + norm(t), scope, sev, text: t, raw: String(text) }];
+  }
+  // Alle Befunde eines Prüfstands (aktuell oder historisch) als Liste mit stabilen Schlüsseln
+  function findingsOf(t) {
+    if (!t) return [];
+    const out = []; (t.errors || []).forEach(e => out.push(...fkeys('gemeinsam', 'Fehler', e))); (t.hints || []).forEach(e => out.push(...fkeys('gemeinsam', 'Hinweis', e)));
+    Object.entries(t.perVariant || t.variants || {}).forEach(([k, x]) => { (x.errors || []).forEach(e => out.push(...fkeys(k, 'Fehler', e))); (x.block || []).forEach(e => out.push(...fkeys(k, 'Blockade', e)));
+      (x.hints || []).forEach(e => out.push(...fkeys(k, 'Hinweis', e))); (x.todo || []).forEach(e => out.push(...fkeys(k, 'offen', e))); });
+    const seen = new Set(); return out.filter(f => !seen.has(f.key) && seen.add(f.key));
+  }
+  const RELEVANT = ['Fehler', 'Blockade', 'offen'];
+  // Vergleich zweier Prüfstände: unverändert, umformuliert, entfallen, neu, geänderte Bewertung
+  function compareFindings(a, b, opt) {
+    const only = (opt && opt.all) ? null : RELEVANT, A = findingsOf(a), B = findingsOf(b), bm = new Map(B.map(f => [f.key, f])), am = new Map(A.map(f => [f.key, f]));
+    const keep = (f) => !only || only.includes(f.sev);
+    const r = { unchanged: [], reworded: [], gone: [], added: [], changed: [] };
+    A.forEach(f => { const g = bm.get(f.key); if (!g) { if (keep(f)) r.gone.push(f); return; }
+      if (f.sev !== g.sev && (keep(f) || keep(g))) r.changed.push({ ...g, before: f.sev, beforeText: f.text });
+      else if (!keep(g)) return; else if (f.raw === g.raw) r.unchanged.push(g); else r.reworded.push({ ...g, beforeText: f.raw }); });
+    B.forEach(g => { if (!am.has(g.key) && keep(g)) r.added.push(g); });
+    return r;
+  }
+  // Beruht ein Review auf Prüfbefunden, die der aktuelle Prüfer anders sieht? (Review bleibt unverändert; nur Kennzeichnung)
+  // corrected = tatsächlich entfallene Befunde. Umformulierte, weiter bestehende Mängel gelten nie als korrigiert.
   function reviewBasis(v) {
     if (!v || !v.review || !v.tech) return null;
     const seen = v.review.techSeen || ((v.techHistory || [])[0]) || null; if (!seen) return null;
-    const now = new Set(allErrors(v.tech)), gone = allErrors(seen).filter(e => !now.has(e));
-    return gone.length ? { corrected: gone, seenEngine: seen.engine, nowEngine: v.tech.engine } : null;
+    const c = compareFindings(seen, v.tech);
+    if (!c.gone.length && !c.added.length && !c.changed.length && !c.reworded.length) return null;
+    return { corrected: c.gone.map(f => f.text), gone: c.gone, added: c.added, changed: c.changed, reworded: c.reworded, unchanged: c.unchanged, seenEngine: seen.engine, nowEngine: v.tech.engine };
+  }
+  // Review gegen aktuelle Befunde: ein Review darf einen bestehenden DO-Mangel nicht als erfüllt ausweisen (Anzeige; das Review bleibt unverändert)
+  function reviewConflicts(v) {
+    if (!v || !v.review || !v.tech) return [];
+    const doF = findingsOf(v.tech).filter(f => RELEVANT.includes(f.sev) && /\|do\./.test(f.key));
+    return v.review.doCheck && v.review.doCheck.fulfilled === 'erfüllt' && doF.length ? [{ kind: 'do', text: 'Das Review bewertet das DO-Ziel als erfüllt, die technische Prüfung meldet weiterhin: ' + doF.map(f => (f.scope !== 'gemeinsam' ? f.scope + ': ' : '') + f.text).join(' · ') + '. Das DO-Ziel gilt deshalb nicht als vollständig erfüllt.' }] : [];
+  }
+  // Stand einer Revision gegenüber ihrer Basis, live mit dem aktuellen Prüfer (beide Versionen gleich geprüft), plus Review-Status der neuen Version
+  function revisionStatus(dev, n) {
+    const v = verOf(dev, n); if (!v || v.base == null) return null; const b = verOf(dev, v.base); if (!b) return null;
+    const c = compareFindings(b.tech, v.tech), cr = creativeOf(dev, n), sameEngine = !!(b.tech && v.tech && b.tech.engine === v.tech.engine);
+    return { version: n, base: v.base, by: v.by, techDone: !!v.tech, engine: (v.tech || {}).engine || null, sameEngine, fixed: c.gone, remaining: c.unchanged.concat(c.reworded), added: c.added, changed: c.changed,
+      atRevision: (v.meta || {}).revisionCheck || null, reviewOwn: !!v.review, reviewPending: !v.review, reviewOf: cr.of || null, verdict: v.review ? v.review.verdict : null };
+  }
+  // Abgleich der KI-Versionsnotiz mit den tatsächlichen Daten (Korrekturrunde Abschnitt 4). Verbindlich ist das automatisch ermittelte
+  // Änderungsprotokoll; die Notiz ist redaktionelle Beschreibung. Geprüft wird nur Deterministisches: genannte Bereiche gegen den Feldvergleich,
+  // „unverändert/bleibt“-Aussagen, Zeitangaben gegen bekannte Zeiten, genannte Geräte gegen das Equipment. Alles andere bleibt ausdrücklich ungeprüft.
+  const NOTE_UNCHANGED = { concept: /leitidee|kreativkonzept/i, dramaturgy: /dramaturgie/i, visual: /visuell|licht|bildgestaltung/i, language: /sprache|overlay|schlusssatz|eröffnungssatz|hook/i, sound: /sound|musik|originalton/i, caption: /caption/i, minimal: /\bminimal\b/i, enhanced: /\benhanced\b/i };
+  function noteCheck(dev, n, snap, pf) {
+    const v = verOf(dev, n); if (!v) return null; const note = String(v.why || ''); if (!note.trim()) return { status: 'keine Notiz', findings: [], unchecked: false };
+    const fNow = full(dev, n), A = fNow.ok ? fNow.areas : {}, prev = v.base != null ? (full(dev, v.base).areas || {}) : null, findings = [];
+    if (prev) {
+      noteMismatch(note, v.changed || []).forEach(k => findings.push('nennt „' + AREA_NAME[k] + '“ als geändert, der Feldvergleich zeigt keine Änderung'));
+      note.split(/(?<=[.;])\s+/).forEach(s => { if (!/unverändert|bleibt|bleiben|beibehalten|nicht angefasst/i.test(s)) return;
+        Object.keys(NOTE_UNCHANGED).forEach(k => { if (!NOTE_UNCHANGED[k].test(s) || !(v.changed || []).includes(k)) return;
+          if (k === 'concept' && /leitidee/i.test(s) && !/kreativkonzept/i.test(s) && hash(((prev.concept || {}).lead)) === hash(((A.concept || {}).lead))) return;
+          findings.push('nennt „' + AREA_NAME[k] + '“ als unverändert, der Feldvergleich zeigt eine Änderung'); }); });
+    }
+    // Zeitangaben der Notiz gegen Zeiten, die in dieser Version oder der Sequenz tatsächlich vorkommen
+    const known = new Set(); const addT = (x) => { if (x != null && isFinite(+x)) known.add(Math.round(+x)); };
+    const cpA = A.concept || {}; addT(cpA.videoSec); addT((dev.idea || {}).videoSec); if (prev) addT((prev.concept || {}).videoSec);
+    if (snap) { addT(snap.trainSec); addT(snap.videoSec); (snap.items || []).forEach(x => CE.timeClaims(x.d).forEach(c => { addT(c.lo); addT(c.hi); })); }
+    [A, prev || {}].forEach(X => { ((X.dramaturgy || {}).flow || []).forEach(f => { addT(f.from); addT(f.to); addT(+f.to - +f.from); CE.timeClaims(f.what).forEach(c => { addT(c.lo); addT(c.hi); }); CE.timeClaims((X.dramaturgy || {}).note).forEach(c => { addT(c.lo); addT(c.hi); }); });
+      ((X.language || {}).lines || []).forEach(l => { addT(l.from); addT(l.to); }); ['minimal', 'enhanced'].forEach(k => { const vv = X[k]; if (isVariant(vv)) { (vv.shots || []).forEach(s => { addT(s.from); addT(s.to); addT(+s.to - +s.from); }); (vv.minutes || []).forEach(m => addT(+m * 60)); } }); });
+    const near = (x) => [...known].some(k => Math.abs(k - x) <= Math.max(1, x * 0.03));
+    CE.timeClaims(note).forEach(c => { if (!near(c.lo) || !near(c.hi)) findings.push('Zeitangabe „' + c.raw + '“ kommt im Konzept nicht vor'); });
+    // Geräte, die die Notiz nennt, müssen im Equipment oder in einer Einstellung vorkommen
+    const gearAll = ['minimal', 'enhanced'].flatMap(k => isVariant(A[k]) ? (A[k].equipment || []).map(g => g.item).concat((A[k].shots || []).map(s => s.camera)) : []).filter(Boolean);
+    ((pf || {}).items || []).forEach(it => { const names = [it.name, it.alias].filter(Boolean); if (!names.some(nm => norm(nm).length > 3 && norm(note).includes(norm(nm)))) return;
+      if (!gearAll.some(g => CE.gearMatch(g, it.name) || (norm(it.alias) && norm(g).includes(norm(it.alias))))) findings.push('nennt „' + it.name + '“, das in keiner Variante eingeplant ist'); });
+    const unchecked = true; // inhaltliche Freitext-Aussagen (z. B. „Das Bild beginnt mit …“) sind ohne KI nicht zuverlässig prüfbar
+    return { status: findings.length ? 'Widerspruch' : 'keine deterministischen Widersprüche', findings: [...new Set(findings)], unchecked, note };
   }
   // Manuelle Bearbeitung: neue Version, kein KI-Aufruf; Review der Vorgängerversion gilt als veraltet
   function manualEdit(dev0, area, value, { now, why }, ctx) {
@@ -415,8 +570,10 @@ const CD = (() => {
       meta: { ...meta, claims: (json.claims || []).length ? json.claims : (((verOf(dev, op.forVersion) || {}).meta || {}).claims || []), ignored } });
     dev.versions.push(v); recheck(dev, v.n, ctx);
     // Nachprüfung: ist der ursprüngliche technische Mangel tatsächlich behoben? (kreative Wirkung prüft erst ein neues Review)
-    const bt = (verOf(dev, op.forVersion) || {}).tech, before = allErrors(bt), after = allErrors(v.tech);
-    v.meta.revisionCheck = { fixed: before.filter(e => !after.includes(e)), remaining: before.filter(e => after.includes(e)), added: after.filter(e => !before.includes(e)), suggestions: op.suggestionIds || [] };
+    // Basis mit demselben Prüfer neu bewerten, damit „behoben“ nicht aus einem Prüferwechsel entsteht; Vergleich über stabile Befundarten
+    const bv = verOf(dev, op.forVersion); if (bv && bv.tech && bv.tech.engine !== CE.VERSION) recheck(dev, op.forVersion, ctx);
+    const cmpF = compareFindings((bv || {}).tech, v.tech);
+    v.meta.revisionCheck = { fixed: cmpF.gone.map(f => f.text), remaining: cmpF.unchanged.concat(cmpF.reworded).map(f => f.text), added: cmpF.added.map(f => f.text), suggestions: op.suggestionIds || [], engine: CE.VERSION };
     const mm = noteMismatch(json.changeNote, v.changed); if (mm.length) v.meta.noteMismatch = mm.map(k => AREA_NAME[k]);
     if (op.kind === 'apply' && (op.suggestions || []).some(t => DO_RE.test(t)) && v.meta.revisionCheck.remaining.concat(v.meta.revisionCheck.added).some(e => /DO:/.test(e))) op.note = 'DO-Mangel nach der Umsetzung nicht vollständig behoben';
     // Auswahl: Eine ungültige neue Fassung verdrängt nie eine gültige. Bei der automatischen Revision entscheidet erst das erneute Review.
@@ -590,5 +747,6 @@ const CD = (() => {
 
   return { AREAS, SHARED, AREA_NAME, VARIANT_KEY, DEPS, DEP_NOTE, EDITORIAL, OP_NAME, OP_TYPE, POLLABLE, PREREQ, MAX_VERSIONS, hash, stable, full, makeVersion, versionHash, protectedSet, prune, chainOf,
     ideaRef, canDevelop, snapOf, check, creativeOf, readiness, newDev, manualEdit, setEditorial, setVariant, setVersion, confirm, compare, dependents, paramsFor, applyResult, revisionPlan,
-    runOp, develop, resume, regenerate, applySuggestions, applyPlan, review, retryOp, reprocessOp, REPROCESSABLE, devOf, verOf, devCost, devMs, sizes, recheck, recheckAll, reviewBasis, allErrors, isVariant, diffSummary };
+    runOp, develop, resume, regenerate, applySuggestions, applyPlan, review, retryOp, reprocessOp, REPROCESSABLE, devOf, verOf, devCost, devMs, sizes, recheck, recheckAll, reviewBasis, allErrors, isVariant, diffSummary,
+    findingsOf, compareFindings, reviewConflicts, revisionStatus, noteCheck, durClaims, effortFloor, tagsOf };
 })();

@@ -28,7 +28,7 @@ Verbindliche redaktionelle Regeln
 - Keine unbelegten Gesundheits- oder Wirkungsversprechen (kein „löst“, „heilt“, „entgiftet“, „Faszien lösen“). Einordnung statt Versprechen.
 - Keine irreführenden Einstiege und kein Clickbait: Was der Einstieg verspricht, muss der Beitrag einlösen.
 - Keine Behauptungen über Algorithmen, Trends, Plattformen, Musikrechte oder Equipment-Spezifikationen.
-- Keine Emojis in Captions, höchstens fünf relevante Hashtags, keine Keyword-Ketten, keine zwanghafte Erwähnung des Alters oder der Claims.`;
+- Keine Emojis in Captions, höchstens fünf relevante Hashtags, nie der Hashtag #yoga, keine Keyword-Ketten, keine zwanghafte Erwähnung des Alters oder der Claims.`;
 
 // Kreative Arbeitsweise (Briefing Abschnitte 3, 7–17, 24, 43)
 export const CE_RULES = `Kreative Arbeitsweise der Content Engine
@@ -101,13 +101,13 @@ Acht Bereiche (nicht gleich lang; bewusst Weggelassenes ist kein Mangel, begrün
 4 visual: nur, was relevant ist; vorhandenes Licht ist vollwertig.
 5 language: tatsächlicher Wortlaut mit Zeitpunkt, keine Platzhalter (auch keine Regieanweisungen wie „[zählt leise]“ als Text – schreib den gesprochenen Wortlaut oder beschreibe Stille im Sound). Textfreie Konzepte sind gleichwertig (mode keine, lines leer).
 6 sound: Originalton, Atem, Geräusche, Musik, Sounddesign oder Stille, je nachdem, was der Idee dient. Musiktitel nur als Referenz.
-7 caption: ergänzt das Video statt es zu wiederholen; keine Emojis, höchstens fünf Hashtags, kein Pflicht-CTA.
+7 caption: ergänzt das Video statt es zu wiederholen; keine Emojis, höchstens fünf Hashtags, nie der Hashtag #yoga (Yoga-Begriffe im Text sind erlaubt), kein Pflicht-CTA.
 
 Persönliche Aussagen
 - lines[].personal = true nur für eine behauptete reale Erfahrung: biografische Aussagen, konkrete persönliche Erlebnisse, gesundheitliche Behauptungen, tatsächliche Aussagen über Olivers Leben oder aktuellen Zustand. Gewöhnliche Sprache, humorvolle Kommentare, Anweisungen, Zählen und erkennbar kreative Formulierungen sind nicht persönlich. Erfinde keine persönlichen Tatsachen.
 
 DO als Ziel (primär oder Nebenziel) – verbindlich
-- Ist DO als goal oder goal2 gesetzt, enthält das Video eine tatsächlich nutzbare Bewegungsanleitung: verständliche Bewegungsinformation, die tatsächliche Dosierung je relevanter Übung, nötige Seitenwechsel und Wiederholungen, die tatsächliche Routinen- bzw. Trainingsdauer und eine eindeutige Unterscheidung von Video- und Trainingsdauer.
+- Ist DO als goal oder goal2 gesetzt, enthält das Video eine tatsächlich nutzbare Bewegungsanleitung: verständliche Bewegungsinformation, die tatsächliche Dosierung je relevanter Übung, nötige Seitenwechsel und Wiederholungen, die tatsächliche Routinen- bzw. Trainingsdauer und eine eindeutige Unterscheidung von Video- und Trainingsdauer. Die tatsächliche Trainingsdauer steht ausdrücklich im Video (gesprochen, Voiceover, Overlay oder Endcard mit sichtbarer Dauer vor dem Videoende); Caption, doseInfo und eine nur aus Haltezeiten ableitbare Dauer genügen nicht. „45 Sek. je Seite“ deckt beide Seiten ab, doppelte Overlays sind nicht nötig.
 - Trage jede relevante Übung in language.doseItems ein (step = Schrittnummer der Sequenz, move, dose exakt wie in der Sequenz, channel Sprache/Overlay/Endcard/Bild, from/to im Video). language.doseInfo: channel, text, trainingSec (tatsächliche Trainingsdauer in Sekunden; eine kommunikative Rundung wie „fünf Minuten“ für 5,3 Minuten ist zulässig), videoVsTraining (wie der Zuschauer Video- und Trainingsdauer unterscheidet).
 - Die Caption darf ergänzen, aber nie ersetzen. Jede angebotene Produktionsvariante erfüllt das separat: doseVisible = true und doseHow (wie diese Variante die Dosierung im Video zeigt). Eine bloße Behauptung im Anleitungsversprechen reicht nicht. WATCH und THINK ohne DO brauchen keine Anleitung.
 
@@ -150,7 +150,7 @@ Solo-Produzierbarkeit: Spiele den Ablauf durch (Wo ist Oliver, wo die Kamera, we
 
 MINIMAL und ENHANCED: Ist MINIMAL schon vollständig? Bewerte den konkreten zusätzlichen Nutzen von ENHANCED gegen den zusätzlichen Produktionsaufwand. Eine zusätzliche Kamera allein ist kein Mehrwert. Ein begründetes Entfallen von ENHANCED ist richtig, wenn keine sinnvolle Erweiterung existiert.
 
-DO-Ziel (primär oder Nebenziel): Enthält das Video in jeder angebotenen Variante eine tatsächlich nutzbare Anleitung (Bewegung, Dosierung je Übung, Seiten, Wiederholungen, Trainingsdauer, Unterscheidung von Videodauer)? Die Caption ersetzt das nicht. Eine kommunikative Rundung („fünf Minuten“ für 5,3) ist kein schwerer Fehler, solange keine irreführende Anleitung entsteht. Movement Requirements sind keine Zeitangaben.
+DO-Ziel (primär oder Nebenziel): Enthält das Video in jeder angebotenen Variante eine tatsächlich nutzbare Anleitung (Bewegung, Dosierung je Übung, Seiten, Wiederholungen, Trainingsdauer, Unterscheidung von Videodauer)? Die Caption ersetzt das nicht. Eine kommunikative Rundung („fünf Minuten“ für 5,3) ist kein schwerer Fehler, solange keine irreführende Anleitung entsteht. Meldet die technische Prüfung einen DO-Befund (z. B. Trainingsdauer nicht im Video), ist das DO-Ziel höchstens „teilweise“ erfüllt. Movement Requirements sind keine Zeitangaben.
 
 Kreative Alternative: Erhältst du eine Vorlage, bewerte den tatsächlichen Unterschied (alternativeCheck). Das bloße Entfernen einer Kamerafahrt, ein Kamerawechsel, eine andere Lichtstimmung oder ein umbenannter Ausdruck ist keine Alternative; auch ein Mechanikwechsel genügt nicht, wenn das Video faktisch gleich bleibt. Content-Familie: Jedes Mitglied braucht eine eigene Berechtigung und muss ohne vorherige Folgen verständlich sein, außer ein Fortsetzungsformat ist ausdrücklich gewünscht.
 

@@ -59,7 +59,7 @@ async def main():
         # Manuelle Bearbeitung ohne KI
         await A.locator('[data-cd-area="caption"] > summary').click(); await A.locator('[data-cd-edit="caption"] button').click()
         await A.locator('[data-cd-editor] textarea[data-cd-field="text"]').fill('Von Oliver selbst formuliert.'); await A.locator('[data-cd-save] button').click()
-        ok('Manuelle Bearbeitung: neue Version 2, kein KI-Aufruf, Review veraltet', await until(A, lambda: A.locator('[data-cd-head]', has_text='Version 2 von 2').count()) and (await cnt(A))['started']==n1['started'] and await A.locator('[data-cd-st="creative"]', has_text='veraltet').count()>0)
+        ok('Manuelle Bearbeitung: neue Version 2, kein KI-Aufruf, Review veraltet', await until(A, lambda: A.locator('[data-cd-head]', has_text='Version 2 von 2').count()) and (await cnt(A))['started']==n1['started'] and await A.locator('[data-cd-st="creative"]', has_text='Review ausstehend für V2').count()>0)
         # Gezielte Regenerierung mit Abhängigkeiten
         await A.locator('[data-cd-regen] > summary').click(); await A.locator('[data-cd-regen-area="language"] input').check()
         deps=await A.locator('[data-cd-deps]').inner_text(); ok('Abhängigkeiten werden angezeigt (Sprache → Ton, Varianten)', 'Sound und Musik' in deps and 'MINIMAL' in deps, deps.replace('\n',' | ')[:200])
@@ -74,6 +74,14 @@ async def main():
         ok('Empfehlung umgesetzt: Version 4, nur Caption', await until(A, lambda: A.locator('[data-cd-head]', has_text='Version 4 von 4').count()))
         d=await srvdoc(A); dv=dev0(d)
         ok('   Version 4 aus Review-Umsetzung, Review 3 bleibt Version 3 zugeordnet', dv['versions'][-1]['by']=='review-umsetzung' and dv['versions'][-1]['changed']==['caption'] and dv['versions'][2].get('review') and not dv['versions'][3].get('review'))
+        # Korrekturrunde 8: Status nach Revision eindeutig; Review der Vorgängerversion erscheint nicht als Review der aktuellen Version
+        rs=await A.locator('[data-cd-revstatus]').inner_text() if await A.locator('[data-cd-revstatus]').count() else ''
+        ok('Nach Revision: neue Version, Nachprüfung, behoben/offen, Review ausstehend', 'Neue Version vorhanden: V4' in rs and 'Technische Nachprüfung: durchgeführt' in rs and 'Behoben:' in rs and 'Weiterhin offen:' in rs and 'noch ausstehend' in rs and 'V3' in rs, rs.replace('\n',' | ')[:300])
+        await A.locator('[data-cd-review] > summary').click(); await A.wait_for_timeout(200)
+        ok('   Review-Bereich: ausstehend für V4, Review zu V3 nur als Vorgängerreview (zugeklappt)', await A.locator('[data-cd-reviewpending]', has_text='gehört zu V3').count()==1 and not await A.locator('[data-cd-reviewbody]').evaluate('e=>e.open') and await A.locator('[data-cd-varreview]').count()==0)
+        await A.locator('[data-cd-versions] > summary').click(); await A.wait_for_timeout(150)
+        ok('   Versionsnotiz als redaktionell gekennzeichnet, Freitext ausdrücklich ungeprüft', await A.locator('[data-cd-ver="4"] [data-cd-notecheck]', has_text='nicht zuverlässig prüfbar').count()==1)
+        await A.locator('[data-cd-versions] > summary').click(); await A.locator('[data-cd-review] > summary').click(); await A.wait_for_timeout(150)
         # Versionen vergleichen und wählen
         await A.locator('[data-cd-versions] > summary').click(); await A.locator('[data-cd-ver="1"] [data-cd-cmp] button').click()
         cv=await A.locator('[data-cd-cmpview]').inner_text(); ok('Vergleich: geändert, beibehalten, Prüfungen', 'Geändert' in cv and 'Beibehalten' in cv and 'Kreativ' in cv, cv.replace('\n',' | ')[:200])
