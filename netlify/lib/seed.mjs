@@ -83,3 +83,18 @@ export function seedMerge(live, test, options) {
       report.feedback = { on: true, fromLive: Object.values(l).reduce((n, a) => n + count(a), 0), kept, dropped: 0, duplicates: dup }; } }
   return { data, report, conflicts, options: o, kept: report.review.kept };
 }
+
+// Speicherarchitektur S1: Ein aus LIVE kopierter Konzeptlauf darf in TEST keinen Auftrag fortsetzen oder neu starten (keine doppelten
+// Kosten, keine fremden Auftragsreferenzen). Laufende Aufträge werden als „aus LIVE übernommen, nicht fortsetzbar“ gekennzeichnet.
+const SEED_NOTE = 'Aus LIVE übernommen: Der Auftrag lief in LIVE und wird in TEST nicht fortgesetzt.';
+export function sanitizeLiveConcept(c) {
+  if (!c || typeof c !== 'object') return c;
+  const r = JSON.parse(JSON.stringify(c)); let n = 0;
+  if (r.status === 'läuft') { r.status = 'abgebrochen'; r.seedNote = SEED_NOTE; n++; }
+  (r.stages || []).forEach(st => { if (st && st.jobId && (st.status === 'läuft' || st.status === 'running' || (st.status === 'Fehler' && st.error && ['zeit', 'netz'].includes(st.error.stage)))) { st.liveJobId = st.jobId; delete st.jobId; st.status = 'abgebrochen'; st.error = { stage: 'seed', error: SEED_NOTE }; n++; } });
+  (r.devs || []).forEach(d => { (d.ops || []).forEach(o => { if (o && (o.status === 'läuft' || o.status === 'offen' || (o.status === 'Fehler' && o.error && ['zeit', 'netz', 'start', 'unbekannt'].includes(o.error.stage)))) {
+    if (o.jobId) { o.liveJobId = o.jobId; delete o.jobId; } o.status = 'Fehler'; o.error = { stage: 'seed', error: SEED_NOTE }; n++; } });
+    if (d.chain && !d.chain.done) d.chain = { ...d.chain, done: true, note: SEED_NOTE }; });
+  if (n) r.seedSanitized = n;
+  return r;
+}

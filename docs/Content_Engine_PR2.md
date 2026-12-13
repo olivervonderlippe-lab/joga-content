@@ -231,3 +231,13 @@ Rohantwort bis zur Klärung). Keine Löschung geschützter Versionen, keine Prod
 - Browser: `tests/browser/content_dev.py` (51) mit lokalem KI-Ersatz in `syncserver.mjs` (inkl. Schemafehler-Modus und echter
   Neuverarbeitung aus `jobs.mjs`); `content_engine.py` (38) und alle bestehenden Regressionen grün.
 - Technische Tests weisen keine kreative Qualität nach; diese prüft die kreative Endabnahme.
+
+## Abschluss PR 2 (13.12.2026)
+- **Abgenommen und gemergt:** PR #48 nach ausdrücklicher Freigabe als Merge-Commit `e77600f` (Basis `5d917b9` / `e9a6c1c`).
+  Content Engine `CE2-a+484e3e82`, Movement Engine `P1-d+2a866393`, `brain.mjs` unverändert.
+- **Live geprüft (nur lesend, keine Datenänderung):** Produktions-Build `e77600f` mit beiden Versionen, Navigation in Ordnung,
+  LIVE ohne Konzeptläufe (TEST: 15), Speicherstatus „gespeichert“.
+- **KI-Kosten der kreativen Abnahmen insgesamt:** 3,36 $ (ausschließlich TEST). Die finale Korrekturrunde lief ohne KI-Aufrufe.
+- **Nachfolger:** Speicherarchitektur als eigenständiger Schritt (S1: Konzept-Objekte, Index, Zwischenablage, Backup v2, gestufte
+  Wiederherstellung; S2: Aufbewahrung der KI-Aufträge). Siehe `docs/Speicher_S1.md`. Die 100er-Regel aus S1 ersetzt die 30er-Regel
+  dieses PRs (dadurch neue Content-Engine-Version, kreative Logik unverändert).

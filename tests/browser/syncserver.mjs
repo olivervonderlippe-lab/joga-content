@@ -4,6 +4,7 @@ const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 process.env.APP_PIN = '4711'; process.env.ADMIN_PIN = 'adm-geheim';
 const { makeHandler } = await import(REPO + '/netlify/functions/data.mjs');
 const { makeBackupHandler } = await import(REPO + '/netlify/functions/backup.mjs');
+const { makeCeHandler } = await import(REPO + '/netlify/functions/ce.mjs');
 const { claimJob, reprocessJob } = await import(REPO + '/netlify/lib/jobs.mjs');
 let bkFail = false, liveMode = false;
 // Live-Simulation: Anfragen laufen über die Hauptadresse mit Production-Kontext, wie auf Netlify
@@ -34,7 +35,8 @@ const ceStub = JSON.parse(fs.readFileSync(REPO + '/tests/fixtures/ce_explore_stu
 const ceDone = (p) => { const j = JSON.parse(JSON.stringify(ceStub)); const f = p.format || 'M';
   j.ideas.forEach(i => { i.format = f; i.videoSec = f === 'F' ? 60 : 30; i.movementNeed = p.start === 'bewegung' ? null : { character: 'kontrolliert', start: 'Stand', end: 'Stand', regions: [], space: null, props: ['Glas'], hard: [{ text: 'kein Handstütz', type: 'ausschluss', excl: 'hand' }, { text: 'Beide Hände halten ein Glas', type: 'requisite', excl: null }], soft: ['Höhenwechsel'] }; });
   return { status: 'done', json: j, usage: { input_tokens: 6000, output_tokens: 4500, cache_read_input_tokens: 0, cache_creation_input_tokens: 3000 }, usageParts: [{ note: '', usage: { input_tokens: 6000, output_tokens: 4500, cache_read_input_tokens: 0, cache_creation_input_tokens: 3000 } }], ms: 300 }; };
-const handler = makeHandler(getStore); const bkHandler = makeBackupHandler(getStore);
+const handler = makeHandler(getStore); const bkHandler = makeBackupHandler(getStore); const ceHandler = makeCeHandler(getStore);
+let ceFail = null; // S1: /__cefail?m=down|lose|423 – Konzept-Objekte: Verbindung weg, Antwort verloren (gespeichert, aber 502), Sperre
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (u.pathname === '/__env') { const p = u.searchParams.get('pin'), a = u.searchParams.get('admin'); if (p === 'off') delete process.env.APP_PIN; if (p === 'on') process.env.APP_PIN = '4711'; if (a === 'off') delete process.env.ADMIN_PIN; if (a === 'on') process.env.ADMIN_PIN = 'adm-geheim'; res.end('ok'); return; }
@@ -60,6 +62,22 @@ http.createServer(async (req, res) => {
     let b = ''; for await (const c of req) b += c;
     const r = await handler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : b }), ctxOf(req));
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(await r.text()); return; }
+  if (u.pathname === '/__cefail') { ceFail = u.searchParams.get('m') || null; res.end('ok'); return; }
+  if (u.pathname === '/__ceobj') { const st = data['joga-content-test'] || {}, mt = meta['joga-content-test'] || {}; res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(Object.fromEntries(Object.keys(st).filter(k => k.startsWith('ce/') || k === 'lock.json' || k === 'restore-journal.json').map(k => [k, { meta: mt[k], bytes: Buffer.byteLength(st[k]), raw: u.searchParams.get('raw') ? st[k] : undefined }])))); return; }
+  if (u.pathname === '/__ceset') { let b = ''; for await (const c of req) b += c; const k = u.searchParams.get('key'), st = u.searchParams.get('state'); const mt = meta['joga-content-test'][k];
+    if (st) mt.metadata = { ...mt.metadata, state: st }; if (b) data['joga-content-test'][k] = b; mt.etag = '"x' + (++n) + '"'; res.end('ok'); return; }
+  if (u.pathname === '/__celock') { // unterbrochene Wiederherstellung simulieren: Sperre abgelaufen, Protokoll offen (committing)
+    const pre = u.searchParams.get('pre') || null, at = new Date(Date.now() - 30 * 60000).toISOString(), id = 'rtest' + (++n); data['joga-content-test'] = data['joga-content-test'] || {}; meta['joga-content-test'] = meta['joga-content-test'] || {};
+    data['joga-content-test']['lock.json'] = JSON.stringify({ id, kind: 'restore', at, until: new Date(Date.now() - 15 * 60000).toISOString() }); meta['joga-content-test']['lock.json'] = { etag: '"l' + (++n) + '"', metadata: {} };
+    data['joga-content-test']['restore-journal.json'] = JSON.stringify({ id, state: 'committing', at, env: 'test', source: 'Test', preRestore: pre, objects: [], before: { docEtag: 'x', objects: {} } }); meta['joga-content-test']['restore-journal.json'] = { etag: '"j' + (++n) + '"', metadata: {} };
+    res.end('ok'); return; }
+  if (u.pathname === '/api/ce') { let b = ''; for await (const c of req) b += c;
+    if (ceFail === 'down') { res.statusCode = 502; res.end('{"error":"Testserver: nicht erreichbar"}'); return; }
+    if (ceFail === '423' && req.method !== 'GET') { res.statusCode = 423; res.setHeader('content-type', 'application/json'); res.end('{"error":"Wiederherstellung läuft (Test)","code":"locked-restore"}'); return; }
+    const r = await ceHandler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), ctxOf(req));
+    if (ceFail === 'lose' && req.method === 'PUT') { ceFail = null; res.statusCode = 502; res.end('{"error":"Antwort verloren (Test)"}'); return; }
+    res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }
   if (u.pathname === '/api/backup') { let b = ''; for await (const c of req) b += c;
     const r = await bkHandler(new Request(reqUrl(req), { method: req.method, headers: req.headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : b }), ctxOf(req));
     res.statusCode = r.status; r.headers.forEach((v, k) => res.setHeader(k, v)); res.end(Buffer.from(await r.arrayBuffer())); return; }

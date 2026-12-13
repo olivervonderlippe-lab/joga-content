@@ -8,8 +8,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 export const BK_BASE = 'joga-backups';
-export const FORMAT = 'joga-backup', FORMAT_VERSION = 1;
-export const KINDS = { daily: 'Tagessicherung', monthly: 'Monatssicherung', manual: 'Manuell', 'pre-restore': 'Vor Wiederherstellung', 'pre-seed': 'Vor Live-Kopie' };
+export const FORMAT = 'joga-backup', FORMAT_VERSION = 1, FORMAT_VERSION_V2 = 2, FORMAT_VERSION_MAX = 2;
+import { isObjectsDoc, refsOf, keyOf, getConcept, listConcepts, sha256 as ceSha } from './ce-store.mjs';
+export const KINDS = { daily: 'Tagessicherung', monthly: 'Monatssicherung', manual: 'Manuell', 'pre-restore': 'Vor Wiederherstellung', 'pre-seed': 'Vor Live-Kopie', 'pre-migration': 'Vor Speicherumstellung' };
 export const KEEP = { daily: 30, monthly: 12, 'pre-seed': 10 };
 export const DELETABLE = ['manual', 'pre-restore', 'pre-seed'];
 export const REQUIRED = ['content', 'reels'];
@@ -22,7 +23,7 @@ const STRONG = { consistency: 'strong' };
 // für list() und getMetadata() den zwischengespeicherten Edge-Zugang (eventual consistency, Aktualisierung bis zu 60 s).
 // Die Liste lieferte so den Stand vor dem Erstellen (leer), obwohl das Backup dauerhaft gespeichert und geprüft war.
 // Mit consistency: 'strong' auf Store-Ebene gehen auch list() und getMetadata() an den nicht zwischengespeicherten Zugang.
-export const storeFactory = (blobStore) => (name) => String(name).startsWith(BK_BASE) ? blobStore({ name, consistency: 'strong' }) : blobStore(name);
+export const storeFactory = (blobStore) => (name, o) => String(name).startsWith(BK_BASE) || (o && o.strong) ? blobStore({ name, consistency: 'strong' }) : blobStore(name);
 export const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 export const berlinDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
@@ -52,7 +53,7 @@ export function verifyBackup(text, opts = {}) {
   const errors = []; let f = null;
   try { f = JSON.parse(text); } catch (e) { return { ok: false, errors: ['Keine gültige JSON-Datei'] }; }
   if (!f || f.format !== FORMAT) errors.push('Kein JOGA-Backup (Format „' + (f && f.format) + '“)');
-  else if (typeof f.formatVersion !== 'number' || f.formatVersion > FORMAT_VERSION) errors.push('Formatversion ' + (f && f.formatVersion) + ' wird von dieser App-Version nicht unterstützt (bis ' + FORMAT_VERSION + ')');
+  else if (typeof f.formatVersion !== 'number' || f.formatVersion > FORMAT_VERSION_MAX) errors.push('Formatversion ' + (f && f.formatVersion) + ' wird von dieser App-Version nicht unterstützt (bis ' + FORMAT_VERSION_MAX + ')');
   if (f && typeof f.data !== 'string') errors.push('Dokument fehlt');
   let doc = null;
   if (f && typeof f.data === 'string') {
@@ -66,8 +67,28 @@ export function verifyBackup(text, opts = {}) {
     if (doc && opts.dataVersion) { if (!Number.isInteger(doc.v) || doc.v < 1) errors.push('Datenversion fehlt oder ist ungültig'); else if (doc.v > opts.dataVersion) errors.push('Datenversion ' + doc.v + ' ist neuer als diese App (bis ' + opts.dataVersion + ')'); }
     if (opts.maxBytes && byteLen(f.data) > opts.maxBytes) errors.push('Dokument zu groß für die Übertragung');
   }
-  const head = f ? { id: f.id, kind: f.kind, createdAt: f.createdAt, env: f.env, formatVersion: f.formatVersion, source: f.source, counts: f.counts, bytes: f.bytes, checksum: f.checksum } : null;
-  return { ok: errors.length === 0, errors, head, raw: f && typeof f.data === 'string' ? f.data : null, doc };
+  // Backup v2 (Speicherarchitektur S1): Konzept-Objekte mit Manifest. Jedes Objekt wird gegen seine Prüfsumme geprüft; das Manifest muss
+  // genau die enthaltenen Objekte beschreiben. Eine als unvollständig gekennzeichnete Sicherung ist lesbar, aber nicht wiederherstellbar.
+  let objects = null;
+  if (f && f.formatVersion === FORMAT_VERSION_V2 && f.format === FORMAT) {
+    const man = f.manifest;
+    if (!man || !Array.isArray(man.objects) || typeof f.objects !== 'object' || !f.objects) errors.push('Manifest oder Konzept-Objekte fehlen');
+    else {
+      objects = {};
+      const listed = new Set(man.objects.filter(o => o.included !== false).map(o => o.key)), present = Object.keys(f.objects);
+      present.forEach(k => { if (!listed.has(k)) errors.push('Objekt ohne Manifest-Eintrag: ' + k); });
+      man.objects.filter(o => o.included !== false).forEach(o => { const x = f.objects[o.key];
+        if (!x || typeof x.raw !== 'string') { errors.push('Objekt fehlt: ' + o.key); return; }
+        if (sha256(x.raw) !== o.sha256 || x.sha256 !== o.sha256) errors.push('Prüfsumme des Objekts stimmt nicht: ' + o.key);
+        else if (byteLen(x.raw) !== o.bytes) errors.push('Größe des Objekts stimmt nicht: ' + o.key);
+        else objects[o.key] = x; });
+      if (opts.dataVersion && man.complete !== true) errors.push('Sicherung als unvollständig bzw. inkonsistent gekennzeichnet (' + (man.reason || 'ohne Angabe') + '): nicht wiederherstellbar');
+      if (doc && isObjectsDoc(doc)) { const refs = refsOf(doc); Object.keys(refs).forEach(id => { if (!man.objects.some(o => o.key === keyOf(id))) errors.push('Verweis ohne Objekt im Manifest: ' + id); }); }
+    }
+  }
+  const head = f ? { id: f.id, kind: f.kind, createdAt: f.createdAt, env: f.env, formatVersion: f.formatVersion, source: f.source, counts: f.counts, bytes: f.bytes, checksum: f.checksum,
+    ...(f.formatVersion === FORMAT_VERSION_V2 ? { complete: !!(f.manifest && f.manifest.complete), objects: f.manifest ? f.manifest.objects.length : 0, objectBytes: f.manifest ? f.manifest.objectBytes : 0, reason: f.manifest ? f.manifest.reason || null : null } : {}) } : null;
+  return { ok: errors.length === 0, errors, head, raw: f && typeof f.data === 'string' ? f.data : null, doc, objects, manifest: f && f.manifest ? f.manifest : null };
 }
 // Schreiben + Zurücklesen + Prüfen. onlyIfNew: Tages-/Monatssicherung entsteht bei gleichzeitigen Anfragen genau einmal.
 export async function writeVerified(bstore, b, { onlyIfNew } = {}) {
@@ -89,7 +110,20 @@ export async function prune(bstore, kind) {
   return { removed: remove };
 }
 // Sicherung eines gelesenen Stands anlegen (inkl. Prüfung und Aufbewahrung)
-export async function backupEntry(bstore, entry, { env, kind, now, app, note, onlyIfNew }) {
+export async function backupEntry(bstore, entry, { env, kind, now, app, note, onlyIfNew, dstore, snap }) {
+  // Objektmodus: vollständige Sicherung v2 aus einem konsistenten Schnappschuss (Dokument + aktive Konzept-Objekte)
+  let parsed = null; try { parsed = JSON.parse(entry.data); } catch (e) { parsed = null; }
+  if (dstore && isObjectsDoc(parsed)) {
+    const s = snap || await snapshot(dstore);
+    if (!s || !s.entry) return { ok: false, error: 'Kein Dokument vorhanden' };
+    // Automatische Sicherungen nur vollständig. Eine manuelle Sicherung darf inkonsistent gespeichert werden, ist dann eindeutig gekennzeichnet und nicht wiederherstellbar.
+    if (!s.complete && kind !== 'manual') return { ok: false, error: 'Sicherung inkonsistent nach ' + s.attempts + ' Versuchen: ' + s.reason, incomplete: true };
+    const b = buildBackupV2({ snap: s, env, kind, now, app, note });
+    const r = await writeVerified(bstore, b, { onlyIfNew });
+    if (r.ok && !r.existed) r.pruned = (await prune(bstore, kind)).removed;
+    if (r.ok) { r.formatVersion = 2; r.complete = s.complete; r.objects = s.manifest.length; if (!s.complete) r.warning = 'Sicherung gespeichert, aber als inkonsistent gekennzeichnet: ' + s.reason; }
+    return r;
+  }
   const b = buildBackup({ raw: entry.data, entry, env, kind, now, app, note });
   const r = await writeVerified(bstore, b, { onlyIfNew });
   if (r.ok && !r.existed) r.pruned = (await prune(bstore, kind)).removed;
@@ -113,10 +147,12 @@ export async function dailyBeforeWrite(dstore, bstore, key, { env, now, app }) {
     let note = 'Stand vor der ersten erfolgreichen Änderung am ' + berlinDate(now);
     try { const st = JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); const e = st.lastAutoError;
       if (e && e.kind === 'daily' && berlinDate(new Date(e.at)) === berlinDate(now)) note = 'Nachgeholt am ' + berlinDate(now) + ': der erste Versuch des Tages ist fehlgeschlagen; gesichert ist der Stand zum Zeitpunkt des Nachholens'; } catch (e) { /* Status nur Zusatzinfo */ }
-    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, app, note, onlyIfNew: true });
+    let objMode = false; try { objMode = isObjectsDoc(JSON.parse(entry.data)); } catch (e) { objMode = false; }
+    const snap = objMode ? await snapshot(dstore) : null;
+    const d = await backupEntry(bstore, entry, { env, kind: 'daily', now, app, note, onlyIfNew: true, dstore, snap });
     if (!d.ok) return d;
     const mk = keyFor('monthly', now);
-    if (!(await bstore.getMetadata(mk, STRONG))) { const m = await backupEntry(bstore, entry, { env, kind: 'monthly', now, app, onlyIfNew: true }); if (!m.ok) return m; }
+    if (!(await bstore.getMetadata(mk, STRONG))) { const m = await backupEntry(bstore, entry, { env, kind: 'monthly', now, app, onlyIfNew: true, dstore, snap }); if (!m.ok) return m; }
     return { ok: true, created: !d.existed, key: d.key };
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
@@ -128,3 +164,55 @@ export async function appendLog(bstore, entry) {
   catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 export async function readStatus(bstore) { try { return JSON.parse((await bstore.get('status.json', STRONG)) || '{}'); } catch (e) { return {}; } }
+
+// ---------- Backup v2 (Speicherarchitektur S1) ----------
+// Konsistenter Schnappschuss: Dokument lesen, alle Konzept-Objekte mit Verweis lesen, Dokument erneut prüfen. Ändert sich das Dokument
+// dazwischen oder passt ein Objekt nicht zu seinem Verweis, wird neu begonnen – höchstens MAX_SNAP_ATTEMPTS Mal. Ein Objekt, das genau
+// eine oder mehrere Revisionen weiter ist als sein Verweis (Konzept gespeichert, Index-Aktualisierung noch ausstehend), gilt als
+// konsistent und wird als „voraus“ ausgewiesen: der Index wird nach einer Wiederherstellung aus dem Objekt repariert.
+export const MAX_SNAP_ATTEMPTS = 3;
+export const NOT_INCLUDED = 'Nicht enthalten: KI-Auftragsdaten und Rohantworten (Store joga-lab, Aufträge job/<id>). Übernommene Ergebnisse liegen vollständig in den Konzept-Objekten; noch nicht übernommene Ergebnisse bleiben bis S2 unbefristet im Auftragsspeicher und lassen sich über „Fortsetzen“ abholen.';
+const DOC_KEY = 'state.json';
+export async function snapshot(dstore, { attempts = MAX_SNAP_ATTEMPTS } = {}) {
+  let last = null;
+  for (let a = 1; a <= attempts; a++) {
+    const entry = await dstore.getWithMetadata(DOC_KEY, STRONG); if (!entry) return null;
+    let doc; try { doc = JSON.parse(entry.data); } catch (e) { return { entry, attempts: a, complete: false, reason: 'Dokument nicht lesbar', manifest: [], objects: {} }; }
+    const refs = isObjectsDoc(doc) ? refsOf(doc) : {}, objects = {}, manifest = [], problems = [];
+    for (const id of Object.keys(refs)) {
+      const ref = refs[id] || {}, key = keyOf(id), o = await getConcept(dstore, id);
+      if (!o) { problems.push('fehlt: ' + id); manifest.push({ key, id, refRev: ref.rev || 0, refSha: ref.sha || null, status: 'fehlt', included: false }); continue; }
+      const sha = ceSha(o.raw);
+      const status = o.meta.sha && sha !== o.meta.sha ? 'beschädigt' : sha === ref.sha ? 'passend' : o.meta.rev > (ref.rev || 0) ? 'voraus' : 'abweichend';
+      if (status === 'beschädigt' || status === 'abweichend') problems.push(status + ': ' + id);
+      if (o.meta.state !== 'active') problems.push('nicht aktiv (' + o.meta.state + '): ' + id);
+      objects[key] = { raw: o.raw, sha256: sha, bytes: byteLen(o.raw), rev: o.meta.rev, state: o.meta.state };
+      manifest.push({ key, id, rev: o.meta.rev, refRev: ref.rev || 0, refSha: ref.sha || null, bytes: byteLen(o.raw), sha256: sha, status, included: true });
+    }
+    // Aktive Objekte ohne Verweis (Konzept gespeichert, Index noch nicht bestätigt) gehören zum Bestand: mitsichern, Index wird später repariert
+    if (isObjectsDoc(doc)) for (const m of await listConcepts(dstore)) { if (refs[m.id] || m.state !== 'active') continue;
+      const o = await getConcept(dstore, m.id); if (!o || o.meta.state !== 'active') continue; const sha = ceSha(o.raw), key = keyOf(m.id);
+      if (o.meta.sha && sha !== o.meta.sha) { problems.push('beschädigt: ' + m.id); continue; }
+      objects[key] = { raw: o.raw, sha256: sha, bytes: byteLen(o.raw), rev: o.meta.rev, state: 'active' };
+      manifest.push({ key, id: m.id, rev: o.meta.rev, refRev: 0, refSha: null, bytes: byteLen(o.raw), sha256: sha, status: 'ohne Verweis', included: true }); }
+    const again = await dstore.getMetadata(DOC_KEY, STRONG);
+    const moved = !again || again.etag !== entry.etag;
+    last = { entry, doc, objects, manifest, attempts: a, complete: !moved && problems.length === 0, reason: moved ? 'Dokument änderte sich während der Sicherung' : problems.join('; ') || null };
+    if (last.complete) return last;
+  }
+  return last;
+}
+export function buildBackupV2({ snap, env, kind, now, app, note }) {
+  const raw = snap.entry.data, doc = snap.doc || JSON.parse(raw);
+  const key = keyFor(kind, now), id = key.replace(/^backups\//, '').replace(/\.json$/, '');
+  const objectBytes = snap.manifest.reduce((n, o) => n + (o.included === false ? 0 : (o.bytes || 0)), 0);
+  const manifest = { env, backupId: id, createdAt: now.toISOString(), formatVersion: FORMAT_VERSION_V2, complete: !!snap.complete, attempts: snap.attempts, reason: snap.complete ? null : snap.reason,
+    docKey: DOC_KEY, docRev: metaOf(snap.entry).rev, docBytes: byteLen(raw), docSha256: sha256(raw), objects: snap.manifest, objectBytes, ahead: snap.manifest.filter(o => o.status === 'voraus').length, unreferenced: snap.manifest.filter(o => o.status === 'ohne Verweis').length,
+    movementSnapshots: Object.keys(doc.labMoveSnaps || {}).length, notIncluded: NOT_INCLUDED };
+  const head = { format: FORMAT, formatVersion: FORMAT_VERSION_V2, id, kind, createdAt: now.toISOString(), env, app: { commit: (app && app.commit) || '', engineVersion: (app && app.engineVersion) || '', builtAt: (app && app.builtAt) || '', deployId: (app && app.deployId) || '' },
+    source: metaOf(snap.entry), counts: { ...countsOf(doc), conceptObjects: Object.keys(snap.objects).length }, bytes: byteLen(raw), checksum: sha256(raw), note: note || '' };
+  const body = JSON.stringify({ ...head, data: raw, manifest, objects: snap.objects });
+  const metadata = { id, kind, createdAt: head.createdAt, env, rev: head.source.rev, bytes: head.bytes, checksum: head.checksum, content: head.counts.content, fileBytes: byteLen(body), commit: head.app.commit.slice(0, 12),
+    formatVersion: FORMAT_VERSION_V2, complete: manifest.complete, objects: Object.keys(snap.objects).length, objectBytes };
+  return { key, id, head, body, metadata, manifest };
+}
