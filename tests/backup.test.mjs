@@ -266,7 +266,8 @@ await t('Behoben: Backup-Stores stark konsistent → Liste zeigt das neue Backup
   assert.equal(x.r0.count, 0); assert.ok(x.cr.ok); assert.ok(x.stored.includes(x.cr.key));
   assert.equal(x.r1.count, 1); const it = x.r1.backups[0]; assert.equal(it.key, x.cr.key); assert.equal(it.kind, 'manual'); assert.ok(!it.metaMissing); assert.equal(it.content, 1);
   assert.ok(x.opened.filter(o => o.name.startsWith('joga-backups')).every(o => o.consistency === 'strong'));
-  assert.ok(x.opened.filter(o => o.name === 'joga-content-test' || o.name === 'joga-auth').every(o => o.consistency === 'eventual'), 'andere Stores unverändert');
+  assert.ok(x.opened.filter(o => o.name === 'joga-content-test').every(o => o.consistency === 'strong'), 'S1-Korrektur: Daten-Store (Dokument, Objekte, Sperre) ebenfalls stark');
+  assert.ok(x.opened.filter(o => o.name === 'joga-auth').every(o => o.consistency === 'eventual'), 'andere Stores unverändert');
 });
 await t('Listenfehler wird als Fehler gemeldet, nicht als leere Liste; fehlende Metadaten blenden kein Backup aus', async () => {
   const s = mem(); seedTest(s, DOC('L')); const c = ctx();

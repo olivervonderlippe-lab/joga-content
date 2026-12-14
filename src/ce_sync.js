@@ -209,6 +209,8 @@ const CS = (() => {
   // Ausführung: Objekte laden und prüfen, Index und Verweise im Dokument ergänzen (normales bedingtes Speichern), Protokoll im Dokument
   async function repair(deps, mgr, state, opts = {}) {
     const r = await deps.api('GET', 'action=list'); if (r.status !== 200) return { ok: false, error: 'Objektliste nicht abrufbar' };
+    // Nur mit stark konsistenter Liste prüfen; sonst kein Protokolleintrag und keine Reparatur (veraltete Liste meldet sonst fälschlich „fehlend“)
+    if (!r.data || r.data.consistency !== 'strong') return { ok: false, error: 'Objektliste nicht stark konsistent – Index-Prüfung ausgesetzt' };
     const p = plan(state, r.data.items || [], { now: deps.now(), pendingIds: new Set([...mgr.entries.keys()]) });
     const done = [], failed = [];
     for (const id of p.update.concat(p.adopt)) {

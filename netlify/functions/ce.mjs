@@ -29,7 +29,7 @@ export function makeCeHandler(getStore, opts = {}) {
     }
     // Metadaten aller Konzept-Objekte (ohne Inhalt): Grundlage für Index-Prüfung und Speicheranzeige
     if (req.method === 'GET' && action === 'list') {
-      try { const items = await listConcepts(store); return json({ env, items, count: items.length, bytes: items.reduce((n, x) => n + (x.bytes || 0), 0) }, 200, env); }
+      try { const items = await listConcepts(store); return json({ env, items, count: items.length, bytes: items.reduce((n, x) => n + (x.bytes || 0), 0), consistency: 'strong' }, 200, env); }
       catch (e) { return json({ error: 'Liste nicht abrufbar: ' + (e && e.message || e), code: 'list-failed' }, 502, env); }
     }
     // Speichergrößen: Konzept-Objekte und Backups gemessen (Metadaten), Aufträge gezählt; deren Größe wird geschätzt (nicht gelesen)

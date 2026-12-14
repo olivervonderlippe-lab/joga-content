@@ -23,7 +23,12 @@ const STRONG = { consistency: 'strong' };
 // für list() und getMetadata() den zwischengespeicherten Edge-Zugang (eventual consistency, Aktualisierung bis zu 60 s).
 // Die Liste lieferte so den Stand vor dem Erstellen (leer), obwohl das Backup dauerhaft gespeichert und geprüft war.
 // Mit consistency: 'strong' auf Store-Ebene gehen auch list() und getMetadata() an den nicht zwischengespeicherten Zugang.
-export const storeFactory = (blobStore) => (name, o) => String(name).startsWith(BK_BASE) || (o && o.strong) ? blobStore({ name, consistency: 'strong' }) : blobStore(name);
+// S1-Korrektur (Abnahme 13.12.2026): Dasselbe gilt für die Daten-Stores (joga-content[-test]) mit Dokument, Konzept-Objekten,
+// Schreibsperre und Wiederherstellungsprotokoll. Ohne starke Konsistenz meldete die Objektliste direkt nach der Umstellung 0 statt 15
+// Objekte (Index-Prüfung, Wiederherstellung, Backup und Speicheranzeige hätten mit einem veralteten Stand gearbeitet).
+export const DATA_BASE = 'joga-content';
+export const isStrongStore = (name) => String(name).startsWith(BK_BASE) || String(name).startsWith(DATA_BASE);
+export const storeFactory = (blobStore) => (name, o) => isStrongStore(name) || (o && o.strong) ? blobStore({ name, consistency: 'strong' }) : blobStore(name);
 export const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 export const berlinDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { makeHandler } from '../netlify/functions/data.mjs';
 import { makeBackupHandler } from '../netlify/functions/backup.mjs';
 import { makeCeHandler } from '../netlify/functions/ce.mjs';
-import { verifyBackup, sha256, snapshot } from '../netlify/lib/backup.mjs';
+import { verifyBackup, sha256, snapshot, storeFactory } from '../netlify/lib/backup.mjs';
 import { putConcept, keyOf, LOCK_KEY, JOURNAL_KEY, acquireLock } from '../netlify/lib/ce-store.mjs';
 
 process.env.APP_PIN = '1234'; process.env.ADMIN_PIN = 'admin-geheim';
@@ -284,6 +284,50 @@ await t('Speicheranzeige: Objekte und Backups gemessen, Aufträge gezählt und a
   assert.equal(z.estimated.jobs.count, 1); assert.ok(/geschätzt/.test(z.estimated.jobs.method));
   const it = (await (await bk(s, PREVIEW, c, 'action=list')).json()).backups[0]; assert.equal(it.deletable, false, 'nicht löschbar');
   assert.equal((await bk(s, PREVIEW, c, 'key=' + encodeURIComponent(b.key), { method: 'DELETE', headers: ADM })).status, 403);
+});
+
+// ---------- S1-Korrektur: Netlify Blobs ohne starke Konsistenz liefert list()/getMetadata() aus einem Zwischenspeicher (bis 60 s alt) ----------
+// Attrappe mit derselben Aufrufform wie @netlify/blobs getStore(name | { name, consistency }): ohne 'strong' sehen list() und getMetadata()
+// den Stand beim ersten Zugriff (eingefroren), mit 'strong' den aktuellen. Genau so trat der Fehler in der echten TEST-Umgebung auf.
+function eventualBlobs() {
+  const base = mem(), frozen = {}; const calls = [];
+  const blobStore = (arg) => { const name = typeof arg === 'string' ? arg : arg.name, strong = typeof arg === 'object' && arg.consistency === 'strong'; calls.push(name + (strong ? ':strong' : ':eventual'));
+    const st = base.getStore(name); if (strong) return st;
+    const snap = () => (frozen[name] = frozen[name] || { keys: Object.keys(base.data[name] || {}), meta: JSON.parse(JSON.stringify(base.meta[name] || {})) });
+    return { ...st, list: async ({ prefix = '' } = {}) => ({ blobs: snap().keys.filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: snap().meta[k].etag })), directories: [] }),
+      getMetadata: async (k, o) => (o && o.consistency === 'strong') ? st.getMetadata(k) : (snap().meta[k] ? { ...snap().meta[k] } : null) }; };
+  return { blobStore, base, calls };
+}
+await t('Korrektur: Attrappe bildet den Fehler nach (ohne starke Konsistenz meldet die Liste 0 statt 2 Objekte)', async () => {
+  const e = eventualBlobs(); const st = e.blobStore('joga-content-test'); await st.list({ prefix: 'ce/' });
+  await putConcept(e.blobStore({ name: 'joga-content-test', consistency: 'strong' }), { id: 'k1', raw: JSON.stringify(conc('k1')), base: 'none', wid: 'w-ev0001', now: clockT });
+  await putConcept(e.blobStore({ name: 'joga-content-test', consistency: 'strong' }), { id: 'k2', raw: JSON.stringify(conc('k2')), base: 'none', wid: 'w-ev0002', now: clockT });
+  assert.equal((await st.list({ prefix: 'ce/' })).blobs.length, 0, 'veraltete Liste');
+});
+await t('Korrektur: Daten-Stores (Dokument, Objekte, Sperre, Protokoll) werden stark konsistent geöffnet; Liste/Größen/Status sofort aktuell', async () => {
+  const e = eventualBlobs(); const f = storeFactory(e.blobStore);
+  for (const n of ['joga-content', 'joga-content-test', 'joga-backups', 'joga-backups-test']) { f(n); assert.ok(e.calls.pop().endsWith(':strong'), n); }
+  const c = ctx(); const H2 = makeCeHandler(f, { now });
+  const req = (q, init = {}) => H2(new Request(PREVIEW + 'ce?' + q, { ...init, headers: { ...H, ...(init.headers || {}) } }), c);
+  assert.equal((await (await req('action=list')).json()).count, 0); // Erstzugriff (würde ohne Korrektur einfrieren)
+  for (const id of ['k1', 'k2']) assert.equal((await req('id=' + id, { method: 'PUT', body: JSON.stringify(conc(id)), headers: { 'x-joga-base-etag': 'none', 'x-joga-wid': 'w-evh' + id } })).status, 200);
+  const l = await (await req('action=list')).json(); assert.equal(l.count, 2, 'Liste sofort aktuell'); assert.equal(l.consistency, 'strong');
+  assert.equal((await (await req('action=sizes')).json()).measured.objects.count, 2);
+  // Sperre wird sofort gesehen (Schreibvorgänge anderer Funktionsaufrufe)
+  await acquireLock(f('joga-content-test'), { kind: 'restore', id: 'rev01', now: clockT });
+  assert.equal((await req('id=k3', { method: 'PUT', body: JSON.stringify(conc('k3')), headers: { 'x-joga-base-etag': 'none', 'x-joga-wid': 'w-evk3' } })).status, 423);
+});
+await t('Korrektur: Wiederherstellung und Backup sehen ein gerade geschriebenes Objekt (Ausschluss bzw. Erfassung vollständig)', async () => {
+  const e = eventualBlobs(); const f = storeFactory(e.blobStore); const c = ctx(); const s = { getStore: f };
+  const ds = f('joga-content-test'); await ds.list({ prefix: 'ce/' });
+  const refs = {}; for (const id of ['k1', 'k2']) { const r = await putConcept(ds, { id, raw: JSON.stringify(conc(id)), base: 'none', wid: 'w-rst-' + id, now: clockT }); assert.ok(r.meta, JSON.stringify(r)); refs[id] = { rev: 1, sha: r.meta.sha }; }
+  await ds.set('state.json', JSON.stringify(docObj(refs)), { metadata: { rev: 3 } });
+  const b = await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json(); assert.ok(b.complete); assert.equal(b.objects, 2);
+  await putConcept(ds, { id: 'k9', raw: JSON.stringify(conc('k9')), base: 'none', wid: 'w-rst-k9', now: clockT }); // neu, ohne Verweis
+  const b2 = await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json(); assert.equal(b2.objects, 3, 'Backup erfasst das neue Objekt');
+  const g = await getDoc(s, PREVIEW, c); const r = await (await bk(s, PREVIEW, c, 'action=restore&key=' + encodeURIComponent(b.key), { method: 'POST', headers: { ...ADM, 'x-joga-base-etag': g.etag } })).json();
+  assert.deepEqual(r.excluded, ['k9'], 'nicht enthaltenes Objekt sofort erkannt und ausgeschlossen');
+  assert.equal(e.base.meta['joga-content-test']['ce/k9.json'].metadata.state, 'excluded');
 });
 
 console.log(pass + ' Speicher-S1-Servertests bestanden');

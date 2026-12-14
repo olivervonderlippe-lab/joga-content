@@ -180,6 +180,14 @@ await t('Index-Reparatur: Objekt gespeichert, Index-Aktualisierung fehlgeschlage
   void c3raw;
 });
 
+await t('Index-Prüfung nur mit stark konsistenter Objektliste: sonst ausgesetzt, kein Protokolleintrag, keine Änderung', async () => {
+  const w = world(); const { T } = await migrated(w, [conc('c1'), conc('c2')]);
+  const weak = async (m, q, i) => { const r = await w.api(m, q, i); if (q === 'action=list' && r.data) { r.data = { ...r.data, items: [], count: 0 }; delete r.data.consistency; } return r; };
+  const before = JSON.stringify(T.state); const r = await CS.repair({ ...T.deps, api: weak }, T.mgr, T.state, { trigger: 'Start' });
+  assert.equal(r.ok, false); assert.ok(/nicht stark konsistent/.test(r.error)); assert.equal(JSON.stringify(T.state), before, 'kein falsches „fehlend“ im Protokoll');
+  const ok = await CS.repair(T.deps, T.mgr, T.state, { trigger: 'Start' }); assert.equal(ok.plan.missing.length, 0); assert.equal(ok.plan.ok, 2);
+});
+
 await t('Laden bei Bedarf: Prüfsumme und Status geprüft; beschädigtes/ausgeschlossenes Objekt wird nicht als Konzept angezeigt', async () => {
   const w = world(); const { T: A } = await migrated(w, [conc('c1'), conc('c2')]);
   const B = tab(w, 'B', CS.memPending('test'), JSON.parse(w.server.doc)); assert.ok(!B.state.labConcepts);

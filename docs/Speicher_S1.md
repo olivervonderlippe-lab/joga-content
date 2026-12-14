@@ -115,6 +115,14 @@ Vorgang. Der Tarif ist unbekannt; Bewertung vor der Produktion (siehe Abnahmeber
 gespeicherter Läufe 30 → 100 (vereinbart), Export `enrichIndex` (für die Umstellung), Kommentar. Prompts, Schemas, Auswahl,
 Prüfungen und `src/content_dev.js` / `netlify/lib/content-ai.mjs` unverändert.
 
+## Konsistenz (Korrektur nach der ersten TEST-Abnahme)
+In der echten Netlify-Umgebung lieferte die Objektliste direkt nach der Umstellung 0 statt 15 Objekte: Ohne `consistency: 'strong'`
+beantwortet Netlify Blobs `list()` und `getMetadata()` aus einem Zwischenspeicher (bis zu 60 s alt). Korrektur: `storeFactory` öffnet
+neben den Backup-Stores auch die Daten-Stores `joga-content[-test]` (Dokument, Konzept-Objekte, `lock.json`, Protokoll) stark konsistent –
+für `/api/ce`, `/api/data`, Backup, Wiederherstellung und Kopie aus Live. Die Objektliste meldet `consistency: 'strong'`; die
+Index-Prüfung läuft nur mit dieser Angabe und schreibt sonst weder Protokoll noch Reparatur. Regressionstests mit einer Attrappe, die
+den Netlify-Zwischenspeicher nachbildet (schlägt ohne Korrektur fehl).
+
 ## Bekannte Grenzen
 - Ältere Preview-Deploys (vor S1) teilen sich den TEST-Store. Sie kennen den Objektmodus nicht und dürfen nach der Umstellung
   nicht mehr gegen TEST verwendet werden (sie würden Konzepte wieder einbetten). Der Rückweg stellt einen eingebetteten Stand her.
@@ -123,7 +131,7 @@ Prüfungen und `src/content_dev.js` / `netlify/lib/content-ai.mjs` unverändert.
 - Konsistenz von Backups ist optimistisch (begrenzte Wiederholungen), kein globaler Lesezeitpunkt.
 
 ## Tests
-- Server: `tests/ce_store.test.mjs` (18), Client-Logik gegen den echten Handler: `tests/ce_sync.test.mjs` (13), beide in `npm test`.
+- Server: `tests/ce_store.test.mjs` (21), Client-Logik gegen den echten Handler: `tests/ce_sync.test.mjs` (14), beide in `npm test`.
 - Browser: `tests/browser/ce_storage.py` (40) – Umstellung, Index-Übersicht, Laden bei Bedarf, Zwei-Schritt-Speichern, Offline +
   Neuladen, verlorene Antwort, Sperre, zweiter Tab, Konflikt, Fortsetzen eines laufenden Laufs ohne neuen KI-Auftrag,
   unterbrochene Wiederherstellung, Backup v2, Export, Rückweg.
