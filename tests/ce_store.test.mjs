@@ -405,4 +405,22 @@ await t('Schutz gegen ältere Deploys: neue Schreibvorgänge tragen die Schreibe
   g = await D(s)(new Request(PREVIEW + 'data', { headers: H }), c); assert.equal(g.headers.get('x-joga-writer'), 'alt');
 });
 
+await t('LIVE-Aktivierung vorbereitet: Umstellung des LIVE-Dokuments nur mit Freigabe; ein bereits umgestelltes Dokument bleibt speicherbar; Status meldet die Freigabe', async () => {
+  const s = mem(), c = ctx(true); delete process.env.CE_OBJECTS_LIVE;
+  await s.getStore(LS).set('state.json', JSON.stringify({ v: 1, reels: [], content: [{ id: 'p1' }], labConceptIndex: [] }), { metadata: { rev: 1 } });
+  let g = await getDoc(s, LIVE, c); const objDoc = JSON.stringify({ v: 1, reels: [], content: [{ id: 'p1' }], labConceptIndex: [], ceStore: { mode: 'objects' }, labConceptRefs: {} });
+  const r1 = await putDoc(s, LIVE, c, objDoc, g.etag, 2); assert.equal(r1.status, 403); assert.equal((await r1.json()).code, 'live-disabled'); assert.ok(!/objects/.test(s.data[LS]['state.json']), 'LIVE unverändert');
+  assert.equal((await putDoc(s, LIVE, c, JSON.stringify({ v: 1, reels: [], content: [{ id: 'p2' }] }), g.etag, 2)).status, 200, 'normales Speichern in LIVE unverändert möglich');
+  assert.equal((await (await ceReq(s, LIVE, c, 'action=status')).json()).liveObjects, false);
+  // Mit Freigabe
+  g = await getDoc(s, LIVE, c); const on = (req) => makeHandler(s.getStore, { now, liveObjects: true })(req, c);
+  const r2 = await on(new Request(LIVE + 'data', { method: 'PUT', body: objDoc, headers: { ...H, 'x-joga-base-etag': g.etag, 'x-joga-rev': '3' } })); assert.equal(r2.status, 200);
+  assert.equal((await (await ceReq(s, LIVE, c, 'action=status', {}, { liveObjects: true })).json()).liveObjects, true);
+  // Freigabe wieder entfernt (Rückweg-Reihenfolge verletzt): umgestelltes Dokument bleibt speicherbar, Rückweg (eingebettet) ebenfalls
+  g = await getDoc(s, LIVE, c); assert.equal((await putDoc(s, LIVE, c, objDoc, g.etag, 4)).status, 200);
+  g = await getDoc(s, LIVE, c); assert.equal((await putDoc(s, LIVE, c, JSON.stringify({ v: 1, reels: [], content: [{ id: 'p1' }], ceStore: { mode: 'embedded' } }), g.etag, 5)).status, 200);
+  // TEST unberührt von der Regel
+  const t2 = mem(); await seedObjects(t2, ['k1']); const gt = await getDoc(t2, PREVIEW, ctx()); assert.equal((await putDoc(t2, PREVIEW, ctx(), t2.data[TS]['state.json'], gt.etag, 4)).status, 200);
+});
+
 console.log(pass + ' Speicher-S1-Servertests bestanden');

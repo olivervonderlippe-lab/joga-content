@@ -229,9 +229,27 @@ Die Speicherumgebung hängt vom Deploy-Kontext und vom Code-Stand ab:
 - **Aktivierung:**
   1. Gruppe C löschen.
   2. Umgebungsvariable `CE_OBJECTS_LIVE=1` setzen (nur Production) und neu deployen.
-  3. In der App „Auf Konzept-Objekte umstellen“ für LIVE freischalten. Die Schaltfläche ist bewusst nur in TEST sichtbar; für LIVE ist ein kleiner, gesondert freizugebender Schalter nötig.
+  3. Die App bietet „LIVE auf Konzept-Objekte umstellen …“ erst an, wenn der Server die Freigabe meldet (`/api/ce?action=status` → `liveObjects: true`). Bestätigung durch Eingabe von „LIVE UMSTELLEN“. Umgesetzt in PR „LIVE-Aktivierung S1 vorbereiten“.
   4. Umstellung ausdrücklich auslösen und wie in TEST prüfen.
 - **Rückweg:**
   1. „Zurück zur eingebetteten Speicherung“ in der App (ohne Datenverlust, in TEST nachgewiesen).
   2. Danach `CE_OBJECTS_LIVE` entfernen.
   3. Notfalls die LIVE-Sicherung von vor der Aktivierung wiederherstellen (LIVE-Wiederherstellung mit den bestehenden Schutzregeln).
+
+### LIVE-Aktivierung – technische Vorbereitung (PR nach #50, noch nicht aktiviert)
+- **Server (`/api/data`):** In LIVE wird ein Dokument im Objektmodus nur mit Freigabe `CE_OBJECTS_LIVE` angenommen (sonst 403 `live-disabled`).
+  - Ein bereits umgestelltes LIVE-Dokument bleibt auch ohne Freigabe speicherbar, damit der Rückweg nie blockiert ist.
+  - TEST ist davon nicht betroffen.
+- **Server (`/api/ce`):** unverändert. Objekt-Schreiben in LIVE nur mit Freigabe; `action=status` meldet `liveObjects`.
+- **App:** Die Umstellungs-Schaltfläche erscheint in LIVE nur bei gemeldeter Freigabe, mit Eingabe „LIVE UMSTELLEN“. Ablauf danach wie in TEST: Sicherung „Vor Speicherumstellung“, Objekte, Prüfung, Dokument. Ohne Freigabe sieht LIVE genau aus wie bisher.
+- **Aktivierungsschritte (jeweils mit gesonderter Freigabe):**
+  1. LIVE-Bestand prüfen.
+  2. Manuelle LIVE-Sicherung anlegen und prüfen.
+  3. Ältere Produktions-Deploys (Gruppe C) bewerten bzw. löschen.
+  4. In Netlify `CE_OBJECTS_LIVE=1` für den Kontext *Production* setzen und Production neu deployen (Umgebungsvariablen gelten erst ab dem nächsten Deploy).
+  5. In der App umstellen.
+  6. Kontrolle wie in TEST: IDs, Prüfsummen, Index, Kreativgedächtnis, Objektliste, v2-Sicherung.
+- **Rückweg:**
+  1. „Zurück zur eingebetteten Speicherung“.
+  2. `CE_OBJECTS_LIVE` entfernen und neu deployen.
+  3. Notfalls die Sicherung von vor der Aktivierung über die LIVE-Wiederherstellung einspielen (bestehende Schutzregeln, eigener Schalter).
