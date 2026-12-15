@@ -240,7 +240,7 @@ Die Speicherumgebung hängt vom Deploy-Kontext und vom Code-Stand ab:
 - **Server (`/api/data`):** In LIVE wird ein Dokument im Objektmodus nur mit Freigabe `CE_OBJECTS_LIVE` angenommen (sonst 403 `live-disabled`).
   - Ein bereits umgestelltes LIVE-Dokument bleibt auch ohne Freigabe speicherbar, damit der Rückweg nie blockiert ist.
   - TEST ist davon nicht betroffen.
-- **Server (`/api/ce`):** unverändert. Objekt-Schreiben in LIVE nur mit Freigabe; `action=status` meldet `liveObjects`.
+- **Server (`/api/ce`):** Objekt-Schreiben in LIVE nur mit Freigabe, solange LIVE nicht nachweislich im Objektmodus ist (Dokument stark gelesen). Ein bereits umgestelltes LIVE bleibt auch ohne Freigabe vollständig bearbeitbar – dieselbe Regel wie `/api/data`. Authentifizierung, Konflikt- und Restore-Sperren unverändert. `action=status` meldet `liveObjects`.
 - **App:** Die Umstellungs-Schaltfläche erscheint in LIVE nur bei gemeldeter Freigabe, mit Eingabe „LIVE UMSTELLEN“. Ablauf danach wie in TEST: Sicherung „Vor Speicherumstellung“, Objekte, Prüfung, Dokument. Ohne Freigabe sieht LIVE genau aus wie bisher.
 - **Aktivierungsschritte (jeweils mit gesonderter Freigabe):**
   1. LIVE-Bestand prüfen.

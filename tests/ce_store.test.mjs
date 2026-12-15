@@ -423,4 +423,29 @@ await t('LIVE-Aktivierung vorbereitet: Umstellung des LIVE-Dokuments nur mit Fre
   const t2 = mem(); await seedObjects(t2, ['k1']); const gt = await getDoc(t2, PREVIEW, ctx()); assert.equal((await putDoc(t2, PREVIEW, ctx(), t2.data[TS]['state.json'], gt.etag, 4)).status, 200);
 });
 
+await t('LIVE ohne Freigabe: Objekt-Schreiben gesperrt, solange LIVE nicht im Objektmodus ist; bereits umgestelltes LIVE bleibt voll bearbeitbar; Sperren gelten weiter', async () => {
+  const s = mem(), c = ctx(true); delete process.env.CE_OBJECTS_LIVE;
+  // Vor der Umstellung (LIVE eingebettet): gesperrt
+  await s.getStore(LS).set('state.json', JSON.stringify({ v: 1, reels: [], content: [{ id: 'p1' }] }), { metadata: { rev: 1 } });
+  const r0 = await putObj(s, c, 'k1', conc('k1'), 'none', 'w-live-a1', LIVE); assert.equal(r0.status, 403); assert.equal((await r0.json()).code, 'live-disabled');
+  // Mit Freigabe umgestellt, danach Freigabe entfernt
+  assert.equal((await putObj(s, c, 'k1', conc('k1'), 'none', 'w-live-a2', LIVE, { liveObjects: true })).status, 200);
+  const refs = { k1: { rev: 1, sha: s.meta[LS]['ce/k1.json'].metadata.sha } }; await s.getStore(LS).set('state.json', JSON.stringify(docObj(refs)), { metadata: { rev: 2 } });
+  const e1 = s.meta[LS]['ce/k1.json'].etag;
+  const r1 = await putObj(s, c, 'k1', conc('k1', { neu: 1 }), e1, 'w-live-a3', LIVE); assert.equal(r1.status, 200, 'Änderung ohne Schalter möglich');
+  assert.equal((await putObj(s, c, 'k2', conc('k2'), 'none', 'w-live-a4', LIVE)).status, 200, 'neues Konzept ohne Schalter möglich');
+  const e2 = s.meta[LS]['ce/k2.json'].etag;
+  assert.equal((await ceReq(s, LIVE, c, 'action=mark&id=k2', { method: 'POST', body: '{"state":"removed"}', headers: { 'x-joga-base-etag': e2, 'x-joga-wid': 'w-live-a5' } })).status, 200, 'Markieren ohne Schalter möglich');
+  // Konflikt- und Authentifizierungsregeln unverändert
+  assert.equal((await putObj(s, c, 'k1', conc('k1', { alt: 1 }), e1, 'w-live-a6', LIVE)).status, 409, 'veralteter Basisstand → Konflikt');
+  assert.equal((await C(s)(new Request(LIVE + 'ce?id=k1', { method: 'PUT', body: JSON.stringify(conc('k1')), headers: { 'x-joga-pin': 'falsch', 'x-joga-base-etag': 'none', 'x-joga-wid': 'w-live-a7' } }), c)).status, 401, 'ohne gültige PIN abgelehnt');
+  // Restore-Sperre gilt weiter
+  await acquireLock(s.getStore(LS), { kind: 'restore', id: 'rlive1', now: clockT });
+  assert.equal((await putObj(s, c, 'k1', conc('k1', { gesperrt: 1 }), s.meta[LS]['ce/k1.json'].etag, 'w-live-a8', LIVE)).status, 423);
+  await s.getStore(LS).delete('lock.json');
+  // Rückweg (LIVE wieder eingebettet) → ohne Schalter wieder gesperrt
+  await s.getStore(LS).set('state.json', JSON.stringify({ v: 1, reels: [], content: [{ id: 'p1' }], ceStore: { mode: 'embedded' } }), { metadata: { rev: 3 } });
+  assert.equal((await putObj(s, c, 'k3', conc('k3'), 'none', 'w-live-a9', LIVE)).status, 403);
+});
+
 console.log(pass + ' Speicher-S1-Servertests bestanden');

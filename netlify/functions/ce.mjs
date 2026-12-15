@@ -5,7 +5,7 @@ import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
 import { storeFactory, BK_BASE } from '../lib/backup.mjs';
-import { getConcept, listConcepts, putConcept, markConcept, writeGuard, lockState, validId, CE_PREFIX } from '../lib/ce-store.mjs';
+import { getConcept, listConcepts, putConcept, markConcept, writeGuard, lockState, validId, CE_PREFIX, isObjectsDoc } from '../lib/ce-store.mjs';
 
 const BASE = 'joga-content', LAB_BASE = 'joga-lab';
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -51,7 +51,12 @@ export function makeCeHandler(getStore, opts = {}) {
     }
     // Schreiben: LIVE nur mit Freigabe; Sperre gilt für alle schreibenden Vorgänge
     if (req.method === 'PUT' || (req.method === 'POST' && action === 'mark')) {
-      if (env === 'live' && !liveAllowed()) return json({ error: 'Die neue Speicherarchitektur ist in LIVE noch nicht freigegeben.', code: 'live-disabled' }, 403, env);
+      // Wie /api/data: Ohne Freigabe sind Objekt-Schreibvorgänge in LIVE nur gesperrt, solange LIVE nicht nachweislich (Dokument stark gelesen)
+      // im Objektmodus ist. Ein bereits umgestelltes LIVE bleibt so auch nach Entfernen von CE_OBJECTS_LIVE vollständig bearbeitbar.
+      if (env === 'live' && !liveAllowed()) {
+        let objMode = false; try { objMode = isObjectsDoc(JSON.parse((await store.get('state.json', { consistency: 'strong' })) || '{}')); } catch (e) { objMode = false; }
+        if (!objMode) return json({ error: 'Die neue Speicherarchitektur ist in LIVE noch nicht freigegeben.', code: 'live-disabled' }, 403, env);
+      }
       const g = await writeGuard(store, clock()); if (g) return json(g, 423, env);
       if (req.method === 'PUT') {
         const raw = await req.text(); if (Buffer.byteLength(raw, 'utf8') > MAX_BYTES) return json({ error: 'Konzept zu groß', code: 'too-large' }, 413, env);
