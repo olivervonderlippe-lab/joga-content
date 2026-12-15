@@ -92,7 +92,7 @@ const api = {
   // Laden liefert Daten plus Serverkennung (ETag, Revision). Netzwerkfehler und Serverfehler werden unterschieden.
   async load() { let r; try { r = await fetch('/api/data', { headers: this.headers(), cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
     this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw await httpErr(r, 'Laden fehlgeschlagen');
-    const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text) }; },
+    const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text), writer: r.headers.get('x-joga-writer') || null }; },
   async meta() { const r = await fetch('/api/data?action=meta', { headers: this.headers(), cache: 'no-store' }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Messung fehlgeschlagen (' + r.status + ')'); return r.json(); },
   // Backups (Schritt C + D1). Admin-PIN nur für Löschen und Wiederherstellen, je Anfrage.
   async bk(q, init = {}) { let r; try { r = await fetch('/api/backup?' + q, { ...init, headers: { ...this.headers(), ...(init.headers || {}) }, cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
@@ -116,7 +116,12 @@ const api = {
     if (r.status === 401) throw new Error('PIN'); const d = await r.json().catch(() => ({}));
     if (r.status === 409) throw apiErr('conflict', d.error || 'Konflikt', d.server); if (r.status === 413) throw apiErr('toolarge', 'Dokument zu groß für die Übertragung'); if (r.status === 428) throw apiErr('base', d.error || 'Basisstand fehlt');
     if (r.status === 429) throw apiErr('locked', d.error || 'Vorübergehend gesperrt'); if (r.status === 503) throw apiErr('config', d.error || 'Server nicht konfiguriert');
+    if (r.status === 423) throw apiErr('restorelock', d.error || 'Wiederherstellung läuft – Speichern pausiert');
     if (!r.ok) throw apiErr('server', 'Serverfehler (' + r.status + ')'); return d; },
+  // Speicherarchitektur S1: Konzept-Objekte (/api/ce). Rückgabe immer { status, data, text, headers }, nie eine Ausnahme bei HTTP-Fehlern.
+  async ce(method, query, init = {}) { let r; try { r = await fetch('/api/ce?' + query, { method, headers: { ...this.headers(), ...(init.headers || {}) }, body: init.body, cache: 'no-store' }); } catch (e) { return { status: 0, data: { error: 'Keine Verbindung' } }; }
+    if (r.status === 401) throw new Error('PIN'); const text = await r.text(); let data = null; try { data = JSON.parse(text); } catch (e) { data = null; }
+    return { status: r.status, data, text, headers: { etag: r.headers.get('x-joga-etag') || '', rev: r.headers.get('x-joga-rev') || '0', sha: r.headers.get('x-joga-sha') || '', state: r.headers.get('x-joga-state') || 'active' } }; },
   async ki(type, params) { const r = await fetch('/api/joga', { method: 'POST', headers: this.headers(), body: JSON.stringify({ type, params }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'KI-Fehler'); return d.lines; },
 };
 const httpErr = async (r, what) => { const d = await r.json().catch(() => ({})); return apiErr(r.status === 429 ? 'locked' : r.status === 503 ? 'config' : 'server', (d.error || what + ' (' + r.status + ')') + (d.until ? ' Bis ' + new Date(d.until).toLocaleTimeString('de-DE') + '.' : '')); };
@@ -6752,7 +6757,8 @@ function SyncBanner({ s, open, setOpen }) {
   const bar = (n, L) => { const pct = Math.min(100, Math.round(n / L.max * 100)); const lv = SYNC.level(n, L); return <span style={{ display: 'inline-block', width: 90, height: 8, background: 'var(--line)', borderRadius: 4, verticalAlign: 'middle', marginLeft: 6 }}><span style={{ display: 'block', width: pct + '%', height: 8, borderRadius: 4, background: lv === 'ok' ? 'var(--ok)' : lv === 'warnung' ? 'var(--warn)' : 'var(--bad)' }} /></span>; };
   const Bt = ({ onClick, children, primary }) => <button className={'btn btn-sm' + (primary ? ' primary' : '')} onClick={onClick} style={{ marginRight: 6, marginTop: 6 }}>{children}</button>;
   const warnSize = sz && sz.level && sz.level !== 'ok';
-  const show = open || ow || info.backupError || sync === 'veraltet' || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
+  const ceOpen = s.ceSum && (!s.ceSum.allSaved || s.ceSum.localError);
+  const show = open || ow || ceOpen || info.restoreLock || info.backupError || sync === 'veraltet' || ['fehler', 'konflikt', 'zugroß', 'PIN', 'speichert'].includes(sync) && (ow || sync !== 'speichert') || (loc && !loc.ok) || warnSize || info.loadNote;
   if (!show) return null;
   const tone = sync === 'konflikt' || sync === 'veraltet' ? 'tone-conflict' : sync === 'zugroß' || (loc && !loc.ok) || sync === 'fehler' || sync === 'PIN' ? 'tone-bad' : warnSize || info.backupError ? 'tone-warn' : '';
   return <div data-sync-banner className={'syncbar ' + tone}>
@@ -6769,6 +6775,8 @@ function SyncBanner({ s, open, setOpen }) {
     {warnSize && <div data-sync-size><b>Datenbestand {sz.level === 'kritisch' ? 'kritisch groß' : 'groß'}:</b> {SYNC.mb(sz.bytes)} von höchstens {SYNC.mb(SYNC.LIMITS.transfer.max)} je Speicherung. Gelöscht wird nichts. {sz.level === 'kritisch' ? 'Bitte bald Arbeitsstand sichern; die Auslagerung der LAB-Daten (Schritt B) schafft dauerhaft Platz.' : ''}</div>}
     {info.backupError && <div data-backup-error><b>Automatische Tagessicherung fehlgeschlagen:</b> {info.backupError}. Deine Änderung ist trotzdem gespeichert. Bitte unter „Speicher anzeigen“ ein Backup manuell erstellen.</div>}
     {info.loadNote && sync !== 'konflikt' && <div style={{ opacity: 0.9 }}>{info.loadNote}</div>}
+    <CeSyncNotice s={s} />
+    <CeRestoreNotice s={s} />
     {!open && <button className="btn btn-sm" onClick={() => setOpen(true)} style={{ marginTop: 6 }}>Speicher anzeigen</button>}
     {open && <div data-store-panel className="store-panel">
       <div className="row between" style={{ margin: 0 }}><b>Speicher · {api.env === 'live' ? 'LIVE' : api.env === 'test' ? 'TEST' : (api.env || 'unbekannt')}</b><button className="btn btn-sm" onClick={() => setOpen(false)}>schließen</button></div>
@@ -6782,6 +6790,7 @@ function SyncBanner({ s, open, setOpen }) {
           {(r => r.length > 0 && <div className="row between" style={{ margin: 0 }}><span>{r.length} weitere Bereiche (Einstellungen, Marker)</span><span>{Math.max(1, Math.round(r.reduce((t, x) => t + x.bytes, 0) / 1024))} KB</span></div>)(rep.parts.filter((x, i) => x.bytes < 1024 || rep.parts.filter(y => y.bytes >= 1024).indexOf(x) >= 14))}</div>
       </>}
       <div style={{ marginTop: 4, opacity: 0.85 }}>Nichts wird automatisch gelöscht oder gekürzt. „gespeichert“ heißt: vom Server bestätigt.</div>
+      <CeStoragePanel s={s} />
       <BackupsPanel s={s} />
       <div className="btn-row sep"><Bt onClick={measure}>Neu messen</Bt>{s.pending && sync !== 'konflikt' && <Bt onClick={s.retrySave}>Jetzt speichern</Bt>}<Bt onClick={s.downloadWork}>Arbeitsstand herunterladen</Bt></div>
     </div>}
@@ -6824,9 +6833,9 @@ function BackupsPanel({ s }) {
     {msg && <div data-bk-msg style={{ marginTop: 4 }}>{msg}</div>}
     {listErr && <div data-bk-listerr style={{ color: 'var(--bad)', marginTop: 4 }}>Backup-Liste nicht abrufbar: {listErr} <button className="btn btn-sm" onClick={refresh}>Erneut versuchen</button></div>}
     <div data-bk-list style={{ fontSize: 12.5, marginTop: 8 }}>{!list ? (listErr ? '' : 'lädt …') : list.backups.length === 0 ? 'Noch keine Backups.' : list.backups.map(it => <div key={it.key} style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
-      <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces'}
+      <b>{it.kindLabel}</b> · {it.metaMissing ? it.id + ' · Angaben nicht lesbar' : bkTime(it.createdAt) + ' · Revision ' + it.rev + ' · ' + Math.round((it.bytes || 0) / 1024) + ' KB · ' + it.content + ' Pieces' + (it.formatVersion === 2 ? ' · v2 mit ' + (it.objects || 0) + ' Konzept-Objekten (' + Math.round((it.objectBytes || 0) / 1024) + ' KB)' : '')}{it.formatVersion === 2 && it.complete === false && <span data-bk-incomplete style={{ color: 'var(--bad, #b00)' }}> · INKONSISTENT – nicht wiederherstellbar</span>}
       <div className="btn-row"><button className="btn btn-sm" onClick={() => download(it)}>Herunterladen</button>
-        {list.restoreAllowed && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })}>Wiederherstellen …</button>}
+        {list.restoreAllowed && !(it.formatVersion === 2 && it.complete === false) && <button className="btn btn-sm" data-bk-restore onClick={() => setRs({ key: it.key, label: it.kindLabel + ' ' + bkTime(it.createdAt) })}>Wiederherstellen …</button>}
         {it.deletable && <button className="btn btn-sm" onClick={() => del(it)}>Löschen</button>}</div></div>)}</div>
     {rs && <RestoreDialog key={rs.key || rs.label} s={s} src={rs} rule={rr} onUndo={(k) => setRs({ key: k, label: 'Vor Wiederherstellung (Rückkehr)' })} onClose={() => { setRs(null); refresh(); }} />}
   </div>;
@@ -7008,11 +7017,41 @@ function App() {
   // neueren Stand mit seinem alten zu überschreiben. Seine Änderungen bleiben im Tab und lassen sich herunterladen.
   const tabId = useRef(Math.random().toString(36).slice(2, 10));
   const lastSeen = useRef(null), lastHash = useRef(null);
+  // Speicherarchitektur S1: Konzeptspeicher (nur im Objektmodus aktiv). setCache ändert nur den Arbeitsspeicher-Cache, nie das Dokument.
+  const ce = useRef({ mgr: null, pending: null, mode: null }); const [ceSum, setCeSum] = useState(null);
+  const setCache = (fn) => setState(s => s ? fn(s) : s);
+  // Sitzungskennung für die Zwischenablage: bleibt beim Neuladen desselben Tabs gleich (sessionStorage), damit ungespeicherte Konzeptänderungen sofort wieder übernommen werden
+  const ceTab = useRef(null); if (!ceTab.current) { try { ceTab.current = sessionStorage.getItem('joga_ce_tab') || ('t' + uid() + uid()); sessionStorage.setItem('joga_ce_tab', ceTab.current); } catch (e) { ceTab.current = 't' + uid() + uid(); } }
+  const ceDeps = () => ({ api: (m, q, i) => api.ce(m, q, i), pending: ce.current.pending, getState: () => stateRef.current, update, setCache, now: () => new Date().toISOString(), uid, tab: ceTab.current, client: syncClient(), env: api.env,
+    notify: (x) => { setCeSum(x); ceBus.sum = x; ceBus.subs.forEach(f => f(x)); } });
+  const ceStart = (st) => {
+    const objects = CS.isObjects(st);
+    if (!objects) { if (ce.current.mgr) ce.current.mgr.dispose(); ce.current = { mgr: null, pending: null, mode: 'embedded' }; ceBus.mgr = null; setCeSum(null); return; }
+    if (ce.current.mgr && ce.current.env === api.env) return;
+    let pend; try { if (typeof indexedDB === 'undefined') throw new Error('IndexedDB nicht verfügbar'); pend = CS.idb(api.env); }
+    catch (e) { pend = CS.memPending(api.env); pend.unavailable = String(e.message || e); }
+    ce.current = { mgr: null, pending: pend, mode: 'objects', env: api.env };
+    const mgr = CS.manager(ceDeps()); ce.current.mgr = mgr; ceBus.mgr = mgr; ceBus.deps = ceDeps;
+    // Nur Läufe mit Verweis gelten als bekannt. Läufe ohne Verweis im geladenen Dokument kann im Objektmodus nur ein älterer Deploy
+    // (vor S1) eingebettet haben: Sie werden nicht verworfen, sondern wie neue Änderungen lokal gesichert und als Objekte gespeichert.
+    const cur0 = st || stateRef.current; // Zustand dieses Renders (stateRef kann hier noch den vorherigen Stand halten)
+    const refsNow = CS.refsOf(cur0); const foreign = (cur0.labConcepts || []).filter(c => !refsNow[c.id]);
+    (cur0.labConcepts || []).filter(c => refsNow[c.id]).forEach(c => mgr.seen(c));
+    if (foreign.length) mgr.note('Von einem älteren Deploy eingebettete Konzeptläufe gefunden und übernommen: ' + foreign.map(c => c.id).join(', '));
+    mgr.init(cur0).then(() => { if (foreign.length) mgr.observe(stateRef.current || cur0); })
+      .then(() => CS.repair(ceDeps(), mgr, stateRef.current, { trigger: 'Start' })).then(async r => { if (CS.retentionPlan(stateRef.current).length) { const x = await CS.retention(ceDeps(), mgr, stateRef.current); if (x.removed.length || x.skipped.length) mgr.note('Aufbewahrung: ' + x.removed.length + ' ältere Läufe verdichtet' + (x.skipped.length ? ', übersprungen: ' + x.skipped.join(', ') : '')); } return r; })
+      .then(r => { if (r && r.plan) mgr.note('Index geprüft: ' + r.plan.ok + ' passend' + (r.entry.updated.length + r.entry.adopted.length ? ', ' + (r.entry.updated.length + r.entry.adopted.length) + ' repariert' : '') + (r.plan.missing.length ? ', ' + r.plan.missing.length + ' fehlend' : '')); })
+      .catch(e => mgr.note('Start der Konzeptprüfung fehlgeschlagen: ' + e.message));
+  };
+  // Cache beim Übernehmen eines anderen Stands behalten, soweit er zum neuen Index passt (sonst beim Öffnen neu laden)
+  const keepCache = (prev, next) => { if (!CS.isObjects(next)) return next; const refs = CS.refsOf(next), m = ce.current.mgr;
+    const cache = ((prev && prev.labConcepts) || []).filter(c => { if (m && m.entries.has(c.id)) return true; const o = m && m.origin.get(c.id); return !refs[c.id] || (o && refs[c.id].sha === o); }); // nur Cache, der zum neuen Verweis passt
+    return { ...next, labConcepts: cache }; };
   const markStale = (why) => { blocked.current = 'veraltet'; clearTimeout(timer.current); setSync('veraltet'); info({ stale: { why, at: new Date().toISOString() } }); };
   const writeLocal = (st, pend) => {
     const ex = SYNC.peekLocal(localStorage);
     if (!SYNC.mayWrite(ex, { tab: tabId.current, lastSeen: lastSeen.current, lastHash: lastHash.current, base: meta.current.etag })) { markStale('In einem anderen Tab wurde inzwischen ein anderer Stand geladen oder gespeichert.'); return { ok: false, stale: true }; }
-    const r = SYNC.writeLocal(localStorage, api.env, st, meta.current, pend, { tab: tabId.current }); if (r.ok) { lastSeen.current = r.stamp; lastHash.current = r.hash; } info({ local: r }); return r; };
+    const r = SYNC.writeLocal(localStorage, api.env, CS.persistView(st), meta.current, pend, { tab: tabId.current }); if (r.ok) { lastSeen.current = r.stamp; lastHash.current = r.hash; } info({ local: r }); return r; };
 
   const load = async () => {
     setSync('lädt'); clearTimeout(timer.current); blocked.current = null;
@@ -7026,7 +7065,10 @@ function App() {
       if (dec.use === 'local') { pending.current = true; setState(migrateState({ ...emptyState(), ...local.state })); setSync('ausstehend'); info({ loadNote: dec.why, error: null, conflict: null }); }
       else if (dec.use === 'conflict') { pending.current = true; blocked.current = 'konflikt'; setState(migrateState({ ...emptyState(), ...local.state })); setSync('konflikt');
         info({ conflict: { server: { etag: r.etag, rev: r.rev, savedAt: r.savedAt }, localBase: local.base, localRev: local.rev, localAt: local.at, atLoad: true }, loadNote: dec.why }); }
-      else { pending.current = false; const st = migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()); setState(st); setSync('gespeichert'); info({ savedAt: r.savedAt, error: null, conflict: null, loadNote: dec.note || null, serverBytes: r.bytes }); writeLocal(st, false); }
+      else { pending.current = false; const st = migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()); setState(st); setSync('gespeichert');
+        // Schutz gegen ältere Deploys: Im Objektmodus schreibt nur S1-Code (Server lehnt eingebettete Läufe ab). Hat ein älterer Deploy gespeichert, wird das hier sichtbar gemeldet.
+        const foreignNote = CS.isObjects(st) && (r.writer === 'alt' || (st.labConcepts || []).length) ? 'Achtung: Zuletzt hat ein älterer Deploy ohne Speicherarchitektur S1 gespeichert' + ((st.labConcepts || []).length ? '. ' + st.labConcepts.length + ' dort eingebettete Konzeptläufe werden als Objekte übernommen.' : '.') + ' Ältere Previews bitte nicht verwenden.' : null;
+        info({ savedAt: r.savedAt, error: null, conflict: null, loadNote: foreignNote || dec.note || null, serverBytes: r.bytes, foreignWriter: !!foreignNote }); writeLocal(st, false); }
     } catch (e) {
       if (e.message === 'PIN') { setNeedPin(true); setSync('PIN'); return; }
       // Server nicht erreichbar: lokale Kopie verwenden. Ungespeicherte Änderungen bleiben markiert und werden später auf ihrem Basisstand gespeichert.
@@ -7036,6 +7078,11 @@ function App() {
     }
   };
   useEffect(() => { load(); }, []);
+  // Objektmodus starten oder beenden, sobald das Dokument ihn trägt (Laden, Umstellung, Rückweg, Wiederherstellung)
+  const ceModeNow = state && state.ceStore && state.ceStore.mode;
+  useEffect(() => { if (state && api.env) ceStart(state); }, [ceModeNow, api.env, !!state]);
+  // Verwaiste lokale Sicherungen geschlossener Tabs (älter als 2 Minuten) regelmäßig übernehmen
+  useEffect(() => { const t = setInterval(() => { const m = ce.current.mgr; if (m && stateRef.current) m.init(stateRef.current, { othersOnly: true }).catch(() => {}); }, 60000); return () => clearInterval(t); }, []);
 
   // Änderungen: nur den Zustand ändern. Lokale Kopie und Serverspeicherung folgen im Effekt (keine Nebenwirkung im Updater).
   const update = (fn) => setState(s => { const n = typeof fn === 'function' ? fn(s) : fn; if (n !== s) pending.current = true; return n; });
@@ -7044,14 +7091,16 @@ function App() {
     clearTimeout(timer.current);
     if (inflight.current || !pending.current || blocked.current) return 'skip';
     const st = stateRef.current; if (!st) return 'skip';
-    const body = JSON.stringify(st); const sizes = { bytes: SYNC.utf8(body), level: SYNC.level(SYNC.utf8(body), SYNC.LIMITS.transfer) }; info({ sizes });
+    const body = JSON.stringify(CS.persistView(st)); const sizes = { bytes: SYNC.utf8(body), level: SYNC.level(SYNC.utf8(body), SYNC.LIMITS.transfer) }; info({ sizes });
     if (sizes.bytes >= SYNC.LIMITS.transfer.hard) { setSync('zugroß'); info({ error: { code: 'toolarge', msg: 'Das Dokument ist mit ' + SYNC.mb(sizes.bytes) + ' zu groß für die Übertragung (Grenze ' + SYNC.mb(SYNC.LIMITS.transfer.max) + '). Nichts wurde gelöscht. Bitte Arbeitsstand sichern.' } }); return 'toolarge'; }
     inflight.current = true; setSync('speichert');
     try {
       const res = await api.save(body, meta.current.etag || 'none', (meta.current.rev || 0) + 1);
       meta.current = { etag: res.etag, rev: res.rev }; retryN.current = 0;
-      const changedMeanwhile = stateRef.current !== st;
+      // Im Objektmodus zählen nur Änderungen am Dokument (nicht das Nachladen von Konzepten in den Cache)
+      const changedMeanwhile = stateRef.current !== st && (!CS.isObjects(st) || JSON.stringify(CS.persistView(stateRef.current)) !== body);
       pending.current = changedMeanwhile;
+      if (ce.current.mgr) ce.current.mgr.onDocSaved(st);
       writeLocal(stateRef.current, changedMeanwhile);
       info({ savedAt: res.savedAt, error: null, serverBytes: res.bytes, ...(res.backup ? { backupError: res.backup.ok ? null : res.backup.error, ...(res.backup.created ? { backupsChanged: Date.now() } : {}) } : {}) });
       setSync(changedMeanwhile ? 'ausstehend' : 'gespeichert');
@@ -7068,6 +7117,7 @@ function App() {
   };
   useEffect(() => {
     stateRef.current = state;
+    if (state && ce.current.mgr) ce.current.mgr.observe(state);
     if (!state || !pending.current) return;
     writeLocal(state, true); // Sicherung im Browser, ersetzt nicht die Serverspeicherung
     if (blocked.current) return;
@@ -7088,7 +7138,7 @@ function App() {
       if (m.hash && m.hash === lastHash.current && (m.base || null) === (meta.current.etag || null)) { lastSeen.current = m.stamp; return; } // gleicher Inhalt
       if (!pending.current && !inflight.current && !m.pending && !blocked.current) {
         const l = SYNC.readLocal(localStorage); if (!l || l.error || l.stamp !== m.stamp) return;
-        meta.current = { etag: l.base, rev: l.rev || 0 }; lastSeen.current = l.stamp; lastHash.current = l.hash; setState(migrateState({ ...emptyState(), ...l.state })); setSync('gespeichert');
+        meta.current = { etag: l.base, rev: l.rev || 0 }; lastSeen.current = l.stamp; lastHash.current = l.hash; const adopted = migrateState({ ...emptyState(), ...l.state }); setState(prev => keepCache(prev, adopted)); setSync('gespeichert');
       } else if ((pending.current || inflight.current) && blocked.current !== 'veraltet') {
         // Benachrichtigung kommt verspätet und dieser Tab hat danach selbst geschrieben: seine Kopie ist die aktuelle, der andere Tab wird veraltet
         const cur = SYNC.peekLocal(localStorage); if (cur && cur.writer === tabId.current) return;
@@ -7108,15 +7158,15 @@ function App() {
       const st = stateRef.current;
       if (st && pred(st)) {
         if (blocked.current) return 'Speichern blockiert (' + blocked.current + ')';
-        if (!pending.current && !inflight.current) return 'ok';
-        if (!inflight.current) { const r = await saveNow(); if (r === 'ok' && !pending.current && pred(stateRef.current)) return 'ok'; if (r === 'conflict' || r === 'toolarge') return r === 'conflict' ? 'Konflikt' : 'Dokument zu groß'; if (r === 'error') return 'Serverfehler beim Speichern'; }
+        if (!pending.current && !inflight.current) return ce.current.mgr ? await ce.current.mgr.ensure(Math.max(2000, ms - (Date.now() - t0))) : 'ok';
+        if (!inflight.current) { const r = await saveNow(); if (r === 'ok' && !pending.current && pred(stateRef.current)) return ce.current.mgr ? await ce.current.mgr.ensure(Math.max(2000, ms - (Date.now() - t0))) : 'ok'; if (r === 'conflict' || r === 'toolarge') return r === 'conflict' ? 'Konflikt' : 'Dokument zu groß'; if (r === 'error') return 'Serverfehler beim Speichern'; }
       }
       await new Promise(r => setTimeout(r, 150));
     }
     return 'keine Serverbestätigung nach ' + Math.round(ms / 1000) + ' Sek.';
   };
   window.__jogaEnsureSaved = ensureSaved;
-  const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
+  const downloadWork = () => { const f = SYNC.workFile(stateRef.current, api.env, meta.current, pending.current); if (ce.current.mgr) f.cePending = [...ce.current.mgr.entries.values()].map(e => ({ id: e.id, phase: e.phase, at: e.at, sha256: e.sha, raw: e.raw })); const blob = new Blob([JSON.stringify(f)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'joga-arbeitsstand-' + (api.env || 'unbekannt') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove(); info({ downloadedAt: new Date().toISOString() }); };
   // Konflikt lösen – nur ausdrücklich: Serverstand übernehmen (eigene ungespeicherte Änderungen verwerfen) oder eigenen Stand bewusst darüberschreiben
   const takeServer = () => { if (!window.confirm('Serverstand laden? Deine hier noch nicht gespeicherten Änderungen werden verworfen.' + (syncInfo.downloadedAt ? '' : '\n\nDu hast deinen Arbeitsstand noch nicht heruntergeladen.'))) return; pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); info({ conflict: null }); load(); };
   // Bewusstes Überschreiben (nur über den geführten Dialog): geschrieben wird atomar auf genau den Serverstand, der gegenübergestellt wurde
@@ -7125,7 +7175,7 @@ function App() {
   // Admin-Abfrage: Wert lebt nur bis zur einen Anfrage (keine Speicherung im Browser, kein Sitzungs-Token)
   const [adminAsk, setAdminAsk] = useState(null);
   const askAdmin = (title) => new Promise(resolve => setAdminAsk({ title, resolve: (v) => { setAdminAsk(null); resolve(v); } }));
-  const syncApi = { sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
+  const syncApi = { ceSum, ce: () => ce.current, ceDeps, sync, info: syncInfo, meta: meta.current, pending: pending.current, retrySave, downloadWork, takeServer, overwriteWith, loadServerForCompare, measure: () => api.meta(), stateRef, askAdmin, afterRestore: async () => { clearTimeout(timer.current); pending.current = false; lastSeen.current = SYNC.clearPending(localStorage, tabId.current); await load(); info({ backupsChanged: Date.now() }); }, migrate: (d) => migrateState({ ...emptyState(), ...d }) };
 
   // Testumgebung: Neubefüllung aus Live (Schritt E). Auswahl und Vorschau im Dialog; Live wird nur gelesen.
   const [seedOpen, setSeedOpen] = useState(false);
@@ -7153,7 +7203,7 @@ function App() {
       <div className="topbar">
         <Wordmark />
         <span className="topbar-actions">
-          <button className={`sync ${sync}`} data-sync onClick={() => setStoreOpen(!storeOpen)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>{SYNC_LABEL[sync] || sync}{syncInfo.local && !syncInfo.local.ok ? ' · lokal ✗' : ''}</button>
+          <button className={`sync ${sync}`} data-sync onClick={() => setStoreOpen(!storeOpen)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>{sync === 'gespeichert' && ceSum && !ceSum.allSaved ? 'nicht vollständig gespeichert' : SYNC_LABEL[sync] || sync}{syncInfo.local && !syncInfo.local.ok ? ' · lokal ✗' : ''}{ceSum && !ceSum.allSaved ? ' · Konzepte: ' + ceSum.status : ''}</button>
           <button className={'btn btn-sm' + (lib ? ' primary' : '')} data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }}>Bibliothek</button>
           <ThemeToggle />
         </span>

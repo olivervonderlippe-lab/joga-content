@@ -46,6 +46,17 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
   const runDev = (recId) => async (fn) => { if (busy) return; setBusy(true); setErr(null); active.current[recId] = true;
     try { const r = await fn(cdDeps(store)); if (r && r.error) setErr(r.error); return r; } catch (e) { setErr(e.message); } finally { delete active.current[recId]; setBusy(false); } };
   const concepts = state.labConcepts || [];
+  // Speicherarchitektur S1: im Objektmodus ist labConcepts nur der Cache geladener Konzepte; Übersicht aus dem Index, Laden bei Bedarf
+  const objMode = CS.isObjects(state), refs = CS.refsOf(state);
+  const [ceLoad, setCeLoad] = useState({}); const [, setTick] = useState(0);
+  useEffect(() => { const f = () => setTick(x => x + 1); ceBus.subs.add(f); return () => ceBus.subs.delete(f); }, []);
+  const loadConcept = async (id) => { if (!objMode || !ceBus.mgr || concepts.some(c => c.id === id) || (ceLoad[id] && ceLoad[id].busy)) return; setCeLoad(x => ({ ...x, [id]: { busy: true } }));
+    const r = await ceBus.mgr.load(id); setCeLoad(x => ({ ...x, [id]: r.ok ? { ok: true, mismatch: r.mismatch } : { error: r.error } })); };
+  const curMissing = !!openId && !concepts.some(c => c.id === openId);
+  useEffect(() => { if (curMissing) loadConcept(openId); }, [openId, curMissing, objMode, !!ceBus.mgr]); // auch nach Übernahme eines neueren Stands aus einem anderen Tab
+  // Unterbrochene Läufe: laut Index laufend oder abgebrochen → diese wenigen Konzepte laden, damit „Fortsetzen“ möglich ist
+  const idxStuck = objMode ? [...new Set(Object.entries(refs).filter(([, r]) => r.status === 'läuft' || r.status === 'abgebrochen').map(([id]) => id).concat((state.labConceptIndex || []).filter(x => refs[x.id] && x.status === 'abgebrochen').map(x => x.id)))] : []; // laufende stehen nicht im Index, aber im Verweis
+  useEffect(() => { idxStuck.forEach(id => loadConcept(id)); }, [idxStuck.join(','), !!ceBus.mgr]);
   const runs = CE.runsOf(state).slice(0, 12);
   const used = {}; (state.labConceptIndex || []).forEach(x => { if (x.seq) used[x.seq] = (used[x.seq] || 0) + 1; });
   const exec = async (fn) => { setBusy(true); setErr(null); let first = true;
@@ -98,10 +109,15 @@ function CeView({ state, update, autoStart, onAutoStarted, initialRun }) {
         <span data-ce-resume><Btn small disabled={busy} onClick={() => resume(c)}>{c.status === 'läuft' ? 'Fortsetzen' : 'Ergebnis erneut abfragen'}</Btn></span></div>)}</div>}
     <CdProfile state={state} update={update} />
     {cur && <CeConcept c={cur} state={state} update={update} store={store} runDev={runDev(cur.id)} busy={busy} onAgain={(runId) => go('gezielt', { start: 'bewegung', runId, prefs: {}, wish: '' })} onRetry={() => resume(cur)} />}
-    {concepts.length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-ce-list><summary><b>Bisherige Konzeptläufe ({concepts.length}, volle Details)</b></summary>
+    {openId && objMode && !cur && <div className="meta" data-ce-loading style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{(ceLoad[openId] || {}).error ? 'Konzept nicht ladbar: ' + ceLoad[openId].error : 'Konzept wird geladen …'}</div>}
+    {objMode && (state.labConceptIndex || []).length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-ce-list data-ce-objmode><summary><b>Bisherige Konzeptläufe ({(state.labConceptIndex || []).length}, aus dem Index · volle Details werden beim Öffnen geladen)</b></summary>
+      {(state.labConceptIndex || []).map(x => { const loaded = concepts.some(c => c.id === x.id), r = refs[x.id]; return <div key={x.id} data-ce-item={x.id} onClick={() => r && setOpenId(x.id)} style={{ cursor: r ? 'pointer' : 'default', fontSize: 13, marginTop: 4, fontWeight: x.id === openId ? 700 : 400, opacity: r ? 1 : 0.6 }}>
+        {(x.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[x.start]} · {x.title || '–'} · {x.status} · {x.editorial} · {lpSec(x.ms)} · {lpCt(x.cost || 0)}{x.dev ? ' · ' + x.dev.n + ' Ausarbeitung' + (x.dev.n > 1 ? 'en' : '') : ''}{!r ? ' · nur Index' + (x.detailsRemoved ? ' (Details verdichtet)' : '') : loaded ? ' · geladen' : ''}{ceBus.mgr && ceBus.mgr.entries.has(x.id) ? ' · ' + ({ lokal: 'lokal gesichert', objekt: 'Synchronisation ausstehend', konflikt: 'Konflikt', fehler: 'Fehler' })[ceBus.mgr.entries.get(x.id).phase] : ''}</div>; })}
+    </details>}
+    {!objMode && concepts.length > 0 && <details className="card slim" style={{ marginTop: 8 }} data-ce-list><summary><b>Bisherige Konzeptläufe ({concepts.length}, volle Details)</b></summary>
       {concepts.map(c => { const I = CE.ideaOf(c) || {}; return <div key={c.id} data-ce-item={c.id} onClick={() => setOpenId(c.id)} style={{ cursor: 'pointer', fontSize: 13, marginTop: 4, fontWeight: c.id === openId ? 700 : 400 }}>
         {(c.created || '').slice(5, 16).replace('T', ' ')} · {CE_START_NAME[c.params.start]} · {I.title || '–'} · {c.status} · {((c.quality || {}).editorial || {}).status} · {lpSec(c.totalMs)} · {lpCt(c.totalCost || 0)}{(c.devs || []).length ? ' · ' + c.devs.length + ' Ausarbeitung' + (c.devs.length > 1 ? 'en' : '') : ''}</div>; })}</details>}
-    <div className="meta" data-ce-storage style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>Speicher: {st.concepts} Konzeptläufe mit vollen Details ({ceKb(st.conceptBytes)}) · Index {st.index} Einträge ({ceKb(st.indexBytes)}) · {st.snaps} Bewegungs-Snapshots ({ceKb(st.snapBytes)}){st.indexOnly ? ' · ' + st.indexOnly + ' ältere, nicht gespeicherte Läufe nur noch im Index' : ''}{st.devs ? ' · ' + st.devs + ' Ausarbeitungen mit ' + st.versions + ' Versionen (' + ceKb(st.devBytes) + ')' : ''}. Volle Details: gespeicherte und ausgewählte Konzepte immer, sonst die neuesten {CE.FULL_UNSAVED}. Content Engine {CE.VERSION}.</div>
+    <div className="meta" data-ce-storage style={{ textTransform: 'none', letterSpacing: 0, marginTop: 6 }}>{objMode ? <>Speicher (Konzept-Objekte): {Object.keys(refs).length} Konzeptläufe als eigene Objekte auf dem Server ({ceKb(Object.values(refs).reduce((n, r) => n + (r.bytes || 0), 0))} laut Index) · geladen {st.concepts}{ceBus.sum && !ceBus.sum.allSaved ? ' · Konzepte: ' + ceBus.sum.status : ''}</> : <>Speicher: {st.concepts} Konzeptläufe mit vollen Details ({ceKb(st.conceptBytes)})</>} · Index {st.index} Einträge ({ceKb(st.indexBytes)}) · {st.snaps} Bewegungs-Snapshots ({ceKb(st.snapBytes)}){st.indexOnly ? ' · ' + st.indexOnly + ' ältere, nicht gespeicherte Läufe nur noch im Index' : ''}{st.devs ? ' · ' + st.devs + ' Ausarbeitungen mit ' + st.versions + ' Versionen (' + ceKb(st.devBytes) + ')' : ''}. Volle Details: gespeicherte und ausgewählte Konzepte immer, sonst die neuesten {CE.FULL_UNSAVED}. Content Engine {CE.VERSION}.</div>
   </div>;
 }
 

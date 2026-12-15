@@ -216,12 +216,13 @@ await t('Redaktion: Nutzerwahl, Speichern, Verwerfen getrennt von Technik und KI
   const st = CE.store(d.state, r4); assert.equal(st.labConceptIndex[0].pick, 'B'); assert.equal(st.labConceptIndex[0].editorial, 'gespeichert'); assert.equal(st.labConceptIndex.length, 1);
   assert.equal(CE.setPick(r, 'Z', 'x'), r, 'unbekannte Idee ändert nichts');
 });
-await t('Speicher: volle Details der neuesten 30 nicht gespeicherten, gespeicherte immer; Index ohne Obergrenze; Rest sichtbar gezählt', () => {
-  let s = base(); const mk = (i, ed) => ({ id: 'c' + i, created: '2026-12-' + String(1 + (i % 28)).padStart(2, '0') + 'T' + String(i % 24).padStart(2, '0') + ':00:00Z', status: 'fertig', params: { start: 'frei' }, stages: [], quality: { editorial: { status: ed || 'offen' } }, ideas: [], pick: {} });
-  for (let i = 0; i < 40; i++) s = CE.store(s, mk(i, i < 3 ? 'gespeichert' : null));
-  assert.equal(s.labConceptIndex.length, 40); assert.equal(s.labConcepts.length, 33); assert.equal(s.labConcepts.filter(c => c.quality.editorial.status === 'gespeichert').length, 3);
-  assert.equal(CE.indexOnly(s), 7); const sto = CE.storage(s); assert.equal(sto.index, 40); assert.ok(sto.indexBytes > 0);
-  for (let i = 40; i < 600; i++) s = CE.store(s, mk(i)); assert.equal(s.labConceptIndex.length, 600, 'keine automatische Begrenzung des Index (auch über 500)');
+await t('Speicher (S1): volle Details der neuesten 100 nicht gespeicherten, gespeicherte immer; Index ohne Obergrenze; Rest sichtbar gezählt', () => {
+  let s = base(); const mk = (i, ed) => ({ id: 'c' + i, created: new Date(Date.UTC(2026, 0, 1) + i * 3600000).toISOString(), status: 'fertig', params: { start: 'frei' }, stages: [], quality: { editorial: { status: ed || 'offen' } }, ideas: [], pick: {} });
+  for (let i = 0; i < 110; i++) s = CE.store(s, mk(i, i < 3 ? 'gespeichert' : null));
+  assert.equal(s.labConceptIndex.length, 110); assert.equal(s.labConcepts.length, 103); assert.equal(s.labConcepts.filter(c => c.quality.editorial.status === 'gespeichert').length, 3, 'gespeicherte (auch älteste) bleiben');
+  assert.ok(!s.labConcepts.some(c => c.id === 'c3') && s.labConcepts.some(c => c.id === 'c10'), 'gekürzt werden die ältesten nicht gespeicherten');
+  assert.equal(CE.indexOnly(s), 7); const sto = CE.storage(s); assert.equal(sto.index, 110); assert.ok(sto.indexBytes > 0);
+  for (let i = 110; i < 600; i++) s = CE.store(s, mk(i)); assert.equal(s.labConceptIndex.length, 600, 'keine automatische Begrenzung des Index (auch über 500)');
   const run = { ...mk(999), status: 'läuft', created: '2020-01-01' }; s = CE.store(s, run); assert.ok(s.labConcepts.some(c => c.id === 'c999'), 'laufende Läufe werden nie gekürzt'); assert.ok(!s.labConceptIndex.some(c => c.id === 'c999'), 'laufende nicht im Index');
 });
 // Regression mit den tatsächlichen Fällen der Nachtests vom 10.12.2026 (Sequenzen und Texte wie generiert)

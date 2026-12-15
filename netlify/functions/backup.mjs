@@ -16,13 +16,15 @@ import { BUILD_INFO } from '../lib/build-info.mjs';
 const appInfo = (context) => ({ commit: BUILD_INFO.commit || '', engineVersion: BUILD_INFO.engineVersion || '', builtAt: BUILD_INFO.builtAt || '', deployId: (context && context.deploy && context.deploy.id) || '' });
 import { BK_BASE, KINDS, DELETABLE, DATA_VERSION, LIVE_CONFIRM_WORD, verifyBackup, backupEntry, setStatus, readStatus, appendLog, readLog, storeFactory } from '../lib/backup.mjs';
 import { createHash } from 'node:crypto';
+import { writeGuard, lockState } from '../lib/ce-store.mjs';
+import { restoreStaged, resumeRestore, resetRestore } from '../lib/restore.mjs';
 const flagOn = (v) => /^(1|true|on|ja|yes)$/i.test(String(v || '').trim());
 
 const DATA_BASE = 'joga-content', KEY = 'state.json';
 const MAX_BYTES = 6 * 1024 * 1024;
 const STRONG = { consistency: 'strong' };
 const json = (obj, status, env, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', ...extra } });
-const validKey = (k) => /^backups\/(daily|monthly|manual|pre-restore|pre-seed)\/[A-Za-z0-9._-]+\.json$/.test(k || '');
+const validKey = (k) => /^backups\/(daily|monthly|manual|pre-restore|pre-seed|pre-migration)\/[A-Za-z0-9._-]+\.json$/.test(k || '');
 const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0, savedAt: (e.metadata || {}).savedAt || null });
 
 export function makeBackupHandler(getStore, opts = {}) {
@@ -32,7 +34,7 @@ export function makeBackupHandler(getStore, opts = {}) {
   return async (req, context) => {
     const env = dataEnv(req, context);
     const u = new URL(req.url), action = u.searchParams.get('action') || '', key = u.searchParams.get('key') || '';
-    const admin = req.method === 'DELETE' || action === 'restore' || action === 'restore-lock';
+    const admin = req.method === 'DELETE' || action === 'restore' || action === 'restore-lock' || action === 'restore-resume' || action === 'restore-reset';
     const denied = await checkAuth(req, context, getStore, { admin });
     if (denied) { denied.headers.set('x-joga-data', env); return denied; }
     const dstore = getStore(storeName(DATA_BASE, env)), bstore = getStore(storeName(BK_BASE, env));
@@ -63,11 +65,20 @@ export function makeBackupHandler(getStore, opts = {}) {
     }
 
     if (req.method === 'POST' && action === 'create') {
+      // Während einer Wiederherstellung keine neue Sicherung (sie bildete einen Zwischenstand ab)
+      const g = await writeGuard(dstore, clock()); if (g) return json(g, 423, env);
       const entry = await dstore.getWithMetadata(KEY, STRONG);
       if (!entry) return json({ error: 'Kein Dokument vorhanden' }, 404, env);
-      const r = await backupEntry(bstore, entry, { env, kind: 'manual', now: clock(), app: appInfo(context), note: (req.headers.get('x-joga-note') || '').slice(0, 120) });
+      const kind = u.searchParams.get('kind') === 'pre-migration' ? 'pre-migration' : 'manual'; // Vor Speicherumstellung: geschützt (nicht löschbar, keine Aufbewahrungsregel)
+      const r = await backupEntry(bstore, entry, { env, kind, now: clock(), app: appInfo(context), note: (req.headers.get('x-joga-note') || '').slice(0, 120), dstore });
       if (!r.ok) { await setStatus(bstore, { lastAutoError: { at: clock().toISOString(), kind: 'manual', error: r.error } }); return json({ error: 'Backup fehlgeschlagen: ' + r.error, code: 'backup-failed' }, 500, env); }
-      return json({ ok: true, key: r.key, id: r.id }, 200, env);
+      return json({ ok: true, key: r.key, id: r.id, formatVersion: r.formatVersion || 1, complete: r.complete !== false, objects: r.objects || 0, ...(r.warning ? { warning: r.warning } : {}) }, 200, env);
+    }
+    if (req.method === 'GET' && action === 'restore-status') { const st = await lockState(dstore, clock()); return json({ env, locked: !!st.locked, interrupted: !!st.interrupted, lock: st.lock || null, journal: st.journal || null }, 200, env); }
+    if (req.method === 'POST' && (action === 'restore-resume' || action === 'restore-reset')) {
+      const at = clock().toISOString(); const r = action === 'restore-resume' ? await resumeRestore({ dstore, now: clock }) : await resetRestore({ dstore, bstore, now: clock });
+      await appendLog(bstore, { at, env, action: action === 'restore-resume' ? 'fortsetzen' : 'zurücksetzen', result: r.ok ? 'ok' : 'abgelehnt', code: r.code || null, error: r.error || null, by: ipHash });
+      return json(r, r.status, env);
     }
 
     if (req.method === 'GET' && action === 'download') {
@@ -133,21 +144,13 @@ export function makeBackupHandler(getStore, opts = {}) {
       if (!v.ok) return deny(422, 'invalid', 'Backup ungültig: ' + v.errors.join('; '), { errors: v.errors });
       const base = req.headers.get('x-joga-base-etag') || '';
       if (!base) return deny(428, 'base-missing', 'Basisstand fehlt');
-      const cur = await dstore.getWithMetadata(KEY, STRONG);
-      const curTag = cur ? cur.etag : 'none';
-      if (base !== curTag) return deny(409, 'conflict', 'Der aktuelle Stand wurde seit der Vorschau geändert. Bitte neu prüfen.', { server: cur ? metaOf(cur) : null });
-      // Pflicht: Vorab-Sicherung des aktuellen Stands, geschrieben und geprüft. Sonst keine Wiederherstellung.
-      let pre = null;
-      if (cur) {
-        pre = await backupEntry(bstore, cur, { env, kind: 'pre-restore', now: clock(), app: appInfo(context), note: 'vor Wiederherstellung von ' + (v.head.id || s.from) }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
-        if (!pre.ok) return deny(500, 'backup-failed', 'Vorab-Sicherung fehlgeschlagen, deshalb keine Wiederherstellung: ' + pre.error);
-      }
-      const rev = (cur ? metaOf(cur).rev : 0) + 1, savedAt = clock().toISOString();
-      const w = await dstore.set(KEY, v.raw, { metadata: { rev, savedAt, bytes: Buffer.byteLength(v.raw, 'utf8'), client: 'Wiederherstellung ' + (v.head.id || s.from) }, ...(cur ? { onlyIfMatch: curTag } : { onlyIfNew: true }) });
-      if (!w || !w.modified) return deny(409, 'conflict', 'Der aktuelle Stand wurde während der Wiederherstellung geändert. Nichts überschrieben.', { preRestore: pre && pre.key });
-      const log = await appendLog(bstore, { ...logBase, result: 'ok', restored: v.head.id || s.from, checksum: v.head.checksum, counts: v.head.counts, before: cur ? metaOf(cur) : null, after: { etag: w.etag, rev, savedAt }, preRestore: pre ? pre.key : null });
-      if (!log.ok) await setStatus(bstore, { lastAutoError: { at: savedAt, kind: 'restore-log', error: log.error } });
-      return json({ ok: true, etag: w.etag, rev, savedAt, restored: v.head.id || s.from, preRestore: pre ? pre.key : null, checksum: v.head.checksum, logged: log.ok }, 200, env);
+      const before = await dstore.getWithMetadata(KEY, STRONG);
+      // Speicherarchitektur S1: Sperre, Vorab-Sicherung, Zwischenablage, Abschluss; v1 und v2 auf demselben Weg (v1 = ohne Konzept-Objekte)
+      const r = await restoreStaged({ dstore, bstore, v, base, env, now: clock, app: appInfo(context), sourceLabel: v.head.id || s.from, fail: opts.fail, settleMs: opts.settleMs });
+      if (!r.ok) return deny(r.status, r.code, r.error, { ...(r.server ? { server: r.server } : {}), ...(r.preRestore ? { preRestore: r.preRestore } : {}), ...(r.journal ? { journal: { id: r.journal.id, state: r.journal.state } } : {}) });
+      const log = await appendLog(bstore, { ...logBase, result: 'ok', restored: v.head.id || s.from, checksum: v.head.checksum, counts: v.head.counts, formatVersion: v.head.formatVersion, objects: r.objects, excluded: r.excluded, before: before ? metaOf(before) : null, after: { etag: r.etag, rev: r.rev, savedAt: r.savedAt }, preRestore: r.preRestore, restoreId: r.restoreId });
+      if (!log.ok) await setStatus(bstore, { lastAutoError: { at: r.savedAt, kind: 'restore-log', error: log.error } });
+      return json({ ok: true, etag: r.etag, rev: r.rev, savedAt: r.savedAt, restored: v.head.id || s.from, preRestore: r.preRestore, checksum: v.head.checksum, logged: log.ok, objects: r.objects, excluded: r.excluded }, 200, env);
     }
 
     return json({ error: 'Unbekannte Aktion' }, 400, env);

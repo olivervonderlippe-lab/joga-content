@@ -24,7 +24,7 @@ const CE = (() => {
   // Steuerfelder: [Schlüssel, Bezeichnung, Optionen]; jeder gesetzte Wert ist verbindlich oder Präferenz
   const PREFS = [['goal', 'Primäres Ziel', GOALS], ['mechanic', 'Kreative Mechanik', MECHANICS], ['narrative', 'Erzählweise', NARRATIVES], ['tone', 'Tonalität', TONES],
     ['filmic', 'Filmische Umsetzung', FILMIC], ['expression', 'Visueller Stil', EXPRESSIONS], ['videoSec', 'Videodauer', [15, 30, 45, 60, 90, 120]], ['effort', 'Produktionsaufwand', EFFORT]];
-  const FULL_UNSAVED = 30; // volle Details nicht gespeicherter Läufe; gespeicherte, ausgewählte und übernommene bleiben immer vollständig
+  const FULL_UNSAVED = 100; // volle Details nicht gespeicherter Läufe ohne Ausarbeitung (Speicherarchitektur S1: 100); gespeicherte, ausgewählte, geschützte, übernommene und ausgearbeitete bleiben immer vollständig
 
   // Produktionsprofil (PR 2, Briefing 12.12.2026 Abschnitte 9–13): editierbar (state.labProfile), getrennt vom Trainingsprofil der Movement Engine.
   // Status je Gerät: vorhanden | einsatzbereit | unbestätigt. Praktisch bestätigt sind nur die in `uses` genannten Anwendungen;
@@ -614,7 +614,7 @@ const CE = (() => {
       return { id: d.id, kind: d.kind, idea: d.ideaKey, family: d.family || null, title: d.title || (cv && cv.title) || null, version: d.selected || null, versions: (d.versions || []).length, variant: d.variant || 'MINIMAL', editorial: (d.editorial || {}).status || 'entwurf', tech: (v.tech || {}).status || null, creative: v.review ? v.review.verdict : null }; }) });
   const upsertIndex = (index, rec) => rec.status === 'läuft' ? (index || []) : [indexEntry(rec), ...(index || []).filter(x => x.id !== rec.id)];
 
-  // Speichern: Konzept, Index und Snapshot in einem Schritt. Volle Details nicht gespeicherter Läufe: die neuesten 30;
+  // Speichern: Konzept, Index und Snapshot in einem Schritt. Volle Details nicht gespeicherter Läufe: die neuesten 100 (S1);
   // gespeicherte, ausgewählte, geschützte, übernommene und laufende Konzepte bleiben immer vollständig. Der Index bleibt immer.
   function store(s, rec0) {
     const rec = { ...rec0, bytes: 0 }; rec.bytes = bytes(rec);
@@ -630,5 +630,5 @@ const CE = (() => {
 
   return { WRONG_GEAR, BUILD, VERSION, MODEL, FORMATS, VIDEO_RANGE, GOALS, MECHANICS, NARRATIVES, TONES, FILMIC, EXPRESSIONS, EFFORT, LAYERS, EXCL, PREFS, FULL_UNSAVED, PROFILE_DEFAULT, EDITORIAL, STAGES,
     profileOf, profileText, gearMatch, reqOfSnap, EFFORT_MIN, PF_STATUS, clip, EMOJI, PLACEHOLDER, MEASURE, PERSONAL, fits, bytes, similar, validRun, runsOf, snapOf, snapFor, ensureSnap, describe, fmtSec, resolve, memoryOf, motifsOf, timeClaims, productionHints, checkSeqClaims, textStatus, buildContext, classifyNeed, checkIdeas, choose,
-    newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage };
+    newRecord, run, resume, setPick, setEditorial, kept, ideaOf, indexEntry, upsertIndex, store, indexOnly, storage, enrichIndex: enrich };
 })();
