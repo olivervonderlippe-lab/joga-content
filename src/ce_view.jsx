@@ -41,6 +41,9 @@ function CeRestoreNotice({ s }) {
 function CeStoragePanel({ s }) {
   const st = s.stateRef.current || {}, objMode = CS.isObjects(st), c = s.ce ? s.ce() : null, mgr = c && c.mgr, x = s.ceSum;
   const [sz, setSz] = useState(null), [est, setEst] = useState(null), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [rep, setRep] = useState(null);
+  // LIVE-Freigabe vom Server (CE_OBJECTS_LIVE); ohne sie wird die Umstellung in LIVE nicht angeboten
+  const [liveOk, setLiveOk] = useState(false);
+  useEffect(() => { if (api.env !== 'live') return; api.ce('GET', 'action=status').then(r => setLiveOk(!!(r && r.status === 200 && r.data && r.data.liveObjects === true))).catch(() => setLiveOk(false)); }, []);
   const measure = async () => { try { const r = await api.ce('GET', 'action=sizes'); setSz(r.status === 200 ? r.data : { error: (r.data && r.data.error) || r.status }); } catch (e) { setSz({ error: e.message }); }
     try { if (navigator.storage && navigator.storage.estimate) setEst(await navigator.storage.estimate()); } catch (e) { setEst(null); } };
   useEffect(() => { measure(); }, [objMode]);
@@ -50,8 +53,10 @@ function CeStoragePanel({ s }) {
   const waitSaved = async (pred) => { const r = await window.__jogaEnsureSaved(pred, 30000); return r; };
   const backup = async (note) => { const r = await api.bkJson('action=create&kind=pre-migration', { method: 'POST', headers: { 'x-joga-note': note } }); return r; };
   const migrate = async () => {
-    if (api.env !== 'test') { setMsg('Die Umstellung ist nur in TEST freigegeben.'); return; }
-    if (!window.confirm('Content Engine auf Konzept-Objekte umstellen?\n\n1. Vollständige Sicherung „Vor Speicherumstellung“\n2. Jedes Konzept als eigenes Objekt speichern und per Prüfsumme bestätigen\n3. Erst danach das Dokument umstellen\n\nDer Rückweg bleibt jederzeit möglich.')) return;
+    // LIVE nur, wenn der Server die Freigabe meldet (CE_OBJECTS_LIVE), und nur nach ausdrücklicher Eingabe
+    if (api.env !== 'test' && !(api.env === 'live' && liveOk)) { setMsg('Die Umstellung ist für ' + String(api.env).toUpperCase() + ' nicht freigegeben.'); return; }
+    if (api.env === 'live' && (window.prompt('LIVE auf Konzept-Objekte umstellen. Vorher: Freigabe erteilt, ältere Produktions-Deploys gelöscht, LIVE-Sicherung geprüft.\nZur Bestätigung LIVE UMSTELLEN eingeben:') || '').trim() !== 'LIVE UMSTELLEN') { setMsg('Nicht umgestellt: Bestätigung fehlt.'); return; }
+    if (api.env !== 'live' && !window.confirm('Content Engine auf Konzept-Objekte umstellen?\n\n1. Vollständige Sicherung „Vor Speicherumstellung“\n2. Jedes Konzept als eigenes Objekt speichern und per Prüfsumme bestätigen\n3. Erst danach das Dokument umstellen\n\nDer Rückweg bleibt jederzeit möglich.')) return;
     setBusy(true); setMsg('Sicherung wird erstellt …');
     try {
       if (s.pending || s.sync !== 'gespeichert') { const w = await waitSaved(() => true); if (w !== 'ok') throw new Error('Erst müssen alle Änderungen gespeichert sein (' + w + ')'); }
@@ -84,7 +89,7 @@ function CeStoragePanel({ s }) {
       <div data-ce-bksize>Backups: {bk && !bk.error ? bk.count + ' Sicherungen · ' + ceKbx(bk.bytes) + ' (gemessen' + (bk.withoutSize ? ', ' + bk.withoutSize + ' ohne Größenangabe' : '') + ')' : 'nicht messbar'}</div>
     </div>
     <div className="btn-row">
-      {!objMode && api.env === 'test' && <button className="btn btn-sm" data-ce-migrate disabled={busy} onClick={migrate} style={{ marginRight: 6, marginTop: 6 }}>Auf Konzept-Objekte umstellen (nur TEST) …</button>}
+      {!objMode && (api.env === 'test' || (api.env === 'live' && liveOk)) && <button className="btn btn-sm" data-ce-migrate disabled={busy} onClick={migrate} style={{ marginRight: 6, marginTop: 6 }}>{api.env === 'live' ? 'LIVE auf Konzept-Objekte umstellen …' : 'Auf Konzept-Objekte umstellen (nur TEST) …'}</button>}
       {objMode && <button className="btn btn-sm" data-ce-repair disabled={busy} onClick={repair} style={{ marginRight: 6, marginTop: 6 }}>Index prüfen und reparieren</button>}
       <button className="btn btn-sm" data-ce-export disabled={busy} onClick={exportAll} style={{ marginRight: 6, marginTop: 6 }}>Vollständiger Export</button>
       {objMode && <button className="btn btn-sm" data-ce-unmigrate disabled={busy} onClick={unmigrate} style={{ marginRight: 6, marginTop: 6 }}>Zurück zur eingebetteten Speicherung …</button>}

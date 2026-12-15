@@ -29,8 +29,11 @@ const byteLen = (s) => Buffer.byteLength(s || '', 'utf8');
 const json = (obj, status, env, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store', ...extra } });
 const metaOf = (e) => ({ etag: e.etag || '', rev: +((e.metadata || {}).rev) || 0, savedAt: (e.metadata || {}).savedAt || null, client: (e.metadata || {}).client || null });
 
+// LIVE-Freigabe der Speicherarchitektur S1 (Umgebungsvariable CE_OBJECTS_LIVE, Standard aus) – dieselbe Regel wie in /api/ce
+const flagOn = (v) => /^(1|true|on|ja|yes)$/i.test(String(v || '').trim());
 export function makeHandler(getStore, opts = {}) {
   const clock = opts.now || (() => new Date());
+  const liveObjectsAllowed = () => opts.liveObjects !== undefined ? !!opts.liveObjects : flagOn(process.env.CE_OBJECTS_LIVE);
   return async (req, context) => {
     const env = dataEnv(req, context);
     const action = new URL(req.url).searchParams.get('action') || '';
@@ -131,6 +134,11 @@ export function makeHandler(getStore, opts = {}) {
       if (bytes > MAX_BYTES) return json({ error: 'Dokument zu groß', code: 'too-large', bytes, maxBytes: MAX_BYTES }, 413, env);
       let parsed; try { parsed = JSON.parse(body); } catch { return json({ error: 'Kein gültiges JSON', code: 'invalid' }, 400, env); }
       // Im Objektmodus gehören volle Konzeptläufe nie ins Dokument (Schutz vor Rückfall in eingebettete Speicherung durch einen Fehler)
+      // LIVE: Umstellung auf Konzept-Objekte nur mit Freigabe. Ein bereits umgestelltes LIVE-Dokument bleibt speicherbar (Rückweg möglich).
+      if (env === 'live' && isObjectsDoc(parsed) && !liveObjectsAllowed()) {
+        const curDoc = await store.get(KEY, { consistency: 'strong' }); let curObj = false; try { curObj = isObjectsDoc(JSON.parse(curDoc || '{}')); } catch (e) { curObj = false; }
+        if (!curObj) return json({ error: 'Die Speicherarchitektur S1 ist für LIVE nicht freigegeben (CE_OBJECTS_LIVE).', code: 'live-disabled' }, 403, env);
+      }
       if (isObjectsDoc(parsed) && Array.isArray(parsed.labConcepts) && parsed.labConcepts.length) return json({ error: 'Im Objektmodus enthält das Dokument keine vollen Konzeptläufe.', code: 'embedded-in-objects-mode' }, 400, env);
       const savedAt = new Date().toISOString();
       const rev = Math.max(0, parseInt(req.headers.get('x-joga-rev') || '0', 10) || 0);
