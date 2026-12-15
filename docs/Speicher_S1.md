@@ -175,3 +175,63 @@ aktuell veröffentlichte Deploy lässt sich nicht löschen und ist ohnehin der n
   Neuladen, verlorene Antwort, Sperre, zweiter Tab, Konflikt, Fortsetzen eines laufenden Laufs ohne neuen KI-Auftrag,
   unterbrochene Wiederherstellung, Backup v2, Export, Rückweg.
 - Bestehende Regressionen unverändert grün.
+
+## Abschluss S1 (15.12.2026)
+- **Abnahme:** fachlich und funktional abgenommen am 15.12.2026 nach drei Abnahmerunden in Netlify TEST:
+  - Migration (13.12.)
+  - Konsistenzkorrektur (14.12.)
+  - Wiederherstellung einer v2-Sicherung, Rückweg zur eingebetteten Speicherung und erneute Migration (15.12.)
+  - In jedem Schritt waren alle 15 Konzeptläufe nach Prüfsumme identisch, ebenso das Kreativgedächtnis.
+- **Merge:** PR #49 auf Basis des geprüften Commits `8b1663e` als Merge-Commit `bb9f6cc`.
+- **Produktion (nur lesend geprüft):**
+  - Build `bb9f6cc` aktiv; Movement Engine `P1-d+2a866393`; Content Engine `CE2-a+a2326cc9`; `brain.mjs` unverändert.
+  - Objekt-Schreiben in LIVE gesperrt (`liveObjects: false`).
+  - LIVE-Dokument unverändert seit 13.12.2026 18:03 UTC (Rev. 1): eingebettet, 0 Konzeptläufe, 326 Pieces.
+  - 0 Konzept-Objekte, 3 Backups (keins seit dem Merge), 29 Aufträge.
+- **TEST-Endstand:** Objektmodus, 15 Objekte (908.198 B), Dokument 987.764 B (Rev. 131).
+  Sicherung des Endstands: `backups/manual/2026-12-15T09-35-40-813Z-25d100.json` (v2, vollständig, geprüft).
+- **Nicht in S1:** LIVE-Aktivierung (gesonderte Freigabe), Aufbewahrung der KI-Aufträge (S2).
+
+## Vorbereitung der LIVE-Freigabe (noch nicht ausgeführt)
+
+### Ältere Deploys – Bestandsaufnahme
+Netlify hält jeden Deploy dauerhaft erreichbar. Previews sind über `deploy-preview-<PR>--joga-content.netlify.app` erreichbar,
+jeder einzelne Deploy zusätzlich über einen Permalink `<deploy-id>--joga-content.netlify.app`. Jeder Deploy führt seine eigenen Functions aus.
+Die Speicherumgebung hängt vom Deploy-Kontext und vom Code-Stand ab:
+
+| Gruppe | Deploys | Schreibt in | Bewertung |
+|---|---|---|---|
+| A | Previews/Branch-Deploys der PRs #24–#48 (03.–13.12.2026, vor S1) | TEST | **inkompatibel mit TEST im Objektmodus** (jetzt aktiv): bettet neue Läufe ein, ignoriert Sperren. Wird erkannt und übernommen, aber nicht verhindert |
+| B | Previews der PRs #1–#23 und alle Deploys vor PR #24 „P0: Test- und Live-Daten getrennt“ (bis 03.12.2026) | **LIVE** (Store `joga-content`, damals ohne Trennung) | **bereits heute ein LIVE-Risiko**, unabhängig von S1: ein Speichern dort überschreibt das LIVE-Dokument mit einem alten Stand |
+| C | Ältere Produktions-Deploys (Permalinks) von PR #24 bis Merge PR #48 (`3db128d` … `e77600f`) | LIVE | heute kompatibel (LIVE eingebettet); **nach LIVE-Aktivierung inkompatibel** (wie A) |
+| D | Produktion `bb9f6cc`, Preview #49 | LIVE bzw. TEST | kompatibel |
+
+**Was beim Löschen verloren geht:**
+- **Gruppe C:** die sofortige Netlify-Rücknahme („Publish deploy“) auf ältere Produktionsstände. Ersatz ist ein Revert im Repository mit neuem Deploy: dauert Minuten statt Sekunden, der Code bleibt vollständig in Git.
+- **Gruppen A und B:** die Möglichkeit, alte PR-Stände anzusehen. Code und Historie bleiben in Git; ein PR lässt sich bei Bedarf als neuer Branch erneut deployen.
+- **In keiner Gruppe:** Daten und Backups. Sie liegen in Netlify Blobs und sind vom Löschen eines Deploys nicht betroffen.
+
+**Maßnahmen in Netlify (nach gesonderter Freigabe):**
+1. **Gruppe B zuerst** (bestehendes LIVE-Risiko): Site → Deploys → betroffene Deploys → Options → „Delete deploy“.
+   Bei vielen Deploys alternativ über die Netlify-API mit einem persönlichen Token von dir (Liste der Deploy-IDs, dann löschen).
+2. **Gruppe A:** ebenso, solange TEST im Objektmodus ist.
+3. **Gruppe C:** unmittelbar vor der LIVE-Aktivierung. Den zuletzt veröffentlichten Deploy kann Netlify nicht löschen; das ist ohnehin der aktuelle.
+4. **Optional, statt oder zusätzlich zum Löschen:** Zugangsschutz für Nicht-Produktions-Deploys (Netlify „Visitor access“ bzw. Passwortschutz, je nach Tarif). Er betrifft aber auch die jeweils aktuelle Preview und schützt nicht die Produktions-Permalinks.
+
+### Weitere Punkte für die LIVE-Freigabe
+- **Netlify-Verbrauch:** Netlify → Team → Usage (Blobs-Speicher, Blobs-Vorgänge, Function-Aufrufe, Credits) für die Tage mit TEST im
+  Objektmodus ablesen.
+  - Bekannte Mengen: TEST ca. 0,9 MB Objekte und 13 Backups; LIVE 0,66 MB Dokument und 3 Backups.
+  - Je Konzeptänderung entsteht 1 zusätzlicher Objekt-Schreibvorgang. Das Dokument halbiert sich.
+  - Bewertung erst mit den abgelesenen Werten und deinem Tarif.
+- **LIVE-Datenbestand:** aktuell 0 Konzeptläufe, 0 Objekte. Die Umstellung betrifft also nur Dokument und Index. Unmittelbar vor der Aktivierung erneut prüfen.
+- **Vollständige Sicherung vor der Aktivierung:** manuelle LIVE-Sicherung über die App. Sie bleibt v1, solange LIVE eingebettet ist. Mit Server-Prüfung „wiederherstellbar“ dokumentieren.
+- **Aktivierung:**
+  1. Gruppe C löschen.
+  2. Umgebungsvariable `CE_OBJECTS_LIVE=1` setzen (nur Production) und neu deployen.
+  3. In der App „Auf Konzept-Objekte umstellen“ für LIVE freischalten. Die Schaltfläche ist bewusst nur in TEST sichtbar; für LIVE ist ein kleiner, gesondert freizugebender Schalter nötig.
+  4. Umstellung ausdrücklich auslösen und wie in TEST prüfen.
+- **Rückweg:**
+  1. „Zurück zur eingebetteten Speicherung“ in der App (ohne Datenverlust, in TEST nachgewiesen).
+  2. Danach `CE_OBJECTS_LIVE` entfernen.
+  3. Notfalls die LIVE-Sicherung von vor der Aktivierung wiederherstellen (LIVE-Wiederherstellung mit den bestehenden Schutzregeln).
