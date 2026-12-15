@@ -123,16 +123,55 @@ für `/api/ce`, `/api/data`, Backup, Wiederherstellung und Kopie aus Live. Die O
 Index-Prüfung läuft nur mit dieser Angabe und schreibt sonst weder Protokoll noch Reparatur. Regressionstests mit einer Attrappe, die
 den Netlify-Zwischenspeicher nachbildet (schlägt ohne Korrektur fehl).
 
+### Zusammenspiel von Sperre, ETags und Schreib-IDs (zweite Korrekturrunde)
+Starke Lesekonsistenz allein schützt nicht vor konkurrierenden Schreibvorgängen. Deshalb zusätzlich:
+- **Sperre und Protokoll** werden je Aufruf stark gelesen (unabhängig vom Store) – eine gerade gesetzte Sperre ist sofort wirksam.
+- **Wartefenster** (1,5 s) nach dem Setzen der Sperre: Schreibvorgänge, die die Sperrprüfung kurz vorher passiert haben, kommen an und
+  sind damit in der Vorab-Sicherung enthalten.
+- **Abschluss nur auf den Stand der Vorab-Sicherung:** Jedes Objekt wird nur geschrieben bzw. ausgeschlossen, wenn sein ETag noch dem
+  Stand der Vorab-Sicherung entspricht; ein später Nachzügler oder ein neu angelegtes Objekt führt zu 409 und vollständiger Rücknahme,
+  nichts wird überschrieben. Unmittelbar vor dem Dokument wird erneut geprüft, dass kein aktives Objekt außerhalb des Ziels hinzukam.
+- **Clients** schreiben Objekte bedingt (ETag) mit Schreib-ID und das Dokument bedingt (ETag): Was nach dem Abschluss ankommt, scheitert am
+  geänderten ETag (Konflikt, lokal gesichert), statt die Wiederherstellung zu überschreiben.
+- **Unvollständige oder fehlgeschlagene Objektliste** (gelistete Objekte ohne Metadaten, Fehler des Blob-Dienstes): Die Liste meldet
+  `complete: false` bzw. 502. Daraufhin: keine Index-Reparatur, kein Protokolleintrag, keine Wiederherstellung (503, nichts geändert),
+  kein Ausschluss, Backup als inkonsistent gekennzeichnet. Es wird nie aufgrund einer Liste gelöscht.
+
+### Historischer Fehlbefund
+Der Eintrag „15 fehlend“ vom 13.12.2026 17:33 UTC (Index-Prüfung „Start“) bleibt im Protokoll erhalten. Die nächste stark konsistente
+Index-Prüfung kennzeichnet Einträge ohne starke Konsistenz, deren gemeldete Objekte nachweislich vorhanden sind, mit `invalid: true` und
+einer Begründung; die Speicheranzeige zeigt ihn als „UNGÜLTIG“. Der ursprüngliche Befund selbst wird nicht verändert.
+
+## Ältere Previews (Deploys vor S1)
+**Prüfung:** Eine serverseitige Schema- oder Versionsprüfung im neuen Code kann ältere Deploys **nicht** ausschließen. Jeder Netlify-
+Deploy führt seine eigenen, eingefrorenen Functions aus; ein älterer Deploy schreibt mit seinem alten `/api/data` direkt in denselben
+TEST-Store und kennt weder Sperre noch Prüfung. Auch PIN oder Umgebungsvariablen helfen nicht (sie gelten je Deploy). Eine zuverlässige
+Sperre allein im Code ginge nur über eine Trennung der Datenablage (anderer Dokumentschlüssel je Speicherart) – das betrifft Laden,
+Speichern, Backup, Wiederherstellung, Kopie aus Live, Umstellung und Rückweg und ist für S1 zu umfangreich und riskant.
+
+**Umgesetzt (klein, verlustfrei):**
+- Jeder Dokument-Schreibvorgang von S1-Code trägt die Kennung `schema: s1` in den Metadaten; `/api/data` meldet beim Laden
+  `x-joga-writer: s1` oder `alt`.
+- Hat zuletzt ein älterer Deploy gespeichert, zeigt die App beim Laden eine Warnung.
+- Im Objektmodus kann nur ein älterer Deploy eingebettete Läufe schreiben (der S1-Server lehnt das ab). Solche Läufe werden nicht
+  verworfen, sondern wie neue Änderungen lokal gesichert und als Objekte mit Verweis übernommen (Browser-Test).
+
+**Erforderliche Absicherung (Vorschlag):** Ältere Deploys in Netlify löschen (Site → Deploys → Deploy → Options → „Delete deploy“;
+für Owner/Collaborator in jedem Tarif möglich): alle Deploy Previews und Branch-Deploys vor PR #49, die gegen TEST schreiben. **Vor einer
+LIVE-Aktivierung** zusätzlich alle älteren Produktions-Deploys (Permalinks `<id>--joga-content.netlify.app` schreiben gegen LIVE); der
+aktuell veröffentlichte Deploy lässt sich nicht löschen und ist ohnehin der neue. Zusätzlich optional: Deploy-Aufbewahrung begrenzen.
+
 ## Bekannte Grenzen
-- Ältere Preview-Deploys (vor S1) teilen sich den TEST-Store. Sie kennen den Objektmodus nicht und dürfen nach der Umstellung
-  nicht mehr gegen TEST verwendet werden (sie würden Konzepte wieder einbetten). Der Rückweg stellt einen eingebetteten Stand her.
+- Ältere Deploys (vor S1) können technisch weiter schreiben, bis sie in Netlify gelöscht sind (siehe oben); ihre Schreibvorgänge werden
+  erkannt und eingebettete Läufe übernommen, sie respektieren aber die Wiederherstellungssperre nicht (ein solcher Schreibvorgang führt
+  dort zu 409 und Rücknahme).
 - Ein Tab-Duplikat teilt die Sitzungskennung; doppelte Schreibvorgänge werden über Schreib-IDs abgefangen.
 - Restore läuft synchron in einer Function; bei sehr vielen Objekten ist eine Zeitüberschreitung möglich – dann greift „unterbrochen“ mit Fortsetzen/Zurücksetzen.
 - Konsistenz von Backups ist optimistisch (begrenzte Wiederholungen), kein globaler Lesezeitpunkt.
 
 ## Tests
-- Server: `tests/ce_store.test.mjs` (21), Client-Logik gegen den echten Handler: `tests/ce_sync.test.mjs` (14), beide in `npm test`.
-- Browser: `tests/browser/ce_storage.py` (40) – Umstellung, Index-Übersicht, Laden bei Bedarf, Zwei-Schritt-Speichern, Offline +
+- Server: `tests/ce_store.test.mjs` (29), Client-Logik gegen den echten Handler: `tests/ce_sync.test.mjs` (17), beide in `npm test`.
+- Browser: `tests/browser/ce_storage.py` (43) – Umstellung, Index-Übersicht, Laden bei Bedarf, Zwei-Schritt-Speichern, Offline +
   Neuladen, verlorene Antwort, Sperre, zweiter Tab, Konflikt, Fortsetzen eines laufenden Laufs ohne neuen KI-Auftrag,
   unterbrochene Wiederherstellung, Backup v2, Export, Rückweg.
 - Bestehende Regressionen unverändert grün.

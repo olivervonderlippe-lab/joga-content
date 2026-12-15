@@ -91,7 +91,7 @@ function CeStoragePanel({ s }) {
     </div>
     {msg && <div data-ce-msg style={{ marginTop: 4 }}>{msg}</div>}
     {rep && <details data-ce-migreport style={{ fontSize: 12 }}><summary>Umstellungsbericht ({rep.report.length} Objekte)</summary>{rep.report.map(r => <div key={r.id}>{r.id} · {ceKbx(r.bytes)} · sha256 {r.sha.slice(0, 16)}… · {r.devs} Ausarbeitungen · {r.versions} Versionen · {r.reviews} Reviews · bestätigt</div>)}</details>}
-    {objMode && ((st.ceStore || {}).repairs || []).length > 0 && <details style={{ fontSize: 12 }} data-ce-repairlog><summary>Protokoll der Index-Prüfungen ({st.ceStore.repairs.length})</summary>{st.ceStore.repairs.map((r, i) => <div key={i}>{syncTime(r.at)} · {r.trigger} · {r.ok} passend · repariert {r.updated.concat(r.adopted).join(', ') || '–'} · fehlend {r.missing.join(', ') || '–'} · ausgeschlossen {r.orphanInactive}</div>)}</details>}
+    {objMode && ((st.ceStore || {}).repairs || []).length > 0 && <details style={{ fontSize: 12 }} data-ce-repairlog><summary>Protokoll der Index-Prüfungen ({st.ceStore.repairs.length})</summary>{st.ceStore.repairs.map((r, i) => <div key={i} data-ce-repair-entry={r.invalid ? 'ungueltig' : 'ok'}>{r.invalid ? <b>UNGÜLTIG · </b> : null}{syncTime(r.at)} · {r.trigger} · {r.ok} passend · repariert {r.updated.concat(r.adopted).join(', ') || '–'} · fehlend {r.missing.join(', ') || '–'} · ausgeschlossen {r.orphanInactive}{r.invalid ? ' · ' + r.note : ''}</div>)}</details>}
     {mgr && mgr.log().length > 0 && <details style={{ fontSize: 12 }} data-ce-log><summary>Konzeptspeicher in diesem Tab ({mgr.log().length})</summary>{mgr.log().map((l, i) => <div key={i}>{l.at.slice(11, 19)} · {l.t}</div>)}</details>}
   </div>;
 }

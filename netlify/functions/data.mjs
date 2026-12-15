@@ -19,6 +19,8 @@ import { sanitizeLiveConcept } from '../lib/seed.mjs';
 // onlyIfMatch/onlyIfNew atomar nur, wenn der Stand unverändert ist – auch wenn zwei Anfragen gleichzeitig eintreffen.
 // Ein veralteter Stand wird nie geschrieben (409), der Serverstand bleibt unverändert. Gelesen wird mit starker Konsistenz.
 const KEY = 'state.json';
+// Kennung des Schreibers in den Metadaten. Ältere Deploys (vor S1) schreiben sie nicht – ihr Schreibvorgang ist dadurch beim Laden erkennbar.
+export const WRITER_SCHEMA = 's1';
 const BASE = 'joga-content';
 // Grenze synchroner Netlify Functions: 6 MB je Anfrage und je Antwort. Darüber liefert Netlify 500/502 ohne Aufruf der Function.
 export const MAX_BYTES = 6 * 1024 * 1024;
@@ -47,7 +49,7 @@ export function makeHandler(getStore, opts = {}) {
       const e = await store.getWithMetadata(KEY, STRONG);
       const m = e ? metaOf(e) : { etag: 'none', rev: 0, savedAt: null, client: null };
       return new Response(e ? e.data : 'null', { status: 200, headers: { 'content-type': 'application/json', 'x-joga-data': env, 'cache-control': 'no-store',
-        'x-joga-etag': m.etag || 'none', 'x-joga-rev': String(m.rev), 'x-joga-saved-at': m.savedAt || '', 'x-joga-bytes': String(e ? byteLen(e.data) : 0) } });
+        'x-joga-writer': e && (e.metadata || {}).schema === WRITER_SCHEMA ? WRITER_SCHEMA : (e ? 'alt' : 'none'), 'x-joga-etag': m.etag || 'none', 'x-joga-rev': String(m.rev), 'x-joga-saved-at': m.savedAt || '', 'x-joga-bytes': String(e ? byteLen(e.data) : 0) } });
     }
 
     // Vorschau der Neubefüllung: was aus Live kommt, was aus dem Teststand bleibt, was entfällt. Nur lesen.
@@ -111,7 +113,7 @@ export function makeHandler(getStore, opts = {}) {
       const liveMeta = liveEntry;
       data.labSeed = [{ at: clock().toISOString(), live: liveMeta ? { etag: liveMeta.etag || '', rev: +((liveMeta.metadata || {}).rev) || 0, savedAt: (liveMeta.metadata || {}).savedAt || null } : null, app: appInfo(context), options, report, conflicts: conflicts.length, preSeed: preSeed ? preSeed.key : null }, ...((prev && (parseOr(prev.data) || {}).labSeed) || [])].slice(0, 10);
       const out = JSON.stringify(data);
-      const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live' }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
+      const w = await store.set(KEY, out, { metadata: { rev: (prev ? metaOf(prev).rev : 0) + 1, savedAt: new Date().toISOString(), bytes: byteLen(out), client: 'Kopie aus Live', schema: WRITER_SCHEMA }, ...(prev ? { onlyIfMatch: prevTag } : { onlyIfNew: true }) });
       if (!w || !w.modified) { const cur = await store.getWithMetadata(KEY, STRONG); return json({ error: 'Der Teststand wurde während des Kopierens geändert. Nichts überschrieben.', code: 'conflict', server: cur ? metaOf(cur) : null }, 409, env); }
       await store.setJSON('seeded.json', { at: new Date().toISOString(), bytes: out.length, kept, conflicts, report, options });
       return json({ ok: true, copiedAt: new Date().toISOString(), bytes: out.length, kept, conflicts, report, options, preSeed: preSeed ? preSeed.key : null }, 200, env);
@@ -140,7 +142,7 @@ export function makeHandler(getStore, opts = {}) {
       const daily = await dailyBeforeWrite(store, bstore, KEY, { env, now: clock(), app: appInfo(context) });
       if (!daily.ok) await setStatus(bstore, { lastAutoError: { at: clock().toISOString(), kind: 'daily', error: daily.error } });
       else if (daily.created) await setStatus(bstore, { lastAutoError: null, lastDaily: daily.key });
-      const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client }, ...cond });
+      const r = await store.set(KEY, body, { metadata: { rev, savedAt, bytes, client, schema: WRITER_SCHEMA }, ...cond });
       if (!r || !r.modified) {
         const cur = await store.getWithMetadata(KEY, STRONG);
         return json({ error: 'Konflikt: Der Serverstand wurde inzwischen geändert.', code: 'conflict', server: cur ? { ...metaOf(cur), bytes: byteLen(cur.data) } : null }, 409, env);

@@ -188,6 +188,32 @@ await t('Index-Prüfung nur mit stark konsistenter Objektliste: sonst ausgesetzt
   const ok = await CS.repair(T.deps, T.mgr, T.state, { trigger: 'Start' }); assert.equal(ok.plan.missing.length, 0); assert.equal(ok.plan.ok, 2);
 });
 
+await t('Index-Prüfung: unvollständige Liste (Objekte ohne Metadaten) → ausgesetzt, nichts geändert', async () => {
+  const w = world(); const { T } = await migrated(w, [conc('c1')]);
+  const inc = async (m, q, i) => { const r = await w.api(m, q, i); if (q === 'action=list' && r.data) r.data = { ...r.data, complete: false, unreadable: 1 }; return r; };
+  const before = JSON.stringify(T.state); const r = await CS.repair({ ...T.deps, api: inc }, T.mgr, T.state, { trigger: 'Start' });
+  assert.equal(r.ok, false); assert.ok(/unvollständig/.test(r.error)); assert.equal(JSON.stringify(T.state), before);
+  const failing = async (m, q, i) => (q === 'action=list' ? { status: 502, data: { error: 'x' } } : w.api(m, q, i));
+  const r2 = await CS.repair({ ...T.deps, api: failing }, T.mgr, T.state, { trigger: 'Start' }); assert.equal(r2.ok, false); assert.equal(JSON.stringify(T.state), before, 'fehlgeschlagener Abruf: nichts geändert');
+});
+await t('Historischer Fehlbefund „fehlend“ (ohne starke Konsistenz): bleibt erhalten, wird als nachweislich falsch gekennzeichnet; wiederholte Prüfung ändert nichts mehr', async () => {
+  const w = world(); const { T } = await migrated(w, [conc('c1'), conc('c2')]);
+  T.deps.update(s => ({ ...s, ceStore: { ...s.ceStore, repairs: [{ at: '2026-12-13T17:33:32.440Z', trigger: 'Start', updated: [], adopted: [], failed: [], missing: ['c1', 'c2'], inactive: 0, orphanInactive: 0, fresh: 0, ok: 0 }] } }));
+  const r = await CS.repair(T.deps, T.mgr, T.state, { trigger: 'Start' }); assert.equal(r.plan.ok, 2);
+  const reps = T.state.ceStore.repairs; const old = reps.find(x => x.at === '2026-12-13T17:33:32.440Z');
+  assert.ok(old, 'nicht gelöscht'); assert.equal(old.invalid, true); assert.ok(/Nachweislich falscher Befund/.test(old.note)); assert.deepEqual(J(old.missing), ['c1', 'c2'], 'Originalbefund unverändert');
+  assert.equal(reps[0].consistency, 'strong'); const n = reps.length;
+  const r2 = await CS.repair(T.deps, T.mgr, T.state, { trigger: 'Start' }); assert.equal(T.state.ceStore.repairs.length, n, 'wiederholt: kein neuer Eintrag ohne Befund'); void r2;
+});
+await t('Von einem älteren Deploy eingebetteter Lauf (ohne Verweis) wird nicht verworfen, sondern als Objekt gespeichert und verwiesen', async () => {
+  const w = world(); const { T } = await migrated(w, [conc('c1')]);
+  // Älterer Deploy hat c5 eingebettet; die neue App lädt das Dokument: c5 im Cache, ohne Verweis → wie eine neue Änderung behandeln
+  const A = tab(w, 'N', CS.memPending('test'), { ...JSON.parse(w.server.doc), labConcepts: [conc('c5')] }); A.base = w.server.etag;
+  await A.mgr.init(A.state); A.mgr.observe(A.state);
+  await until(() => A.mgr.entries.get('c5') && A.mgr.entries.get('c5').phase === 'objekt'); await A.saveDoc();
+  assert.equal(w.store()['ce/c5.json'], JSON.stringify(conc('c5'))); const d = JSON.parse(w.server.doc); assert.ok(d.labConceptRefs.c5 && !('labConcepts' in d)); void T;
+});
+
 await t('Laden bei Bedarf: Prüfsumme und Status geprüft; beschädigtes/ausgeschlossenes Objekt wird nicht als Konzept angezeigt', async () => {
   const w = world(); const { T: A } = await migrated(w, [conc('c1'), conc('c2')]);
   const B = tab(w, 'B', CS.memPending('test'), JSON.parse(w.server.doc)); assert.ok(!B.state.labConcepts);

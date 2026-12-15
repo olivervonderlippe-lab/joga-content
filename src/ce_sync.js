@@ -211,6 +211,7 @@ const CS = (() => {
     const r = await deps.api('GET', 'action=list'); if (r.status !== 200) return { ok: false, error: 'Objektliste nicht abrufbar' };
     // Nur mit stark konsistenter Liste prüfen; sonst kein Protokolleintrag und keine Reparatur (veraltete Liste meldet sonst fälschlich „fehlend“)
     if (!r.data || r.data.consistency !== 'strong') return { ok: false, error: 'Objektliste nicht stark konsistent – Index-Prüfung ausgesetzt' };
+    if (r.data.complete === false) return { ok: false, error: 'Objektliste unvollständig (' + (r.data.unreadable || '?') + ' ohne Metadaten) – Index-Prüfung ausgesetzt' };
     const p = plan(state, r.data.items || [], { now: deps.now(), pendingIds: new Set([...mgr.entries.keys()]) });
     const done = [], failed = [];
     for (const id of p.update.concat(p.adopt)) {
@@ -223,9 +224,14 @@ const CS = (() => {
         labConceptIndex: CE.upsertIndex(s.labConceptIndex, c) }));
       done.push(id);
     }
-    const entry = { at: deps.now(), trigger: opts.trigger || 'manuell', updated: p.update.filter(x => done.includes(x)), adopted: p.adopt.filter(x => done.includes(x)), failed, missing: p.missing, inactive: p.inactive.length, orphanInactive: p.orphanInactive.length, fresh: p.fresh.length, ok: p.ok };
-    const changed = done.length || failed.length || p.missing.length;
-    if (changed || opts.trigger === 'manuell') deps.update(s => ({ ...s, ceStore: { ...(s.ceStore || {}), repairs: [entry, ...(((s.ceStore || {}).repairs) || [])].slice(0, 20) } }));
+    const entry = { at: deps.now(), trigger: opts.trigger || 'manuell', updated: p.update.filter(x => done.includes(x)), adopted: p.adopt.filter(x => done.includes(x)), failed, missing: p.missing, inactive: p.inactive.length, orphanInactive: p.orphanInactive.length, fresh: p.fresh.length, ok: p.ok, consistency: 'strong' };
+    // Frühere Einträge ohne stark konsistente Liste (vor der Korrektur), die „fehlend“ meldeten: nicht löschen, sondern als nachweislich
+    // falsch kennzeichnen, wenn alle damals gemeldeten Objekte jetzt (stark konsistent gelistet) aktiv vorhanden sind.
+    const present = new Set((r.data.items || []).filter(o => o.state === 'active').map(o => o.id));
+    const stale = (((state.ceStore || {}).repairs) || []).filter(x => !x.consistency && !x.invalid && (x.missing || []).length && x.missing.every(id => present.has(id)));
+    const note = 'Nachweislich falscher Befund: Die Objektliste war damals nicht stark konsistent (Netlify-Zwischenspeicher, bis zu 60 s alt). Alle gemeldeten Objekte waren vorhanden; bestätigt durch stark konsistente Prüfung am ' + deps.now() + '.';
+    const changed = done.length || failed.length || p.missing.length || stale.length;
+    if (changed || opts.trigger === 'manuell') deps.update(s => ({ ...s, ceStore: { ...(s.ceStore || {}), repairs: [entry, ...(((s.ceStore || {}).repairs) || []).map(x => stale.some(y => y.at === x.at) ? { ...x, invalid: true, note } : x)].slice(0, 20) } }));
     return { ok: !failed.length && !p.missing.length, plan: p, entry };
   }
 

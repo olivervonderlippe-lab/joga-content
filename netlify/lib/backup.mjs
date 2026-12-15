@@ -195,7 +195,10 @@ export async function snapshot(dstore, { attempts = MAX_SNAP_ATTEMPTS } = {}) {
       manifest.push({ key, id, rev: o.meta.rev, refRev: ref.rev || 0, refSha: ref.sha || null, bytes: byteLen(o.raw), sha256: sha, status, included: true });
     }
     // Aktive Objekte ohne Verweis (Konzept gespeichert, Index noch nicht bestätigt) gehören zum Bestand: mitsichern, Index wird später repariert
-    if (isObjectsDoc(doc)) for (const m of await listConcepts(dstore)) { if (refs[m.id] || m.state !== 'active') continue;
+    let all = [];
+    if (isObjectsDoc(doc)) { try { all = await listConcepts(dstore); } catch (e) { all = []; all.complete = false; all.unreadable = '?'; problems.push('Objektliste nicht abrufbar: ' + (e && e.message || e)); } }
+    if (all.complete === false && all.unreadable !== '?') problems.push('Objektliste unvollständig (' + all.unreadable + ' ohne Metadaten)');
+    for (const m of all) { if (refs[m.id] || m.state !== 'active') continue;
       const o = await getConcept(dstore, m.id); if (!o || o.meta.state !== 'active') continue; const sha = ceSha(o.raw), key = keyOf(m.id);
       if (o.meta.sha && sha !== o.meta.sha) { problems.push('beschädigt: ' + m.id); continue; }
       objects[key] = { raw: o.raw, sha256: sha, bytes: byteLen(o.raw), rev: o.meta.rev, state: 'active' };

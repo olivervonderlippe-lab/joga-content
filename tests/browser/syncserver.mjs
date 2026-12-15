@@ -72,6 +72,11 @@ http.createServer(async (req, res) => {
     data['joga-content-test']['lock.json'] = JSON.stringify({ id, kind: 'restore', at, until: new Date(Date.now() - 15 * 60000).toISOString() }); meta['joga-content-test']['lock.json'] = { etag: '"l' + (++n) + '"', metadata: {} };
     data['joga-content-test']['restore-journal.json'] = JSON.stringify({ id, state: 'committing', at, env: 'test', source: 'Test', preRestore: pre, objects: [], before: { docEtag: 'x', objects: {} } }); meta['joga-content-test']['restore-journal.json'] = { etag: '"j' + (++n) + '"', metadata: {} };
     res.end('ok'); return; }
+  if (u.pathname === '/__olddeploy') { // älteren Deploy (vor S1) simulieren: schreibt state.json direkt, mit eingebettetem Lauf, ohne Schreiberkennung
+    const st = data['joga-content-test'], mt = meta['joga-content-test']; const doc = JSON.parse(st['state.json']); const c = JSON.parse(st[Object.keys(st).find(k => k.startsWith('ce/'))]);
+    const alt = { ...c, id: 'ce-altdeploy1', created: new Date().toISOString() }; doc.labConcepts = [alt];
+    st['state.json'] = JSON.stringify(doc); mt['state.json'] = { etag: '"alt' + (++n) + '"', metadata: { rev: (mt['state.json'].metadata.rev || 0) + 1, savedAt: new Date().toISOString(), client: 'alter Deploy' } };
+    res.end('ok'); return; }
   if (u.pathname === '/api/ce') { let b = ''; for await (const c of req) b += c;
     if (ceFail === 'down') { res.statusCode = 502; res.end('{"error":"Testserver: nicht erreichbar"}'); return; }
     if (ceFail === '423' && req.method !== 'GET') { res.statusCode = 423; res.setHeader('content-type', 'application/json'); res.end('{"error":"Wiederherstellung läuft (Test)","code":"locked-restore"}'); return; }

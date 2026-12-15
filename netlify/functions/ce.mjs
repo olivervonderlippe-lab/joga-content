@@ -29,7 +29,7 @@ export function makeCeHandler(getStore, opts = {}) {
     }
     // Metadaten aller Konzept-Objekte (ohne Inhalt): Grundlage für Index-Prüfung und Speicheranzeige
     if (req.method === 'GET' && action === 'list') {
-      try { const items = await listConcepts(store); return json({ env, items, count: items.length, bytes: items.reduce((n, x) => n + (x.bytes || 0), 0), consistency: 'strong' }, 200, env); }
+      try { const items = await listConcepts(store); return json({ env, items, count: items.length, bytes: items.reduce((n, x) => n + (x.bytes || 0), 0), consistency: 'strong', complete: items.complete !== false, unreadable: items.unreadable || 0 }, 200, env); }
       catch (e) { return json({ error: 'Liste nicht abrufbar: ' + (e && e.message || e), code: 'list-failed' }, 502, env); }
     }
     // Speichergrößen: Konzept-Objekte und Backups gemessen (Metadaten), Aufträge gezählt; deren Größe wird geschätzt (nicht gelesen)
@@ -40,7 +40,7 @@ export function makeCeHandler(getStore, opts = {}) {
       try { const bs = getStore(storeName(BK_BASE, env)); const { blobs } = await bs.list({ prefix: 'backups/' }); let bytes = 0, unknown = 0;
         for (const b of blobs) { const m = await bs.getMetadata(b.key); const fb = m && m.metadata && +m.metadata.fileBytes; if (fb) bytes += fb; else unknown++; }
         out.measured.backups = { count: blobs.length, bytes, withoutSize: unknown }; } catch (e) { out.measured.backups = { error: String(e && e.message || e) }; }
-      try { const js = getStore(storeName(LAB_BASE, env)); const { blobs } = await js.list({ prefix: 'job/' }); out.estimated.jobs = { count: blobs.length, bytesPerJob: 20 * 1024, bytes: blobs.length * 20 * 1024, method: 'Anzahl gezählt, Größe geschätzt (ca. 20 KB je Auftrag aus den gemessenen Ausgabe-Token der Abnahmen)' }; }
+      try { const js = getStore(storeName(LAB_BASE, env), { strong: true }); const { blobs } = await js.list({ prefix: 'job/' }); out.estimated.jobs = { count: blobs.length, bytesPerJob: 20 * 1024, bytes: blobs.length * 20 * 1024, method: 'Anzahl gezählt, Größe geschätzt (ca. 20 KB je Auftrag aus den gemessenen Ausgabe-Token der Abnahmen)' }; }
       catch (e) { out.estimated.jobs = { error: String(e && e.message || e) }; }
       return json(out, 200, env);
     }

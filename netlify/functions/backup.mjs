@@ -146,7 +146,7 @@ export function makeBackupHandler(getStore, opts = {}) {
       if (!base) return deny(428, 'base-missing', 'Basisstand fehlt');
       const before = await dstore.getWithMetadata(KEY, STRONG);
       // Speicherarchitektur S1: Sperre, Vorab-Sicherung, Zwischenablage, Abschluss; v1 und v2 auf demselben Weg (v1 = ohne Konzept-Objekte)
-      const r = await restoreStaged({ dstore, bstore, v, base, env, now: clock, app: appInfo(context), sourceLabel: v.head.id || s.from, fail: opts.fail });
+      const r = await restoreStaged({ dstore, bstore, v, base, env, now: clock, app: appInfo(context), sourceLabel: v.head.id || s.from, fail: opts.fail, settleMs: opts.settleMs });
       if (!r.ok) return deny(r.status, r.code, r.error, { ...(r.server ? { server: r.server } : {}), ...(r.preRestore ? { preRestore: r.preRestore } : {}), ...(r.journal ? { journal: { id: r.journal.id, state: r.journal.state } } : {}) });
       const log = await appendLog(bstore, { ...logBase, result: 'ok', restored: v.head.id || s.from, checksum: v.head.checksum, counts: v.head.counts, formatVersion: v.head.formatVersion, objects: r.objects, excluded: r.excluded, before: before ? metaOf(before) : null, after: { etag: r.etag, rev: r.rev, savedAt: r.savedAt }, preRestore: r.preRestore, restoreId: r.restoreId });
       if (!log.ok) await setStatus(bstore, { lastAutoError: { at: r.savedAt, kind: 'restore-log', error: log.error } });

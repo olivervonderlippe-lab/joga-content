@@ -293,9 +293,12 @@ function eventualBlobs() {
   const base = mem(), frozen = {}; const calls = [];
   const blobStore = (arg) => { const name = typeof arg === 'string' ? arg : arg.name, strong = typeof arg === 'object' && arg.consistency === 'strong'; calls.push(name + (strong ? ':strong' : ':eventual'));
     const st = base.getStore(name); if (strong) return st;
-    const snap = () => (frozen[name] = frozen[name] || { keys: Object.keys(base.data[name] || {}), meta: JSON.parse(JSON.stringify(base.meta[name] || {})) });
+    const snap = () => (frozen[name] = frozen[name] || { keys: Object.keys(base.data[name] || {}), data: { ...(base.data[name] || {}) }, meta: JSON.parse(JSON.stringify(base.meta[name] || {})) });
+    const strongCall = (o) => o && o.consistency === 'strong';
     return { ...st, list: async ({ prefix = '' } = {}) => ({ blobs: snap().keys.filter(k => k.startsWith(prefix)).map(k => ({ key: k, etag: snap().meta[k].etag })), directories: [] }),
-      getMetadata: async (k, o) => (o && o.consistency === 'strong') ? st.getMetadata(k) : (snap().meta[k] ? { ...snap().meta[k] } : null) }; };
+      getMetadata: async (k, o) => strongCall(o) ? st.getMetadata(k) : (snap().meta[k] ? { ...snap().meta[k] } : null),
+      get: async (k, o) => strongCall(o) ? st.get(k) : (k in snap().data ? snap().data[k] : null),
+      getWithMetadata: async (k, o) => strongCall(o) ? st.getWithMetadata(k) : (k in snap().data ? { data: snap().data[k], ...snap().meta[k] } : null) }; };
   return { blobStore, base, calls };
 }
 await t('Korrektur: Attrappe bildet den Fehler nach (ohne starke Konsistenz meldet die Liste 0 statt 2 Objekte)', async () => {
@@ -328,6 +331,78 @@ await t('Korrektur: Wiederherstellung und Backup sehen ein gerade geschriebenes 
   const g = await getDoc(s, PREVIEW, c); const r = await (await bk(s, PREVIEW, c, 'action=restore&key=' + encodeURIComponent(b.key), { method: 'POST', headers: { ...ADM, 'x-joga-base-etag': g.etag } })).json();
   assert.deepEqual(r.excluded, ['k9'], 'nicht enthaltenes Objekt sofort erkannt und ausgeschlossen');
   assert.equal(e.base.meta['joga-content-test']['ce/k9.json'].metadata.state, 'excluded');
+});
+
+await t('Korrektur: Sperre auch für einen Store ohne starke Konsistenz sofort sichtbar (Sperre/Protokoll werden je Aufruf stark gelesen)', async () => {
+  const e = eventualBlobs(); const weak = e.blobStore('joga-content-test'); await weak.get('lock.json'); // Zwischenspeicher „vor der Sperre“
+  await acquireLock(e.blobStore({ name: 'joga-content-test', consistency: 'strong' }), { kind: 'restore', id: 'rlate1', now: clockT });
+  assert.equal(await weak.get('lock.json'), null, 'Attrappe: normaler Lesezugriff sieht die Sperre noch nicht');
+  const g = await (await import('../netlify/lib/ce-store.mjs')).writeGuard(weak, clockT); assert.ok(g && g.code === 'locked-restore', 'Schreibschutz greift trotzdem');
+});
+await t('Objekt vorhanden, aber Liste liefert keine Metadaten (unvollständig): als unvollständig gemeldet; Backup inkonsistent; Wiederherstellung startet nicht; nichts geändert', async () => {
+  const s = mem(), c = ctx(); await seedObjects(s, ['k1', 'k2']);
+  const real = s.getStore; const broken = (name, o) => { const st = real(name, o); return name === TS ? { ...st, getMetadata: async (k, x) => (k === 'ce/k2.json' ? null : st.getMetadata(k, x)) } : st; };
+  const sb = { getStore: broken };
+  const l = await (await ceReq(sb, PREVIEW, c, 'action=list')).json(); assert.equal(l.complete, false); assert.equal(l.unreadable, 1);
+  const snap = await snapshot(broken(TS)); assert.equal(snap.complete, false); assert.ok(/unvollständig/.test(snap.reason));
+  const b = await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json(); assert.ok(b.complete);
+  const before = JSON.stringify(s.data[TS]); const g = await getDoc(s, PREVIEW, c);
+  const r = await B(sb)(new Request(PREVIEW + 'backup?action=restore&key=' + encodeURIComponent(b.key), { method: 'POST', headers: { ...H, ...ADM, 'x-joga-base-etag': g.etag } }), c);
+  const j = await r.json(); assert.equal(r.status, 503, JSON.stringify(j)); assert.equal(j.code, 'list-incomplete');
+  const after = JSON.parse(JSON.stringify(s.data[TS])); delete after['lock.json']; const bef = JSON.parse(before);
+  assert.deepEqual(Object.keys(after).filter(k => !k.startsWith('staging/')).sort(), Object.keys(bef).sort()); ['ce/k1.json', 'ce/k2.json', 'state.json'].forEach(k => assert.equal(after[k], bef[k]));
+  assert.ok(!s.data[TS]['lock.json'], 'Sperre freigegeben');
+});
+await t('Fehlgeschlagener Listenabruf: Liste 502 (kein leeres Ergebnis); Wiederherstellung bricht ohne Änderung ab; Backup nicht als vollständig gemeldet', async () => {
+  const s = mem(), c = ctx(); await seedObjects(s, ['k1']);
+  const b = await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json();
+  const real = s.getStore; const broken = (name, o) => { const st = real(name, o); return name === TS ? { ...st, list: async () => { throw new Error('502 vom Blob-Dienst'); } } : st; };
+  const sb = { getStore: broken };
+  const l = await ceReq(sb, PREVIEW, c, 'action=list'); assert.equal(l.status, 502);
+  const before = s.data[TS]['state.json'], k1 = s.data[TS]['ce/k1.json']; const g = await getDoc(s, PREVIEW, c);
+  const r = await B(sb)(new Request(PREVIEW + 'backup?action=restore&key=' + encodeURIComponent(b.key), { method: 'POST', headers: { ...H, ...ADM, 'x-joga-base-etag': g.etag } }), c);
+  assert.ok(r.status >= 500); assert.equal(s.data[TS]['state.json'], before); assert.equal(s.data[TS]['ce/k1.json'], k1); assert.ok(!s.data[TS]['lock.json']);
+  const cb = await B(sb)(new Request(PREVIEW + 'backup?action=create', { method: 'POST', headers: H }), c); const cj = await cb.json();
+  assert.ok(!(cj.ok && cj.complete), 'kein vollständiges Backup auf fehlgeschlagener Liste: ' + JSON.stringify(cj).slice(0, 120));
+});
+await t('Paralleler Schreibvorgang während der Wiederherstellung (nach der Vorab-Sicherung): erkannt, 409, zurückgenommen, die neue Fassung bleibt erhalten', async () => {
+  const { s, c, b } = await v2Setup(); let late = null;
+  // Nachzügler: Schreibvorgang, der die Sperrprüfung vor dem Setzen der Sperre passiert hat, landet erst in der Zwischenablage-Phase
+  const fail = async (phase, key) => { if (phase === 'stage' && !late) { late = 1; const st = s.getStore(TS); const m = s.meta[TS]['ce/k2.json'];
+    await putConcept(st, { id: 'k2', raw: JSON.stringify(conc('k2', { nachzuegler: 1 })), base: m.etag, wid: 'w-late-k2', now: clockT }); } };
+  const r = await restore(s, c, b.key, {}, { fail: (p, k) => { if (p === 'stage' && !late) { late = 1; s.data[TS]['ce/k2.json'] = JSON.stringify(conc('k2', { nachzuegler: 1 })); s.meta[TS]['ce/k2.json'].etag = '"nachzuegler"'; } } });
+  const j = await r.json(); assert.equal(r.status, 409, JSON.stringify(j)); assert.equal(j.code, 'conflict');
+  assert.ok(/nachzuegler/.test(s.data[TS]['ce/k2.json']), 'nicht überschrieben'); assert.ok(!s.data[TS][LOCK_KEY]); void fail;
+});
+await t('Neues Objekt während der Wiederherstellung angelegt: nicht stillschweigend ausgeschlossen, sondern 409 und Rücknahme', async () => {
+  const { s, c, b } = await v2Setup(); let made = false;
+  const r = await restore(s, c, b.key, {}, { fail: (p) => { if (p === 'doc' && !made) { made = true; s.data[TS]['ce/k8.json'] = JSON.stringify(conc('k8')); s.meta[TS]['ce/k8.json'] = { etag: '"neu8"', metadata: { id: 'k8', rev: 1, state: 'active', wid: 'w-neu-k8' } }; } } });
+  const j = await r.json(); assert.equal(r.status, 409, JSON.stringify(j)); assert.equal(s.meta[TS]['ce/k8.json'].metadata.state, 'active', 'neues Objekt aktiv geblieben');
+  assert.equal(s.meta[TS]['ce/k3.json'].metadata.state, 'active', 'nichts ausgeschlossen (zurückgenommen)'); assert.ok(!s.data[TS][LOCK_KEY]);
+});
+await t('Schreibvorgang läuft beim Setzen der Sperre noch: kommt im Wartefenster an, ist in der Vorab-Sicherung enthalten, nichts geht verloren', async () => {
+  const { s, c, b } = await v2Setup(); const st = s.getStore(TS); const origSet = st.set; let fired = false;
+  // Sobald die Sperre gesetzt ist, landet ein zuvor zugelassener Schreibvorgang (Sperrprüfung bereits passiert) 100 ms später
+  s.fail[TS] = (k) => { if (k === 'lock.json' && !fired) { fired = true; setTimeout(() => { putConcept(st, { id: 'k2', raw: JSON.stringify(conc('k2', { inflight: 1 })), base: s.meta[TS]['ce/k2.json'].etag, wid: 'w-inflight-1', now: clockT }); }, 100); } return false; };
+  const r = await restore(s, c, b.key, {}, { settleMs: 600 }); const j = await r.json(); s.fail[TS] = null; void origSet;
+  assert.equal(r.status, 200, JSON.stringify(j)); const pre = JSON.parse(s.data[TB][j.preRestore]);
+  assert.ok(/inflight/.test(pre.objects['ce/k2.json'].raw), 'Nachzügler in der Vorab-Sicherung enthalten (verlustfrei wiederherstellbar)');
+});
+await t('Ausgeschlossene Objekte: Wiederherstellung einer Sicherung ohne sie lässt sie ausgeschlossen; weder Speichern noch Markieren reaktiviert', async () => {
+  const { s, c, b } = await v2Setup(); assert.equal((await restore(s, c, b.key)).status, 200); assert.equal(s.meta[TS]['ce/k3.json'].metadata.state, 'excluded');
+  const b2 = await (await bk(s, PREVIEW, c, 'action=create', { method: 'POST' })).json(); assert.equal((await restore(s, c, b2.key)).status, 200);
+  assert.equal(s.meta[TS]['ce/k3.json'].metadata.state, 'excluded', 'bleibt ausgeschlossen');
+  const m = s.meta[TS]['ce/k3.json']; assert.equal((await putObj(s, c, 'k3', conc('k3', { x: 1 }), m.etag, 'w-react-01')).status, 409);
+  assert.equal((await ceReq(s, PREVIEW, c, 'action=mark&id=k3', { method: 'POST', body: '{"state":"active"}', headers: { 'x-joga-base-etag': m.etag, 'x-joga-wid': 'w-react-02' } })).status, 409);
+});
+await t('Schutz gegen ältere Deploys: neue Schreibvorgänge tragen die Schreiberkennung; ein Schreibvorgang ohne sie wird beim Laden als „alt“ gemeldet', async () => {
+  const s = mem(), c = ctx(); const refs = await seedObjects(s, ['k1']); let g = await D(s)(new Request(PREVIEW + 'data', { headers: H }), c);
+  assert.equal(g.headers.get('x-joga-writer'), 'alt', 'ohne Kennung (wie ein älterer Deploy)');
+  const p = await putDoc(s, PREVIEW, c, JSON.stringify(docObj(refs)), g.headers.get('x-joga-etag'), 4); assert.equal(p.status, 200);
+  g = await D(s)(new Request(PREVIEW + 'data', { headers: H }), c); assert.equal(g.headers.get('x-joga-writer'), 's1');
+  // Älterer Deploy schreibt direkt (seine Function kennt weder Sperre noch Kennung) – Kennung verschwindet
+  await s.getStore(TS).set('state.json', JSON.stringify({ ...docObj(refs), labConcepts: [conc('alt1')] }), { metadata: { rev: 9 } });
+  g = await D(s)(new Request(PREVIEW + 'data', { headers: H }), c); assert.equal(g.headers.get('x-joga-writer'), 'alt');
 });
 
 console.log(pass + ' Speicher-S1-Servertests bestanden');

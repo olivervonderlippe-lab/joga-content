@@ -92,7 +92,7 @@ const api = {
   // Laden liefert Daten plus Serverkennung (ETag, Revision). Netzwerkfehler und Serverfehler werden unterschieden.
   async load() { let r; try { r = await fetch('/api/data', { headers: this.headers(), cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
     this.env = r.headers.get('x-joga-data') || this.env; if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw await httpErr(r, 'Laden fehlgeschlagen');
-    const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text) }; },
+    const text = await r.text(); return { raw: text, data: JSON.parse(text), etag: r.headers.get('x-joga-etag') || 'none', rev: +(r.headers.get('x-joga-rev') || 0), savedAt: r.headers.get('x-joga-saved-at') || null, bytes: SYNC.utf8(text), writer: r.headers.get('x-joga-writer') || null }; },
   async meta() { const r = await fetch('/api/data?action=meta', { headers: this.headers(), cache: 'no-store' }); if (r.status === 401) throw new Error('PIN'); if (!r.ok) throw apiErr('server', 'Messung fehlgeschlagen (' + r.status + ')'); return r.json(); },
   // Backups (Schritt C + D1). Admin-PIN nur für Löschen und Wiederherstellen, je Anfrage.
   async bk(q, init = {}) { let r; try { r = await fetch('/api/backup?' + q, { ...init, headers: { ...this.headers(), ...(init.headers || {}) }, cache: 'no-store' }); } catch (e) { throw apiErr('offline', 'Keine Verbindung'); }
@@ -7032,8 +7032,14 @@ function App() {
     catch (e) { pend = CS.memPending(api.env); pend.unavailable = String(e.message || e); }
     ce.current = { mgr: null, pending: pend, mode: 'objects', env: api.env };
     const mgr = CS.manager(ceDeps()); ce.current.mgr = mgr; ceBus.mgr = mgr; ceBus.deps = ceDeps;
-    (stateRef.current && (stateRef.current.labConcepts || []).forEach(c => mgr.seen(c)));
-    mgr.init(stateRef.current || st).then(() => CS.repair(ceDeps(), mgr, stateRef.current, { trigger: 'Start' })).then(async r => { if (CS.retentionPlan(stateRef.current).length) { const x = await CS.retention(ceDeps(), mgr, stateRef.current); if (x.removed.length || x.skipped.length) mgr.note('Aufbewahrung: ' + x.removed.length + ' ältere Läufe verdichtet' + (x.skipped.length ? ', übersprungen: ' + x.skipped.join(', ') : '')); } return r; })
+    // Nur Läufe mit Verweis gelten als bekannt. Läufe ohne Verweis im geladenen Dokument kann im Objektmodus nur ein älterer Deploy
+    // (vor S1) eingebettet haben: Sie werden nicht verworfen, sondern wie neue Änderungen lokal gesichert und als Objekte gespeichert.
+    const cur0 = st || stateRef.current; // Zustand dieses Renders (stateRef kann hier noch den vorherigen Stand halten)
+    const refsNow = CS.refsOf(cur0); const foreign = (cur0.labConcepts || []).filter(c => !refsNow[c.id]);
+    (cur0.labConcepts || []).filter(c => refsNow[c.id]).forEach(c => mgr.seen(c));
+    if (foreign.length) mgr.note('Von einem älteren Deploy eingebettete Konzeptläufe gefunden und übernommen: ' + foreign.map(c => c.id).join(', '));
+    mgr.init(cur0).then(() => { if (foreign.length) mgr.observe(stateRef.current || cur0); })
+      .then(() => CS.repair(ceDeps(), mgr, stateRef.current, { trigger: 'Start' })).then(async r => { if (CS.retentionPlan(stateRef.current).length) { const x = await CS.retention(ceDeps(), mgr, stateRef.current); if (x.removed.length || x.skipped.length) mgr.note('Aufbewahrung: ' + x.removed.length + ' ältere Läufe verdichtet' + (x.skipped.length ? ', übersprungen: ' + x.skipped.join(', ') : '')); } return r; })
       .then(r => { if (r && r.plan) mgr.note('Index geprüft: ' + r.plan.ok + ' passend' + (r.entry.updated.length + r.entry.adopted.length ? ', ' + (r.entry.updated.length + r.entry.adopted.length) + ' repariert' : '') + (r.plan.missing.length ? ', ' + r.plan.missing.length + ' fehlend' : '')); })
       .catch(e => mgr.note('Start der Konzeptprüfung fehlgeschlagen: ' + e.message));
   };
@@ -7059,7 +7065,10 @@ function App() {
       if (dec.use === 'local') { pending.current = true; setState(migrateState({ ...emptyState(), ...local.state })); setSync('ausstehend'); info({ loadNote: dec.why, error: null, conflict: null }); }
       else if (dec.use === 'conflict') { pending.current = true; blocked.current = 'konflikt'; setState(migrateState({ ...emptyState(), ...local.state })); setSync('konflikt');
         info({ conflict: { server: { etag: r.etag, rev: r.rev, savedAt: r.savedAt }, localBase: local.base, localRev: local.rev, localAt: local.at, atLoad: true }, loadNote: dec.why }); }
-      else { pending.current = false; const st = migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()); setState(st); setSync('gespeichert'); info({ savedAt: r.savedAt, error: null, conflict: null, loadNote: dec.note || null, serverBytes: r.bytes }); writeLocal(st, false); }
+      else { pending.current = false; const st = migrateState(r.data && r.data.reels ? { ...emptyState(), ...r.data } : emptyState()); setState(st); setSync('gespeichert');
+        // Schutz gegen ältere Deploys: Im Objektmodus schreibt nur S1-Code (Server lehnt eingebettete Läufe ab). Hat ein älterer Deploy gespeichert, wird das hier sichtbar gemeldet.
+        const foreignNote = CS.isObjects(st) && (r.writer === 'alt' || (st.labConcepts || []).length) ? 'Achtung: Zuletzt hat ein älterer Deploy ohne Speicherarchitektur S1 gespeichert' + ((st.labConcepts || []).length ? '. ' + st.labConcepts.length + ' dort eingebettete Konzeptläufe werden als Objekte übernommen.' : '.') + ' Ältere Previews bitte nicht verwenden.' : null;
+        info({ savedAt: r.savedAt, error: null, conflict: null, loadNote: foreignNote || dec.note || null, serverBytes: r.bytes, foreignWriter: !!foreignNote }); writeLocal(st, false); }
     } catch (e) {
       if (e.message === 'PIN') { setNeedPin(true); setSync('PIN'); return; }
       // Server nicht erreichbar: lokale Kopie verwenden. Ungespeicherte Änderungen bleiben markiert und werden später auf ihrem Basisstand gespeichert.

@@ -59,9 +59,12 @@ export async function getConcept(store, id) { const e = await store.getWithMetad
 export async function headConcept(store, id) { const e = await store.getMetadata(keyOf(id), STRONG); return e ? metaOf(e) : null; }
 export async function listConcepts(store) {
   const { blobs } = await store.list({ prefix: CE_PREFIX });
-  const out = [];
-  for (const b of blobs) { const id = idOfKey(b.key); if (!id) continue; const m = await store.getMetadata(b.key, STRONG); if (m) out.push({ key: b.key, ...metaOf(m), id: metaOf(m).id || id }); }
-  return out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const out = []; let unreadable = 0;
+  for (const b of blobs) { const id = idOfKey(b.key); if (!id) continue; const m = await store.getMetadata(b.key, STRONG); if (m) out.push({ key: b.key, ...metaOf(m), id: metaOf(m).id || id }); else unreadable++; }
+  out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  // Unvollständig, wenn gelistete Objekte keine Metadaten liefern: Aufrufer dürfen darauf weder reparieren, ausschließen noch löschen
+  out.unreadable = unreadable; out.complete = unreadable === 0;
+  return out;
 }
 // Bedingtes Schreiben mit Wiederholungsschutz. base: 'none' (neu) oder ETag. wid: Schreib-ID des Clients (für denselben Speichervorgang stabil).
 export async function putConcept(store, { id, raw, base, wid, client, now = new Date(), state = 'active', reason = null }) {

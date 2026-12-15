@@ -136,6 +136,14 @@ async def main():
         ok('Unterbrochene Wiederherstellung: Hinweis, Speichern gesperrt', await until(A, count_is(A,'[data-ce-restore-notice]')) and 'unterbrochen' in await A.locator('[data-ce-restore-notice]').inner_text())
         await A.locator('[data-ce-restore-notice] button', has_text='zurücksetzen').click(); await admin(A)
         ok('   zurückgesetzt mit Admin-PIN, Sperre aufgehoben', await until(A, nolock(A), 20))
+        # ---------- Älterer Deploy schreibt (ohne S1): erkannt, Lauf übernommen, nichts verloren ----------
+        await wait_status(A,'gespeichert'); await A.request.get(B+'/__olddeploy'); await A.reload(); await A.wait_for_timeout(2500)
+        if not await A.locator('[data-sync-banner], .syncbar').count(): await A.locator('[data-sync]').click()
+        ok('Älterer Deploy: Warnung beim Laden', 'älterer Deploy' in await A.locator('body').inner_text())
+        async def adopted():
+            d=await srvdoc(A); return 'ce-altdeploy1' in d.get('labConceptRefs',{}) and 'labConcepts' not in d
+        ok('   eingebetteter Lauf als Objekt übernommen und verwiesen, Dokument wieder ohne eingebettete Läufe', await until(A, adopted, 30))
+        ok('   Schreiberkennung wieder S1', (await A.request.get(B+'/api/data', headers=H)).headers.get('x-joga-writer')=='s1')
         # ---------- Laufender Lauf im Objektmodus: Schließen, Fortsetzen ohne neuen KI-Auftrag ----------
         await A.request.get(B+'/__cestub?mode=ok&delay=4000'); await tolab(A)
         await A.locator('[data-ce-starts] button', has_text='EIGENE IDEE').click(); await A.locator('[data-ce-text]').fill('Fortsetzungsprobe Objektmodus'); await A.locator('[data-ce-go] button').click()
@@ -154,11 +162,11 @@ async def main():
         # ---------- Rückweg und Export ----------
         await A.reload(); await A.wait_for_timeout(2500); await panel(A)
         async with A.expect_download() as dl: await A.locator('[data-ce-export]').click()
-        ex=json.loads(open(await (await dl.value).path()).read()); ok('Vollständiger Export: Dokument + alle Objekte', ex['mode']=='objects' and len(ex['objects'])==3 and 'labConcepts' not in ex['doc'])
+        ex=json.loads(open(await (await dl.value).path()).read()); ok('Vollständiger Export: Dokument + alle Objekte', ex['mode']=='objects' and len(ex['objects'])==4 and 'labConcepts' not in ex['doc'])
         cur=await objs(A, True)
         await A.locator('[data-ce-unmigrate]').click(); await until(A, contains(A,'[data-ce-msg]','Zurückgestellt','Nicht'), 30)
         await wait_status(A,'gespeichert'); d=await srvdoc(A)
-        ok('Rückweg: wieder eingebettet, Inhalte identisch mit den Objekten, Objekte bleiben', d['ceStore']['mode']=='embedded' and {x['id']: x for x in d['labConcepts']}=={k[3:-5]: json.loads(v['raw']) for k,v in cur.items() if k.startswith('ce/')} and len([k for k in await objs(A) if k.startswith('ce/')])==3)
+        ok('Rückweg: wieder eingebettet, Inhalte identisch mit den Objekten, Objekte bleiben', d['ceStore']['mode']=='embedded' and {x['id']: x for x in d['labConcepts']}=={k[3:-5]: json.loads(v['raw']) for k,v in cur.items() if k.startswith('ce/')} and len([k for k in await objs(A) if k.startswith('ce/')])==4)
         ok('Keine Seitenfehler', not errs, errs[:3])
         await b.close()
     print('ERGEBNIS', sum(R), '/', len(R))

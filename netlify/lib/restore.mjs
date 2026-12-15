@@ -35,14 +35,19 @@ async function commit(dstore, j, target, now, fail) {
     const id = idOfKey(key), x = target.objects[key], wid = 'restore:' + rid + ':' + id;
     const cur = await dstore.getMetadata(key, STRONG), cm = cur ? objMeta(cur) : null;
     if (cm && cm.wid === wid) { wrote[key] = { etag: cm.etag, created: !!(j.before.objects[key] == null) }; return; }
+    // Nur auf genau den Stand der Vorab-Sicherung schreiben: ein Schreibvorgang, der vor dem Setzen der Sperre begonnen hat und erst danach
+    // ankam, würde sonst unbemerkt überschrieben (und fehlte in der Vorab-Sicherung). Abweichung = gleichzeitige Änderung → Rücknahme, 409.
+    if ((cm ? cm.etag : null) !== (j.before.objects[key] || null) && !(cm && String(cm.wid || '').startsWith('rollback:' + rid + ':'))) throw conc('Objekt ' + key + ' seit der Vorab-Sicherung geändert');
     const metadata = { id, rev: (cm ? cm.rev : 0) + 1, sha: x.sha256, bytes: byteLen(x.raw), wid, prevSha: cm ? cm.sha : null, savedAt: now.toISOString(), client: 'Wiederherstellung ' + (target.id || ''), state: 'active', reason: 'wiederhergestellt aus ' + (target.id || 'Sicherung') };
     const w = await dstore.set(key, x.raw, { metadata, ...(cm ? { onlyIfMatch: cm.etag } : { onlyIfNew: true }) });
     if (!w || !w.modified) throw conc('Objekt ' + key + ' gleichzeitig geändert');
     wrote[key] = { etag: w.etag, created: !cm };
   });
   // Nicht zum Ziel gehörende aktive Objekte: als ausgeschlossen markieren (Inhalt bleibt, keine Löschung)
-  const excl = [];
-  for (const o of await listConcepts(dstore)) { const key = keyOf(o.id); if (target.objects[key] || o.state !== 'active') continue;
+  const excl = []; const all = await listConcepts(dstore);
+  if (all.complete === false) throw new Error('Objektliste unvollständig (' + all.unreadable + ' ohne Metadaten) – kein Ausschluss auf unsicherer Grundlage');
+  for (const o of all) { const key = keyOf(o.id); if (target.objects[key] || o.state !== 'active') continue;
+    if (o.wid !== 'restore:' + rid + ':x:' + o.id && !String(o.wid || '').startsWith('rollback:' + rid + ':') && o.etag !== (j.before.objects[key] || null)) throw conc('Objekt ' + key + ' seit der Vorab-Sicherung geändert oder neu');
     if (fail) fail('exclude', key);
     const wid = 'restore:' + rid + ':x:' + o.id; if (o.wid === wid) { excl.push(o.id); continue; }
     const e = await dstore.getWithMetadata(key, STRONG); if (!e) continue;
@@ -51,13 +56,18 @@ async function commit(dstore, j, target, now, fail) {
     excl.push(o.id); wrote['x:' + key] = { etag: w.etag, excluded: true, prev: m }; }
   j.wrote = wrote; j.excluded = excl;
   if (fail) fail('doc');
+  // Nachprüfung unmittelbar vor dem Dokument: kein aktives Objekt außerhalb des Ziels darf neu hinzugekommen sein
+  const again = await listConcepts(dstore);
+  if (again.complete === false) throw new Error('Objektliste unvollständig – Abschluss abgebrochen');
+  const extra = again.filter(o => o.state === 'active' && !target.objects[keyOf(o.id)]);
+  if (extra.length) throw conc('Objekte während der Wiederherstellung neu angelegt: ' + extra.map(o => o.id).join(', '));
   // Dokument zuletzt, bedingt auf den beim Sperren gelesenen Stand
   const cur = await dstore.getWithMetadata(DOC_KEY, STRONG);
   const mine = cur && (cur.metadata || {}).restoreId === rid;
   if (!mine) {
     if ((cur ? cur.etag : 'none') !== j.before.docEtag) throw conc('Dokument gleichzeitig geändert');
     const rev = (cur ? metaDoc(cur).rev : 0) + 1, savedAt = now.toISOString();
-    const w = await dstore.set(DOC_KEY, target.raw, { metadata: { rev, savedAt, bytes: byteLen(target.raw), client: 'Wiederherstellung ' + (target.id || ''), restoreId: rid }, ...(cur ? { onlyIfMatch: cur.etag } : { onlyIfNew: true }) });
+    const w = await dstore.set(DOC_KEY, target.raw, { metadata: { rev, savedAt, bytes: byteLen(target.raw), client: 'Wiederherstellung ' + (target.id || ''), restoreId: rid, schema: 's1' }, ...(cur ? { onlyIfMatch: cur.etag } : { onlyIfNew: true }) });
     if (!w || !w.modified) throw conc('Dokument gleichzeitig geändert');
     j.after = { etag: w.etag, rev, savedAt };
   } else j.after = { etag: cur.etag, rev: metaDoc(cur).rev, savedAt: (cur.metadata || {}).savedAt };
@@ -76,22 +86,31 @@ async function rollback(dstore, j, prior, now) {
 }
 
 // Wiederherstellung. v = Ergebnis von verifyBackup (geprüft), base = ETag aus der Vorschau.
-export async function restoreStaged({ dstore, bstore, v, base, env, now = () => new Date(), app, sourceLabel, fail }) {
+export const SETTLE_MS = 1500;
+export async function restoreStaged({ dstore, bstore, v, base, env, now = () => new Date(), app, sourceLabel, fail, settleMs = SETTLE_MS }) {
   const rid = 'r' + newId(), t0 = now();
   const lk = await acquireLock(dstore, { kind: 'restore', id: rid, now: t0 });
   if (!lk.ok) return { status: 423, code: 'locked-restore', error: 'Es läuft bereits eine Wiederherstellung oder sie wurde unterbrochen.', lock: lk.lock || null };
   let j = null, prior = null;
   try {
+    // Kurz warten: Schreibvorgänge, die die Sperrprüfung unmittelbar vor dem Setzen der Sperre passiert haben, kommen jetzt an
+    // und landen damit in der Vorab-Sicherung. Spätere Nachzügler erkennt der Abschluss am ETag (siehe commit).
+    if (settleMs > 0) await new Promise(r => setTimeout(r, settleMs));
     const cur = await dstore.getWithMetadata(DOC_KEY, STRONG), curTag = cur ? cur.etag : 'none';
     if (base !== curTag) { await releaseLock(dstore, rid); return { status: 409, code: 'conflict', error: 'Der aktuelle Stand wurde seit der Vorschau geändert. Bitte neu prüfen.', server: cur ? metaDoc(cur) : null }; }
     // Vorab-Sicherung des aktuellen Stands (unter Sperre: konsistent). Ohne geprüfte Sicherung keine Wiederherstellung.
     let pre = null; prior = { objects: {} };
     if (cur) {
+      // Objektliste zuerst vollständig prüfen: unvollständige oder fehlgeschlagene Liste = keine Wiederherstellung (nichts geändert)
+      const all0 = await listConcepts(dstore);
+      if (all0.complete === false) { await releaseLock(dstore, rid); return { status: 503, code: 'list-incomplete', error: 'Objektliste unvollständig – keine Wiederherstellung auf unsicherer Grundlage. Bitte erneut versuchen.' }; }
       const snap = await snapshot(dstore);
       pre = await backupEntry(bstore, cur, { env, kind: 'pre-restore', now: now(), app, note: 'vor Wiederherstellung von ' + (sourceLabel || ''), dstore, snap }).catch(e => ({ ok: false, error: String(e && e.message || e) }));
       if (!pre.ok) { await releaseLock(dstore, rid); return { status: 500, code: 'backup-failed', error: 'Vorab-Sicherung fehlgeschlagen, deshalb keine Wiederherstellung: ' + pre.error }; }
       // Vorab-Stand aller Objekte (auch nicht verwiesener) für die Rücknahme im Arbeitsspeicher
-      for (const o of await listConcepts(dstore)) { const e = await dstore.getWithMetadata(keyOf(o.id), STRONG); if (e) prior.objects[keyOf(o.id)] = { raw: e.data, state: objMeta(e).state, etag: e.etag }; }
+      const all = await listConcepts(dstore);
+      if (all.complete === false) { await releaseLock(dstore, rid); return { status: 503, code: 'list-incomplete', error: 'Objektliste unvollständig – keine Wiederherstellung auf unsicherer Grundlage. Bitte erneut versuchen.' }; }
+      for (const o of all) { const e = await dstore.getWithMetadata(keyOf(o.id), STRONG); if (e) prior.objects[keyOf(o.id)] = { raw: e.data, state: objMeta(e).state, etag: e.etag }; }
     }
     const target = targetOf(v);
     j = { id: rid, state: 'staging', at: t0.toISOString(), env, source: sourceLabel || target.id, preRestore: pre ? pre.key : null, objects: Object.keys(target.objects),
@@ -131,7 +150,9 @@ export async function resetRestore({ dstore, bstore, now = () => new Date() }) {
   const text = await bstore.get(j.preRestore, STRONG); const v = verifyBackup(text || '', { dataVersion: DATA_VERSION });
   if (!v.ok) return { status: 422, code: 'invalid', error: 'Vorab-Sicherung nicht verwendbar: ' + v.errors.join('; ') };
   const cur = await dstore.getWithMetadata(DOC_KEY, STRONG);
-  const j2 = { id: j.id + 'z', before: { docEtag: cur ? cur.etag : 'none', objects: {} } };
+  // Unter der weiterhin gehaltenen Sperre ist der aktuelle Stand die Bezugsgröße (niemand sonst darf schreiben)
+  const all = await listConcepts(dstore); if (all.complete === false) return { status: 503, code: 'list-incomplete', error: 'Objektliste unvollständig – bitte erneut versuchen.' };
+  const j2 = { id: j.id + 'z', before: { docEtag: cur ? cur.etag : 'none', objects: Object.fromEntries(all.map(o => [keyOf(o.id), o.etag])) } };
   try { await commit(dstore, j2, targetOf(v), now()); } catch (e) { return { status: 500, code: 'reset-failed', error: 'Zurücksetzen nicht möglich: ' + (e && e.message || e) }; }
   j.state = 'rolled-back'; j.note = 'Auf den Vorab-Stand ' + j.preRestore + ' zurückgesetzt'; j.resetAt = now().toISOString(); await writeJournal(dstore, j);
   await cleanup(dstore, j.id, { objects: Object.fromEntries((j.objects || []).map(k => [k, 1])) }); await releaseLock(dstore, j.id);
