@@ -6549,13 +6549,13 @@ function AnalyseView({ state, update, ui, setUi, gotoContent }) {
   );
 }
 
-/* ---- Bibliothek (Utility, kein Haupttab): Hooks und Moves ---- */
+/* ---- Bibliothek (Utility, kein Haupttab): Hooks, Moves und Mini-Routinen ---- */
 function BibliothekView({ state, update, sub, setSub, hookCtx, setHookCtx, onClose }) {
   return (
     <section>
       <header className="head"><h1>Bibliothek</h1><Btn small onClick={onClose}>Schließen</Btn></header>
-      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag></div>
-      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : <Library state={state} update={update} />}
+      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag><Tag on={sub === 'mini'} onClick={() => setSub('mini')}>Mini-Routinen</Tag></div>
+      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : sub === 'mini' ? <MiniRoutinen /> : <Library state={state} update={update} />}
     </section>
   );
 }
@@ -6988,7 +6988,7 @@ function PinGate({ onDone }) {
 function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
-  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
+  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves' | 'mini'
   const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'ce-surprise' | 'gen' | 'pruefen'
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',
