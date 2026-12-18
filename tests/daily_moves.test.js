@@ -19,8 +19,24 @@ t('jede Routine: 5 Bewegungen mit Anleitung, Hook, Bildangabe, Endcard, Caption 
     r.moves.forEach((m, i) => { assert.strictEqual(m.n, i + 1); assert.ok(m.title && m.how && m.sec > 0, r.name + ' ' + m.title); });
     assert.ok(r.hook && r.setup && r.end && r.caption && r.group, r.name);
     assert.ok(r.caption.includes('DAILY MOVES Nr. ' + r.nr) && r.caption.includes('Einfach bewegen. Jeden Tag.') && r.caption.includes('#nichtyoga'), r.name);
-    assert.ok(DM.fullSec(r) >= 300 && DM.fullSec(r) <= 600, r.name);
+    assert.strictEqual(DM.fullSec(r), 300, r.name);
+    assert.ok(r.moves.every(m => m.sec === 60) && r.sec === 60, r.name);
   });
+});
+t('Zeit einheitlich: alle 50 Routinen 5 Minuten, je Bewegung 60 Sekunden, zweiter Durchgang 10 Minuten, keine Sonderfälle', () => {
+  assert.ok(DM.BASE.every(r => DM.fullSec(r) === 300 && r.moves.length === 5));
+  assert.strictEqual(DM.mmss(DM.fullSec(DM.BASE[0]) * 2), '10:00');
+  assert.ok(DM.scriptText(DM.BASE[28]).includes('5:00 Min., je Bewegung 60 s; optional zweiter Durchgang: 10:00 Min.'));
+  assert.ok(!/\b90 s\b|90 Sek/.test(JSON.stringify(DM.BASE)));
+  const s0 = DM.addRoutine(DM.emptyState(), { name: 'X', moves: [{ title: 'A', how: 'a', sec: 90 }], sec: 90 });
+  assert.strictEqual(s0.extra[0].moves[0].sec, 60); assert.strictEqual(s0.extra[0].sec, 60);
+});
+t('Anleitungen: Seitenwechsel und Zeiten eindeutig, keine Atemzug-Zählung, kein Fachjargon in Bodenbewegungen', () => {
+  const txt = JSON.stringify(DM.BASE);
+  assert.ok(!/Atemzüge|Atemzug/.test(txt));
+  assert.ok(!/Seitenwechsel\.|Seitenwechsel\b(?! nach jeder Wiederholung)/.test(txt));
+  ['Katze-Kuh', 'Sphinx', 'Kobra', 'Happy Baby', 'Schmetterling', 'Käfer', '90/90', 'Tischposition', 'Vierfüßler Welle'].forEach(w => assert.ok(!DM.BASE.filter(r => r.pos === 'Boden').some(r => r.moves.some(m => m.title.includes(w))), w));
+  assert.ok(!/heilt|Heilung|garantiert|Schmerzen? weg|therapie/i.test(txt));
 });
 t('Drehskripte sind individuell: Hooks und Captions eindeutig, keine Platzhalter oder Bildquellen', () => {
   assert.strictEqual(new Set(DM.BASE.map(r => r.hook)).size, 50);

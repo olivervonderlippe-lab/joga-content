@@ -47,7 +47,7 @@ function DailyMoves({ state, update }) {
                   <p className="meta">Format: {DM.FORMAT}</p>
                   <p>Bild: {r.setup}</p>
                   <p><b>Hook (0–{DM.HOOK_SEC} Sek., On-Screen-Text):</b> {r.hook}</p>
-                  <h3>Ablauf Full Follow Along ({DM.mmss(DM.fullSec(r))} Min.)</h3>
+                  <h3>Ablauf Full Follow Along ({DM.mmss(DM.fullSec(r))} Min., optional zweiter Durchgang: {DM.mmss(DM.fullSec(r) * 2)} Min.)</h3>
                   <ol className="dm-steps">
                     {r.moves.map(m => <li key={m.n}><b>{m.n}. {m.title}</b> <span className="meta">({m.sec} Sek.)</span><div>{m.how}</div>{m.easier && <div className="meta">Leichter: {m.easier}</div>}</li>)}
                   </ol>

@@ -53,6 +53,7 @@ Fotos: `stills/still-NN.jpg` (1080 × 1920) und `stills/thumb-NN.jpg`.
 
 Bibliothek → **DAILY MOVES** (Unterzeile „Einfach bewegen. Jeden Tag.“, Absender JOGA, Welt MOVES): Serie mit 50 Routinen, je fünf Bewegungen. Nr. 1–40 stehend (Namen und Bewegungen aus der Vorgabe), Nr. 41–50 am Boden.
 - Jede Routine hat eine fortlaufende Seriennummer, ein kompaktes Drehskript (Format, Bild, Hook, Ablauf mit Anleitung und leichterer Variante, Reel-Schnitt, Endcard, Hinweis, Caption) und einen Produktionsstatus: Offen, Gedreht, Veröffentlicht.
+- **Zeit:** jede Routine 5 Bewegungen × 60 Sekunden = 5 Minuten, optional zweiter Durchgang = 10 Minuten. Keine Sonderfälle, auch bei Zusatzroutinen (`DM.addRoutine` setzt immer 60 Sekunden).
 - Anleitungen, Hooks, Drehskripte und Captions sind Entwürfe zur Prüfung. Die Bewegungen sind noch keine durchchoreografierten Flows.
 - Daten in `src/daily_moves.js`, Ansicht in `src/daily_view.jsx`, Styles `.dm-*` in `src/input.css`, Test in `tests/daily_moves.test.js`.
 - **Status** liegt im bestehenden App-Zustand unter `dailyMoves = { v, status: { [Routinen-ID]: { s, at } }, extra: [] }` und läuft damit durch dieselbe Speicherung, Synchronisation und Sicherung wie alles andere. Offen wird nicht gespeichert.
