@@ -49,10 +49,12 @@ Fotos: `stills/still-NN.jpg` (1080 × 1920) und `stills/thumb-NN.jpg`.
 - Sprüche erscheinen in Produktion nur, wenn der Format-Filter auf „Spruch“ steht; der Zufallsgenerator ignoriert sie.
 - Import: `sprueche-001-100.json` über Produktion → ÜBERSICHT → Import. Neue Fotos: `stills/still-NN.jpg` + `thumb-NN.jpg` ablegen und `STILLS` in `src/app.jsx` ergänzen.
 
-## Mini-Routinen (Bibliothek)
+## DAILY MOVES (Bibliothek)
 
-Bibliothek → **Mini-Routinen**: zehn Bewegungsroutinen im Stehen (Arbeitstitel „JOGA. MOVE ANYWHERE.“), je fünf Bewegungen, 5 Minuten, optional bis 10. Keine Geräte, keine Matte, keine Wand, keine Sprünge.
-- Reine Referenzansicht (nur lesen), Filter nach Ziel (z. B. „Runterkommen“), Prinzipien und Sicherheitshinweis aufklappbar.
-- Daten in `src/mini_routines.js`, Ansicht in `src/mini_view.jsx`, Test in `tests/mini_routines.test.js`.
-- Kein Teil des Content-Zustands: keine Änderung an Speicher, Backup, Server, Movement Engine oder Content Engine (Engine-Versionen unverändert).
-- Serien- und Routinennamen sind Arbeitsnamen. Stand: Grundgerüste, noch nicht durchchoreografiert.
+Bibliothek → **DAILY MOVES** (Unterzeile „Einfach bewegen. Jeden Tag.“, Absender JOGA, Welt MOVES): Serie mit 50 Routinen, je fünf Bewegungen. Nr. 1–40 stehend (Namen und Bewegungen aus der Vorgabe), Nr. 41–50 am Boden.
+- Jede Routine hat eine fortlaufende Seriennummer, ein kompaktes Drehskript (Format, Bild, Hook, Ablauf mit Anleitung und leichterer Variante, Reel-Schnitt, Endcard, Hinweis, Caption) und einen Produktionsstatus: Offen, Gedreht, Veröffentlicht.
+- Anleitungen, Hooks, Drehskripte und Captions sind Entwürfe zur Prüfung. Die Bewegungen sind noch keine durchchoreografierten Flows.
+- Daten in `src/daily_moves.js`, Ansicht in `src/daily_view.jsx`, Styles `.dm-*` in `src/input.css`, Test in `tests/daily_moves.test.js`.
+- **Status** liegt im bestehenden App-Zustand unter `dailyMoves = { v, status: { [Routinen-ID]: { s, at } }, extra: [] }` und läuft damit durch dieselbe Speicherung, Synchronisation und Sicherung wie alles andere. Offen wird nicht gespeichert.
+- **Weitere Routinen:** als Eintrag in `dailyMoves.extra` (Schema wie in `DM.BASE`, Nr. ab 51, `DM.addRoutine` vergibt die nächste Nummer) oder fest in `src/daily_moves.js` ergänzen. Die Ansicht, der Status und die Filter ändern sich dafür nicht.
+- Keine Änderung an Movement Engine, Content Engine, Server, Backup-Code und bestehenden Content-Formaten.

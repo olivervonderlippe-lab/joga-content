@@ -267,3 +267,17 @@ details.sheet summary { cursor: pointer; color: var(--muted); font-size: 14px; f
 .wk-manu { font-size: 14px; line-height: 1.45; min-height: 220px; }
 .wk-dec { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
 .wk-cmp p { margin: 2px 0 0; } .wk-who { font-size: 12px; font-weight: 650; color: var(--muted); }
+
+/* DAILY MOVES (Bibliothek): Karte mit Kopfzeile als Button, Drehskript, Statusanzeige */
+.dm-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.dm-card.open { border-color: var(--border); }
+.dm-top { display: flex; width: 100%; gap: 8px; justify-content: space-between; align-items: flex-start; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 10px 12px; cursor: pointer; min-height: var(--touch); }
+.dm-badge { flex: none; border: 1px solid var(--border); border-radius: var(--r); padding: 2px 8px; font: 600 12px/1.4 var(--font); color: var(--text); }
+.dm-badge.s-Gedreht { background: var(--info-bg); }
+.dm-badge.s-Veröffentlicht { background: var(--ok-bg); }
+.dm-body { padding: 0 12px 12px; }
+.dm-body h3 { margin: 12px 0 4px; }
+.dm-body p { margin: 4px 0; }
+.dm-steps { list-style: none; padding: 0; margin: 4px 0; }
+.dm-steps li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.dm-caption { white-space: pre-wrap; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 14px; margin: 4px 0; }
