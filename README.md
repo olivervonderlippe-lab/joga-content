@@ -48,3 +48,11 @@ Fotos: `stills/still-NN.jpg` (1080 × 1920) und `stills/thumb-NN.jpg`.
 - Ich-Sprüche (`tile.ich`) kommen erst nach Freigabe (`tile.freigabe`, Häkchen im Spruch-Editor) in die Verlosung.
 - Sprüche erscheinen in Produktion nur, wenn der Format-Filter auf „Spruch“ steht; der Zufallsgenerator ignoriert sie.
 - Import: `sprueche-001-100.json` über Produktion → ÜBERSICHT → Import. Neue Fotos: `stills/still-NN.jpg` + `thumb-NN.jpg` ablegen und `STILLS` in `src/app.jsx` ergänzen.
+
+## Mini-Routinen (Bibliothek)
+
+Bibliothek → **Mini-Routinen**: zehn Bewegungsroutinen im Stehen (Arbeitstitel „JOGA. MOVE ANYWHERE.“), je fünf Bewegungen, 5 Minuten, optional bis 10. Keine Geräte, keine Matte, keine Wand, keine Sprünge.
+- Reine Referenzansicht (nur lesen), Filter nach Ziel (z. B. „Runterkommen“), Prinzipien und Sicherheitshinweis aufklappbar.
+- Daten in `src/mini_routines.js`, Ansicht in `src/mini_view.jsx`, Test in `tests/mini_routines.test.js`.
+- Kein Teil des Content-Zustands: keine Änderung an Speicher, Backup, Server, Movement Engine oder Content Engine (Engine-Versionen unverändert).
+- Serien- und Routinennamen sind Arbeitsnamen. Stand: Grundgerüste, noch nicht durchchoreografiert.
