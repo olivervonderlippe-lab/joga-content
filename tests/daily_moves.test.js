@@ -18,7 +18,7 @@ t('jede Routine: 5 Bewegungen mit Anleitung, Hook, Bildangabe, Endcard, Caption 
     assert.strictEqual(r.moves.length, 5, r.name);
     r.moves.forEach((m, i) => { assert.strictEqual(m.n, i + 1); assert.ok(m.title && m.how && m.sec > 0, r.name + ' ' + m.title); });
     assert.ok(r.hook && r.setup && r.end && r.caption && r.group, r.name);
-    assert.ok(r.caption.includes('DAILY MOVES Nr. ' + r.nr) && r.caption.includes('Einfach bewegen. Jeden Tag.') && r.caption.includes('#nichtyoga'), r.name);
+    assert.ok(r.caption.includes('DAILY MOVES ' + String(r.nr).padStart(3, '0')) && r.caption.includes('Einfach bewegen. Jeden Tag.') && r.caption.includes('#nichtyoga'), r.name);
     assert.strictEqual(DM.fullSec(r), 300, r.name);
     assert.ok(r.moves.every(m => m.sec === 60) && r.sec === 60, r.name);
   });
@@ -26,17 +26,76 @@ t('jede Routine: 5 Bewegungen mit Anleitung, Hook, Bildangabe, Endcard, Caption 
 t('Zeit einheitlich: alle 50 Routinen 5 Minuten, je Bewegung 60 Sekunden, zweiter Durchgang 10 Minuten, keine Sonderfälle', () => {
   assert.ok(DM.BASE.every(r => DM.fullSec(r) === 300 && r.moves.length === 5));
   assert.strictEqual(DM.mmss(DM.fullSec(DM.BASE[0]) * 2), '10:00');
-  assert.ok(DM.scriptText(DM.BASE[28]).includes('5:00 Min., je Bewegung 60 s; optional zweiter Durchgang: 10:00 Min.'));
+  assert.ok(DM.scriptText(DM.BASE[28]).includes('5:00 Min., je Bewegung 60 Sek.; optional zweiter Durchgang: 10:00 Min.'));
   assert.ok(!/\b90 s\b|90 Sek/.test(JSON.stringify(DM.BASE)));
   const s0 = DM.addRoutine(DM.emptyState(), { name: 'X', moves: [{ title: 'A', how: 'a', sec: 90 }], sec: 90 });
   assert.strictEqual(s0.extra[0].moves[0].sec, 60); assert.strictEqual(s0.extra[0].sec, 60);
 });
 t('Anleitungen: Seitenwechsel und Zeiten eindeutig, keine Atemzug-Zählung, kein Fachjargon in Bodenbewegungen', () => {
-  const txt = JSON.stringify(DM.BASE);
+  const txt = JSON.stringify(DM.BASE.map(r => [r.hook, r.caption, r.moves.map(m => [m.title, m.how, m.easier])]));
   assert.ok(!/Atemzüge|Atemzug/.test(txt));
   assert.ok(!/Seitenwechsel\.|Seitenwechsel\b(?! nach jeder Wiederholung)/.test(txt));
   ['Katze-Kuh', 'Sphinx', 'Kobra', 'Happy Baby', 'Schmetterling', 'Käfer', '90/90', 'Tischposition', 'Vierfüßler Welle'].forEach(w => assert.ok(!DM.BASE.filter(r => r.pos === 'Boden').some(r => r.moves.some(m => m.title.includes(w))), w));
   assert.ok(!/heilt|Heilung|garantiert|Schmerzen? weg|therapie/i.test(txt));
+});
+t('Seriennummern dreistellig (001–050) in Caption, Skript und Ansicht-Helfer', () => {
+  assert.strictEqual(DM.nr3(1), '001'); assert.strictEqual(DM.nr3(50), '050');
+  DM.BASE.forEach(r => { assert.ok(DM.scriptText(r).startsWith('DAILY MOVES ' + DM.nr3(r.nr) + ' · ')); assert.ok(!/DAILY MOVES Nr\./.test(r.caption + DM.scriptText(r)), r.name); });
+  const v = require('fs').readFileSync(__dirname + '/../src/daily_view.jsx', 'utf8');
+  assert.ok(v.includes('DM.nr3(r.nr)') && !v.includes('Nr. {r.nr}'));
+});
+t('Einheitliches Reel-Schema: 00–03 Hook und Serienkennung, 5 × 8 s Bewegung mit Einblendung „Name · 60 SEK.“, 43–46 Endcard', () => {
+  DM.BASE.forEach(r => {
+    const p = DM.reelPlan(r);
+    assert.deepStrictEqual(J(p.map(x => x.fenster)), ['00–03 Sek.', '03–11 Sek.', '11–19 Sek.', '19–27 Sek.', '27–35 Sek.', '35–43 Sek.', '43–46 Sek.'], r.name);
+    assert.ok(p[0].text.includes(r.hook) && p[0].text.includes('DAILY MOVES ' + DM.nr3(r.nr)), r.name);
+    r.moves.forEach((m, i) => { assert.strictEqual(m.ein, m.title + ' · 60 SEK.'); assert.ok(p[i + 1].text.includes('„' + m.title + ' · 60 SEK.“'), r.name + ' ' + m.title); });
+    assert.ok(p[6].text === DM.ENDCARD.join(' / '), r.name);
+  });
+});
+t('Einheitliche Endcard in allen 50 Routinen und im Skript', () => {
+  assert.deepStrictEqual(J(DM.ENDCARD), ['DAILY MOVES.', '5 Moves. 5 Minuten.', 'Einfach bewegen. Jeden Tag.', 'JOGA. Bewegende Momente.']);
+  DM.BASE.forEach(r => { assert.strictEqual(r.end, DM.ENDCARD.join('\n')); assert.ok(DM.scriptText(r).includes('Endcard (einheitlich):\n' + r.end), r.name); });
+});
+t('Redaktion: kein „Folg mir“, keine belehrenden Formulierungen, drei Serien-Hashtags, Drehort als unverbindlicher Vorschlag', () => {
+  DM.BASE.forEach(r => {
+    assert.ok(!/Folg mir/.test(r.caption + DM.scriptText(r)), r.name);
+    assert.ok(r.caption.includes('#nichtyoga #joga #dailymoves') && (r.caption.match(/#/g) || []).length === 3, r.name);
+    assert.ok(/Drehort \(unverbindlicher Vorschlag\): /.test(r.setup), r.name);
+    assert.ok(!/Ort: /.test(r.setup), r.name);
+  });
+  const txt = DM.BASE.map(r => r.hook + ' ' + r.caption).join(' ');
+  ['Ausrede', 'Schwäche', 'Üb es', 'musst', 'solltest', 'faul', 'Disziplin'].forEach(w => assert.ok(!txt.includes(w), w));
+});
+t('Seitenwechsel: jede einseitige Bewegung hat einen eindeutigen Wechsel, im Reel und im Full Follow Along', () => {
+  const KEYS = /abwechselnd|Abwechselnd|im Wechsel|Seitenwechsel|wechselt jedes Mal|pro Seite|pro Bein|Seite wechseln|Fuß wechseln|andere Bein vorn|je Richtung|30 Sekunden (vorwärts|rückwärts|rechts herum)/;
+  const KEIN_WECHSEL = ['Beckenkippen', 'Becken kippen', 'Armschwingen', 'Klatschen', 'Rücken mobilisieren', 'Rücken rund und hohl', 'Beine greifen und wiegen', 'Beckenkippen im Atemtakt'];
+  const seen = new Set();
+  DM.BASE.forEach(r => r.moves.forEach(m => {
+    if (seen.has(m.title)) return; seen.add(m.title);
+    if (KEYS.test(m.how) && !KEIN_WECHSEL.includes(m.title)) assert.ok(m.wechsel, 'Wechsel fehlt: ' + r.nr + ' ' + m.title);
+  }));
+  const vs = DM.BASE[21].moves.find(m => m.title === 'Versetzter Stand');
+  assert.strictEqual(vs.wechsel.wann, 'nach 30 SEK.');
+  assert.ok(DM.scriptText(DM.BASE[21]).includes('Seitenwechsel nach 30 SEK. (bei 1:30)'));
+  assert.ok(DM.reelPlan(DM.BASE[21])[2].text.includes('Seitenwechsel nach 4 SEK. einblenden'));
+  assert.ok(DM.scriptText(DM.BASE[0]).includes('Seitenwechsel nach jeder Wiederholung'));
+});
+t('Positionswechsel: keine versteckten Übergangszeiten, Hinweis im Skript, Bodenroutinen mit höchstens drei Lagen', () => {
+  DM.BASE.forEach(r => assert.ok(DM.scriptText(r).includes('Positionswechsel gehören zu den 60 Sekunden, es gibt keine zusätzlichen Übergangszeiten.'), r.name));
+  assert.ok(!/Übergangszeit(?! )/.test(JSON.stringify(DM.BASE.map(r => r.moves.map(m => m.how)))));
+});
+t('Fachliche Korrekturen: Nr. 45 Gesäßroutine, Nr. 49 Pilates, Dosierung in 29, 37, 43, 44, 48, 49, 50, exakt 40 + 10', () => {
+  assert.strictEqual(DM.BASE.filter(r => r.pos === 'Stehend').length, 40); assert.strictEqual(DM.BASE.filter(r => r.pos === 'Boden').length, 10);
+  const r45 = DM.BASE[44], r49 = DM.BASE[48];
+  assert.ok(/Gesäß/.test(r45.name) && /Beckenheben/.test(JSON.stringify(r45.moves)) && /Muschel/.test(JSON.stringify(r45.moves)) && r45.pos === 'Boden');
+  assert.ok(/Pilates/.test(r49.name) && r49.pos === 'Boden' && /Pilates/.test(r49.caption));
+  [29, 37, 43, 44, 48, 49, 50].forEach(nr => DM.BASE[nr - 1].moves.forEach(m => assert.ok(/\d|Minute|Sekunde|Wiederholung|zweimal/.test(m.how), nr + ' ' + m.title + ': Dosierung fehlt')));
+  assert.ok(DM.BASE[28].moves.every(m => /Etwa 7 Wiederholungen|insgesamt etwa 7 Wiederholungen/.test(m.how)));
+  assert.ok(DM.BASE[36].moves.every(m => /7 Wiederholungen/.test(m.how)));
+  // Nr. 37 überschreibt nur die eigene Routine, andere Routinen mit gleichen Bewegungen bleiben unverändert
+  assert.notStrictEqual(DM.BASE[36].moves[1].how, DM.BASE[2].moves[0].how);
+  assert.strictEqual(DM.BASE[2].moves[0].how, DM.HOW['Rücken runden'][0]);
 });
 t('Drehskripte sind individuell: Hooks und Captions eindeutig, keine Platzhalter oder Bildquellen', () => {
   assert.strictEqual(new Set(DM.BASE.map(r => r.hook)).size, 50);

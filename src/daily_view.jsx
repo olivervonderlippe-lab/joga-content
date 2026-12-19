@@ -9,7 +9,7 @@ function DailyMoves({ state, update }) {
   const rows = DM.all(dm);
   const c = DM.counts(dm);
   const list = rows.filter(r => (group === 'Alle' || r.group === group) && (stat === 'Alle' || DM.statusOf(dm, r.id).s === stat)
-    && (!q || (r.name + ' ' + r.nr + ' ' + r.moves.map(m => m.title).join(' ')).toLowerCase().includes(q.toLowerCase())));
+    && (!q || (r.name + ' ' + r.nr + ' ' + DM.nr3(r.nr) + ' ' + r.moves.map(m => m.title).join(' ')).toLowerCase().includes(q.toLowerCase())));
   const setStatus = (id, s) => update(st => ({ ...st, dailyMoves: DM.setStatus(st.dailyMoves, id, s, todayISO()) }));
   const copy = async (r) => {
     const text = DM.scriptText(r);
@@ -32,7 +32,7 @@ function DailyMoves({ state, update }) {
             <li key={r.id} data-daily-routine={r.id} className={'dm-card' + (isOpen ? ' open' : '')}>
               <button type="button" className="dm-top" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.id)}>
                 <span>
-                  <span className="hook">{DM.SERIES} Nr. {r.nr} · {r.name}</span>
+                  <span className="hook">{DM.SERIES} {DM.nr3(r.nr)} · {r.name}</span>
                   <span className="meta" style={{ display: 'block' }}>{r.group} · {r.pos} · {r.moves.length} Bewegungen · {DM.mmss(DM.fullSec(r))} Min.</span>
                 </span>
                 <span className={'dm-badge s-' + st.s} data-daily-badge>{st.s}</span>
@@ -46,14 +46,17 @@ function DailyMoves({ state, update }) {
                   <h3>Drehskript</h3>
                   <p className="meta">Format: {DM.FORMAT}</p>
                   <p>Bild: {r.setup}</p>
-                  <p><b>Hook (0–{DM.HOOK_SEC} Sek., On-Screen-Text):</b> {r.hook}</p>
-                  <h3>Ablauf Full Follow Along ({DM.mmss(DM.fullSec(r))} Min., optional zweiter Durchgang: {DM.mmss(DM.fullSec(r) * 2)} Min.)</h3>
+                  <h3>Reel-Schema ({DM.reelSec(r)} Sek., für alle Routinen gleich)</h3>
+                  <ul className="dm-steps">
+                    {DM.reelPlan(r).map(x => <li key={x.fenster}><b>{x.fenster}</b> {x.titel}<div>{x.text}</div></li>)}
+                  </ul>
+                  <h3>Full Follow Along ({DM.mmss(DM.fullSec(r))} Min., optional zweiter Durchgang: {DM.mmss(DM.fullSec(r) * 2)} Min.)</h3>
                   <ol className="dm-steps">
-                    {r.moves.map(m => <li key={m.n}><b>{m.n}. {m.title}</b> <span className="meta">({m.sec} Sek.)</span><div>{m.how}</div>{m.easier && <div className="meta">Leichter: {m.easier}</div>}</li>)}
+                    {r.moves.map(m => <li key={m.n}><b>{m.n}. {m.title}</b> <span className="meta">({DM.mmss((m.n - 1) * m.sec)}–{DM.mmss(m.n * m.sec)})</span><div>Einblendung: „{m.ein}“{m.wechsel && <> · {DM.wechselText(m)}</>}</div><div>{m.how}</div>{m.easier && <div className="meta">Leichter: {m.easier}</div>}</li>)}
                   </ol>
-                  <p className="meta">Zeitangaben in der Anleitung sind Teile der Bewegungsdauer und werden bei Bedarf wiederholt.</p>
-                  <p><b>Reel-Schnitt (ca. {DM.reelSec(r)} Sek.):</b> Hook {DM.HOOK_SEC} Sek., je Bewegung {DM.REEL_MOVE_SEC} Sek., Endcard {DM.END_SEC} Sek.</p>
-                  <p><b>Endcard:</b> {r.end}</p>
+                  <p className="meta">Jede Bewegung läuft 60 Sekunden und wird in dieser Zeit wiederholt. Zeitangaben in der Anleitung sind Teile dieser 60 Sekunden. Positionswechsel gehören zu den 60 Sekunden, es gibt keine zusätzlichen Übergangszeiten.</p>
+                  <p><b>Endcard (einheitlich):</b></p>
+                  <div className="dm-caption">{r.end}</div>
                   {r.note && <p><b>Hinweis:</b> {r.note}</p>}
                   <p className="hint">{DM.SAFETY}</p>
                   <h3>Caption (Entwurf)</h3>

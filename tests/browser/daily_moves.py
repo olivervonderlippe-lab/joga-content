@@ -27,7 +27,7 @@ async def main():
         ok('Zähler: alle offen', 'Offen 50 · Gedreht 0 · Veröffentlicht 0' in await A.locator('[data-daily-counts]').inner_text())
         ok('Kopfzeile ist ein Button mit aria-expanded', await A.locator('[data-daily-routine=dm007] button.dm-top[aria-expanded="false"]').count()==1)
         await A.locator('[data-daily-routine=dm007] .dm-top').click()
-        ok('Aufklappen: 5 Bewegungen, Drehskript und Sicherheitshinweis sichtbar', await A.locator('[data-daily-routine=dm007] .dm-steps li').count()==5 and 'Drehskript' in await A.locator('[data-daily-routine=dm007]').inner_text() and 'Schwindel' in await A.locator('[data-daily-routine=dm007]').inner_text())
+        ok('Aufklappen: 5 Bewegungen, Drehskript und Sicherheitshinweis sichtbar', await A.locator('[data-daily-routine=dm007] ol.dm-steps li').count()==5 and await A.locator('[data-daily-routine=dm007] ul.dm-steps li').count()==7 and 'DAILY MOVES 007' in await A.locator('[data-daily-routine=dm007]').inner_text() and 'Drehskript' in await A.locator('[data-daily-routine=dm007]').inner_text() and 'Schwindel' in await A.locator('[data-daily-routine=dm007]').inner_text())
         await A.locator('[data-daily-routine=dm007] .dm-top').click()
         # Filter: Gruppe, Suche
         await A.locator('[data-daily-groups]').get_by_text('Am Boden').click(); ok('Filter „Am Boden“: 10 Routinen', await A.locator('[data-daily-routine]').count()==10)
