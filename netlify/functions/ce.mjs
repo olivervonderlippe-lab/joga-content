@@ -5,7 +5,8 @@ import { getStore as blobStore } from '@netlify/blobs';
 import { dataEnv, storeName } from '../lib/env.mjs';
 import { checkAuth } from '../lib/auth.mjs';
 import { storeFactory, BK_BASE } from '../lib/backup.mjs';
-import { getConcept, listConcepts, putConcept, markConcept, writeGuard, lockState, validId, CE_PREFIX, isObjectsDoc } from '../lib/ce-store.mjs';
+import { getConcept, listConcepts, putConcept, markConcept, writeGuard, lockState, validId, CE_PREFIX, isObjectsDoc, refsOf, sha256 } from '../lib/ce-store.mjs';
+import { buildJobReport } from '../lib/jobs.mjs';
 
 const BASE = 'joga-content', LAB_BASE = 'joga-lab';
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -34,15 +35,22 @@ export function makeCeHandler(getStore, opts = {}) {
     }
     // Speichergrößen: Konzept-Objekte und Backups gemessen (Metadaten), Aufträge gezählt; deren Größe wird geschätzt (nicht gelesen)
     if (req.method === 'GET' && action === 'sizes') {
-      const out = { env, measured: {}, estimated: {} };
+      const out = { env, measured: {} };
       try { const items = await listConcepts(store); const act = items.filter(x => x.state === 'active');
         out.measured.objects = { count: items.length, active: act.length, bytes: items.reduce((n, x) => n + (x.bytes || 0), 0), largest: items.reduce((m, x) => (x.bytes || 0) > (m ? m.bytes : -1) ? { id: x.id, bytes: x.bytes } : m, null) }; } catch (e) { out.measured.objects = { error: String(e && e.message || e) }; }
       try { const bs = getStore(storeName(BK_BASE, env)); const { blobs } = await bs.list({ prefix: 'backups/' }); let bytes = 0, unknown = 0;
         for (const b of blobs) { const m = await bs.getMetadata(b.key); const fb = m && m.metadata && +m.metadata.fileBytes; if (fb) bytes += fb; else unknown++; }
         out.measured.backups = { count: blobs.length, bytes, withoutSize: unknown }; } catch (e) { out.measured.backups = { error: String(e && e.message || e) }; }
-      try { const js = getStore(storeName(LAB_BASE, env), { strong: true }); const { blobs } = await js.list({ prefix: 'job/' }); out.estimated.jobs = { count: blobs.length, bytesPerJob: 20 * 1024, bytes: blobs.length * 20 * 1024, method: 'Anzahl gezählt, Größe geschätzt (ca. 20 KB je Auftrag aus den gemessenen Ausgabe-Token der Abnahmen)' }; }
-      catch (e) { out.estimated.jobs = { error: String(e && e.message || e) }; }
+      try { const js = getStore(storeName(LAB_BASE, env), { strong: true }); const { blobs } = await js.list({ prefix: 'job/' }); out.measured.jobs = { count: blobs.length, bytes: null, method: 'Anzahl gezählt; Größe wird im Probelauf „KI-Aufträge prüfen“ gemessen' }; }
+      catch (e) { out.measured.jobs = { error: String(e && e.message || e) }; }
       return json(out, 200, env);
+    }
+    // S2a: Probelauf zur Aufbewahrung der KI-Aufträge – nur lesend, nur in der eigenen Umgebung (TEST oder LIVE), keine Schreibzugriffe
+    if (req.method === 'GET' && action === 'jobs') {
+      try { const lab = getStore(storeName(LAB_BASE, env), { strong: true });
+        const r = await buildJobReport({ lab, data: store }, { listConcepts, getConcept, sha256, isObjectsDoc, refsOf }, { now: clock(), env });
+        return json(r, 200, env); }
+      catch (e) { return json({ error: 'Probelauf nicht möglich: ' + (e && e.message || e), code: 'jobs-failed' }, 502, env); }
     }
     if (req.method === 'GET') {
       if (!validId(id)) return json({ error: 'Ungültige Konzept-ID' }, 400, env);

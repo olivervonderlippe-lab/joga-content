@@ -281,7 +281,7 @@ await t('Speicheranzeige: Objekte und Backups gemessen, Aufträge gezählt und a
   const s = mem(), c = ctx(); await seedObjects(s, ['k1', 'k2']); s.getStore('joga-lab-test').set('job/x1', '{}');
   const b = await (await bk(s, PREVIEW, c, 'action=create&kind=pre-migration', { method: 'POST' })).json(); assert.ok(b.key.startsWith('backups/pre-migration/'));
   const z = await (await ceReq(s, PREVIEW, c, 'action=sizes')).json(); assert.equal(z.measured.objects.count, 2); assert.ok(z.measured.objects.bytes > 0); assert.equal(z.measured.backups.count, 1); assert.ok(z.measured.backups.bytes > 0);
-  assert.equal(z.estimated.jobs.count, 1); assert.ok(/geschätzt/.test(z.estimated.jobs.method));
+  assert.equal(z.measured.jobs.count, 1); assert.equal(z.measured.jobs.bytes, null); assert.equal(z.estimated, undefined);
   const it = (await (await bk(s, PREVIEW, c, 'action=list')).json()).backups[0]; assert.equal(it.deletable, false, 'nicht löschbar');
   assert.equal((await bk(s, PREVIEW, c, 'key=' + encodeURIComponent(b.key), { method: 'DELETE', headers: ADM })).status, 403);
 });
