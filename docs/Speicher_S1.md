@@ -1,6 +1,6 @@
 # Speicherarchitektur S1 – Konzept-Objekte der Content Engine
 
-Stand: 13.12.2026 · Branch `storage-s1` · nur TEST aktiv · Movement Engine `P1-d+2a866393` und `brain.mjs` unverändert ·
+Stand: 19.12.2026 · **S1 abgeschlossen, TEST und LIVE im Objektmodus** (siehe „Abschluss S1 – LIVE“) · ursprünglich Branch `storage-s1` · Movement Engine `P1-d+2a866393` und `brain.mjs` unverändert ·
 Content Engine `CE2-a+484e3e82` → `CE2-a+a2326cc9` (siehe „Versionswechsel“). Kreative Logik, Prompts und KI-Aufrufe unverändert.
 
 ## Ziel und Umfang
@@ -190,7 +190,7 @@ aktuell veröffentlichte Deploy lässt sich nicht löschen und ist ohnehin der n
   - 0 Konzept-Objekte, 3 Backups (keins seit dem Merge), 29 Aufträge.
 - **TEST-Endstand:** Objektmodus, 15 Objekte (908.198 B), Dokument 987.764 B (Rev. 131).
   Sicherung des Endstands: `backups/manual/2026-12-15T09-35-40-813Z-25d100.json` (v2, vollständig, geprüft).
-- **Nicht in S1:** LIVE-Aktivierung (gesonderte Freigabe), Aufbewahrung der KI-Aufträge (S2).
+- **Nicht in S1:** Aufbewahrung der KI-Aufträge (S2). Die LIVE-Aktivierung ist am 19.12.2026 erfolgt (siehe unten).
 
 ## Vorbereitung der LIVE-Freigabe (noch nicht ausgeführt)
 
@@ -253,3 +253,48 @@ Die Speicherumgebung hängt vom Deploy-Kontext und vom Code-Stand ab:
   1. „Zurück zur eingebetteten Speicherung“.
   2. `CE_OBJECTS_LIVE` entfernen und neu deployen.
   3. Notfalls die Sicherung von vor der Aktivierung über die LIVE-Wiederherstellung einspielen (bestehende Schutzregeln, eigener Schalter).
+
+## Bereinigung älterer Deploys (17.–18.12.2026)
+- Gelöscht über die Netlify-Oberfläche (API-DELETE liefert mit persönlichem Token 401), je Deploy geprüft: ID, Projekt `joga-content`
+  (nicht `joga-content-lab-studio`), Commit, Kontext, nicht veröffentlicht. Protokolle `loeschprotokoll_{A,B,C}_ui.json`.
+  - **Gruppe B:** 57 Deploys (31 Previews PR #1–#23, 26 Produktions-Deploys vor P0).
+  - **Gruppe A:** 80 Previews (PR #24–#48 und zwei frühe Stände von PR #49).
+  - **Gruppe C:** 29 Produktions-Deploys: 25 Merges PR #24–#48 und 4 Produktions-Deploys aus dem September 2026
+    (`206ab08`, `f8e65d4`, `0f8fbea`, `1b9979e`; je 2 Functions, schrieben gegen LIVE). Die vier September-Stände sind vorher als
+    Deploy-Dateien und Quellcode lokal archiviert (6 ZIP-Dateien, geprüft). `6b113c31` (`c7355cf`) war ein übersprungener Deploy ohne
+    Dateien und wurde nach gesonderter Prüfung einzeln gelöscht.
+  - Insgesamt 166 Deploys. Geschützt und erhalten: Produktion `4d22511`, `7d951c1`, `bb9f6cc`, Previews #49 (`8b1663e`), #50, #51 (2).
+- **Verifikation** mit `netlify_cleanup.mjs` 3.2/3.3 (nur lesend), je Gruppe „Alles wie erwartet“: Permalinks und Functions 404,
+  nicht mehr in der Deploy-Liste, Preview-Adressen weg bzw. auf geschützten Deploy, Produktion 200, veröffentlichter Deploy unverändert,
+  Abgleich mit der Freigabeliste. Netlify hält gelöschte Deploys als Datensatz vor: `GET /deploys/{id}` liefert 200 mit
+  `state: "deleted"` (Diagnose 17.12.); 3.2 wertet das als gelöscht, jeder andere Status bleibt Fehler.
+
+## Abschluss S1 – LIVE (19.12.2026)
+- **Vorher:** LIVE Rev. 3 (gespeichert 18.12., 20:26), eingebettet, 0 Konzeptläufe, 326 Pieces, 0,63 MB. Manuelle Sicherung
+  `manual/2026-12-19T16-25-27-646Z-3ece37` (Rev. 3), beim Anlegen und beim Download serverseitig geprüft. Referenz-Prüfsummen
+  (SHA-256) aller 31 Datenbereiche des Dokuments erfasst.
+- **Aktivierung:** Auto-Publishing gesperrt; `CE_OBJECTS_LIVE=1` nur im Kontext *Production* („All scopes“ – eine Beschränkung auf
+  Functions ist im Personal-Tarif nicht verfügbar; gelesen wird die Variable nur in `data.mjs` und `ce.mjs`). Genau ein
+  Produktions-Deploy `6b26b1f34634b55c92ba17fa` auf `main@4d22511` (geänderte Datei nur `build-info.mjs`, Zeitstempel `builtAt`),
+  nach Prüfung manuell veröffentlicht. Die App bot danach die LIVE-Umstellung an (`liveObjects: true`).
+- **Migration** 19.12.2026, 17:52: Bestätigung „LIVE UMSTELLEN“ durch Oliver. Sicherung „Vor Speicherumstellung“
+  `backups/pre-migration/2026-12-19T16-52-19-644Z-8936c7.json` (Rev. 3, geprüft). Ergebnis Rev. 4, Speicherart Konzept-Objekte,
+  0 Konzepte umgestellt (LIVE hatte keine).
+- **Prüfung nach Neuladen (Serverstand Rev. 4):** alle 31 Datenbereiche prüfsummengleich, darunter 326 Content-Pieces,
+  Stundenwerkstatt, Moves, Oli-Content, Kostenprotokoll. Neu nur `ceStore` (Modus `objects`), `labConceptIndex` (leer),
+  `labConceptRefs` (leer). Index 0, Objekte 0, keine ausstehenden Synchronisationen. v2-Sicherung
+  `manual/2026-12-19T16-53-50-296Z-d045f9` (Rev. 4, v2 mit 0 Konzept-Objekten, geprüft).
+- **Regulärer Speichertest in LIVE (ohne KI, ohne Konzepte):** Abhaken einer Produktionsaufgabe im Objektmodus gespeichert und vom
+  Server bestätigt (Rev. 5); Rücknahme versehentlich zunächst nicht gegriffen, danach im Piece-Editor korrigiert (Rev. 6).
+  Nachweis: Gegenüber Rev. 4 weicht ausschließlich `updated` des Pieces `sf-wintersonnenwende` ab (`2026-12-01` → `2026-12-19`, von
+  Oliver akzeptiert); mit dem alten Wert ergibt sich exakt die Prüfsumme von Rev. 4.
+- **Nicht in LIVE geprüft:** Operationen mit Konzept-Objekten (Anlegen, Zwei-Schritt-Speichern, Konflikt, Index-Reparatur, Rückweg
+  mit Objekten). Sie sind in TEST nachgewiesen (Abnahmen 13.–15.12., Browser-Tests `ce_storage.py`); in LIVE wurden bewusst keine
+  künstlichen Konzepte erzeugt. Das erste echte LIVE-Konzept ist der erste Praxisfall.
+- **Endstand:** LIVE Rev. 6, Objektmodus seit 19.12., 17:52. Abschließende v2-Sicherung `manual/2026-12-19T17-19-08-585Z-bbb210`
+  (Rev. 6, geprüft). Auto-Publishing wieder an, veröffentlicht `6b26b1f3` (`main@4d22511`). `CE_OBJECTS_LIVE=1` bleibt dauerhaft
+  für Production; `LIVE_RESTORE_ENABLED` bleibt aus. Netlify Personal, automatische Aufladung aus.
+- **Rückweg (falls nötig):** zuerst in der App „Zurück zur eingebetteten Speicherung“, erst danach ggf. einen älteren Deploy
+  veröffentlichen und `CE_OBJECTS_LIVE` entfernen; notfalls Wiederherstellung einer Sicherung (Live-Wiederherstellung gesondert
+  freischalten). Ältere S1-Deploys ohne Schalter (`6b2153cf`, `7d951c1`, `bb9f6cc`) beschädigen keine Daten; in `7d951c1`/`bb9f6cc`
+  lehnt `/api/ce` LIVE-Konzeptänderungen mit 403 ab.
