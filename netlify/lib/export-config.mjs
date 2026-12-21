@@ -2,7 +2,7 @@
 // Worker-Image ist per Digest gepinnt: Ein Worker-Update ändert die App nie still.
 const FLY_AMS = 1.038; // Regionsaufschlag Amsterdam (Fly-Preisseite, Stand Dez. 2026)
 export const EXPORT_CONFIG = {
-  workerImage: '', // registry.fly.io/joga-media-worker-test@sha256:… (nach dem ersten Image-Build eingetragen)
+  workerImage: 'registry.fly.io/joga-media-worker-test@sha256:ef50fd5bc41eb472b813adc97e5219d62f673b3498df3d088b97133b0d945eb5', // joga-media-worker@39a7443
   cleanupUrl: '',  // https://joga-media-cleanup-test.<subdomain>.workers.dev (nach dem ersten Worker-Deploy eingetragen)
   region: 'ams',
   defaultSize: 'performance-2x',
