@@ -354,7 +354,11 @@ export function makeExportHandler(deps = {}) {
     finally { try { await r2().del(key); } catch (e) {} }
     try { const a = await fly().app(); add('Fly-App erreichbar', true, a.name + (a.status ? ' · ' + a.status : '')); } catch (e) { add('Fly-App erreichbar', false, e.message); }
     try { const l = await fly().list(); const act = fly().active(l); add('Keine aktive Fly-Maschine', act.length === 0, `${l.length} Maschinen gesamt, ${act.length} aktiv`); } catch (e) { add('Fly-Maschinenliste', false, e.message); }
-    if (cfg.cleanupUrl) { try { const h = await signedCall(cfg.cleanupUrl + '/health', '/health', '{}'); add('Aufräum-Worker erreichbar', h && h.ok, h && h.bucket ? h.bucket + ' · ' + h.app : null); } catch (e) { add('Aufräum-Worker erreichbar', false, e.message); } }
+    if (cfg.cleanupUrl) { try { const h = await signedCall(cfg.cleanupUrl + '/health', '/health', '{}'); add('Aufräum-Worker erreichbar', h && h.ok, h && h.bucket ? h.bucket + ' · ' + h.app : null);
+      const runs = (h && h.heartbeat) || []; const last = runs[0] ? Date.parse(runs[0].at) : 0;
+      const gaps = runs.slice(0, -1).map((r, i) => Math.round((Date.parse(r.at) - Date.parse(runs[i + 1].at)) / 1000));
+      add('Zeitplan läuft (letzter Lauf < 3 min)', last && clock() - last < 180e3, runs.length ? `${runs.length} Läufe, letzter ${runs[0].at}, Abstände ${gaps.join('/')} s, Fehler ${runs.reduce((n, r) => n + ((r.errors || []).length), 0)}` : 'noch kein Lauf');
+    } catch (e) { add('Aufräum-Worker erreichbar', false, e.message); } }
     return { at: iso(), ok: checks.every(c => c.ok), checks };
   }
 }
