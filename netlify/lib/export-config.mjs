@@ -21,7 +21,7 @@ export const EXPORT_CONFIG = {
   dailyLimit: { test: 20, live: 30 },
   maxAttempts: 2,                // höchstens eine automatische Wiederholung, nur bei Infrastrukturausfall
   lockStaleMs: 25 * 60e3,
-  partSize: 16 * 1024 * 1024,
+  partSize: 8 * 1024 * 1024,      // kleinere Teile: weniger Wiederholung nach Abbruch bei langsamem Mobilfunk
   partUrlTtlS: 15 * 60,
   workerUrlTtlS: 60 * 60,        // Laufzeit + Wiederholung
   downloadTtlS: 10 * 60,

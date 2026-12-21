@@ -54,7 +54,7 @@ function setup(o = {}) {
   let clock = o.clock || Date.parse('2026-12-21T10:00:00Z');
   const r2 = fakeR2(), fly = fakeFly();
   const fetchCalls = [];
-  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
+  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
   const ctx = (prod) => ({ deploy: { context: prod ? 'production' : 'deploy-preview', published: !!prod }, ip: '10.0.0.' + Math.floor(Math.random() * 200) });
   const call = async (method, path, body, { pin = '1234', base = PREVIEW, prod = false, headers = {} } = {}) => {
     const res = await h(new Request(base + path, { method, headers: { 'content-type': 'application/json', ...(pin ? { 'x-joga-pin': pin } : {}), ...headers }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), ctx(prod));
@@ -218,6 +218,16 @@ await t('Kostengrenze 0,05 $ (performance-4x, Frankfurt, inkl. 150 MB Datenverke
   const normalS = 11 * 60 + 90;             // Watchdog: harte Grenze + Start/Ende
   const doubleFailS = 11.5 * 60 + 60 + 30;  // Watchdog und Prozess versagen: Aufräum-Schwelle + Takt 1 min + Zerstören
   for (const s of [normalS, doubleFailS]) assert.ok(s / 3600 * rate4 + egress < 0.05, (s / 3600 * rate4 + egress).toFixed(4));
+});
+await t('Upload-Protokoll: angeforderte Teile, Wiederaufnahme-Prüfung und Abschluss werden protokolliert', async () => {
+  const s = setup(); const id = await s.upload();
+  const j0 = (await s.r2.getJson(keys.job(id))).data; s.r2.mp.get(j0.upload.uploadId).parts = s.r2.mp.get(j0.upload.uploadId).parts.slice(0, 2);
+  const u = await s.call('GET', `/jobs/${id}/uploaded`); assert.equal(u.body.parts.length, 2);
+  await s.call('POST', `/jobs/${id}/parts`, { parts: [3] });
+  const all = s.r2.mp.get(j0.upload.uploadId); all.parts.push({ n: 3, etag: 'p3', size: (j0.upload.size - all.parts.reduce((a, p) => a + p.size, 0)) });
+  assert.equal((await s.call('POST', `/jobs/${id}/complete`, {})).status, 200);
+  const log = (await s.call('GET', `/jobs/${id}`)).body.uploadLog.map(e => e.ev + ':' + (e.parts ? (Array.isArray(e.parts) ? e.parts.join(',') : e.parts) : e.present));
+  assert.deepEqual(log, ['part-urls:1,2,3', 'resume-check:2', 'part-urls:3', 'complete:3']);
 });
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');

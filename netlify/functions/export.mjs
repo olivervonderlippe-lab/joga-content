@@ -51,7 +51,7 @@ export function makeExportHandler(deps = {}) {
     for (const o of objs) { const g = await r2().getJson(o.key); if (g) out.push(g.data); }
     return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
-  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, history: j.history || [] });
+  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, history: j.history || [], uploadLog: (j.upload && j.upload.log) || [] });
 
   async function releaseLock(jobId) {
     for (let i = 0; i < 5; i++) {
@@ -208,7 +208,9 @@ export function makeExportHandler(deps = {}) {
       if (!m) return json({ error: 'Unbekannter Pfad', code: 'path' }, 404);
       const id = m[1], act = m[2] || '';
       if (req.method === 'GET' && !act) return json(await jobStatus(id));
-      if (req.method === 'GET' && act === 'uploaded') { const g = await r2().getJson(keys.job(id)); if (!g) return json({ error: 'Auftrag nicht gefunden', code: 'missing' }, 404); const parts = g.data.state === 'uploading' ? await r2().listParts(keys.src(id), g.data.upload.uploadId) : null; return json({ state: g.data.state, parts: parts || [], partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts }); }
+      if (req.method === 'GET' && act === 'uploaded') { const g = await r2().getJson(keys.job(id)); if (!g) return json({ error: 'Auftrag nicht gefunden', code: 'missing' }, 404); const parts = g.data.state === 'uploading' ? await r2().listParts(keys.src(id), g.data.upload.uploadId) : null;
+        if (parts) await update(id, (j) => { if (j.state !== 'uploading') return null; j.upload.log = (j.upload.log || []).concat({ at: iso(), ev: 'resume-check', present: parts.length, bytes: parts.reduce((n, p) => n + p.size, 0) }).slice(-300); return j; }).catch(() => {});
+        return json({ state: g.data.state, parts: parts || [], partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts }); }
       if (req.method === 'POST' && act === 'parts') return json(await partUrls(id, body));
       if (req.method === 'POST' && act === 'complete') return json(await complete(id, body, origin));
       if (req.method === 'POST' && act === 'abort') return json(await abortJob(id, origin));
@@ -245,7 +247,7 @@ export function makeExportHandler(deps = {}) {
     await update(id, (j) => {
       if (j.state !== 'uploading') throw Object.assign(new Error('Upload ist nicht offen'), { http: 409, code: 'not-uploading' });
       if (!nums.length || nums.length > 16 || nums.some(n => !Number.isInteger(n) || n < 1 || n > j.upload.totalParts)) throw Object.assign(new Error('Teilnummern ungültig'), { http: 400, code: 'parts' });
-      j.upload.lastActivityAt = iso(); job = j; return j;
+      j.upload.lastActivityAt = iso(); j.upload.log = (j.upload.log || []).concat({ at: iso(), ev: 'part-urls', parts: nums }).slice(-300); job = j; return j;
     });
     const urls = [];
     for (const n of nums) urls.push({ n, url: await r2().presign('PUT', keys.src(id), cfg.partUrlTtlS, { partNumber: String(n), uploadId: job.upload.uploadId }) });
@@ -260,7 +262,7 @@ export function makeExportHandler(deps = {}) {
     const bytes = parts.reduce((n, p) => n + p.size, 0);
     if (bytes !== j0.upload.size) throw Object.assign(new Error('Upload-Größe stimmt nicht'), { http: 409, code: 'size-mismatch' });
     await r2().completeMultipart(keys.src(id), j0.upload.uploadId, parts);
-    const j = await update(id, (x) => { if (x.state !== 'uploading') return null; x.state = 'queued'; x.queuedAt = iso(); x.upload.completedAt = iso(); hist(x, 'queued'); return x; });
+    const j = await update(id, (x) => { if (x.state !== 'uploading') return null; x.state = 'queued'; x.queuedAt = iso(); x.upload.completedAt = iso(); x.upload.log = (x.upload.log || []).concat({ at: iso(), ev: 'complete', parts: parts.length, bytes }).slice(-300); hist(x, 'queued'); return x; });
     const next = await kick(origin);
     return { id, state: j.state, next };
   }
