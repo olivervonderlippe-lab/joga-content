@@ -1,16 +1,18 @@
 // Export-Modul (Architektur C) – feste Grenzen und Versionen. Änderungen nur per PR.
 // Worker-Image ist per Digest gepinnt: Ein Worker-Update ändert die App nie still.
-const FLY_AMS = 1.038; // Regionsaufschlag Amsterdam (Fly-Preisseite, Stand Dez. 2026)
+const FLY_FRA = 1.154; // Regionsaufschlag Frankfurt (Fly-Preisseite, Stand Dez. 2026); Amsterdam ist bei Fly abgekündigt
 export const EXPORT_CONFIG = {
-  workerImage: 'registry.fly.io/joga-media-worker-test@sha256:ef50fd5bc41eb472b813adc97e5219d62f673b3498df3d088b97133b0d945eb5', // joga-media-worker@39a7443
-  cleanupUrl: 'https://joga-media-cleanup-test.stpauli20359.workers.dev', // joga-media-worker@9bef965
-  region: 'ams',
+  workerImage: 'registry.fly.io/joga-media-worker-test@sha256:6d600e3c0fb94e1e68fa514c2ad7abbc1c17f6d7b8e523b18a57378529c6ab09', // joga-media-worker@4f488ba
+  cleanupUrl: 'https://joga-media-cleanup-test.stpauli20359.workers.dev', // joga-media-worker@4f488ba (Takt 1 min)
+  region: 'fra',
   defaultSize: 'performance-2x',
   upsizeTo: 'performance-4x',
-  ratesUsdPerHour: { 'performance-2x': +(0.0917 * FLY_AMS).toFixed(5), 'performance-4x': +(0.1833 * FLY_AMS).toFixed(5) },
+  ratesUsdPerHour: { 'performance-2x': +(0.0917 * FLY_FRA).toFixed(5), 'performance-4x': +(0.1833 * FLY_FRA).toFixed(5) },
   egressUsdPerGb: 0.02,
   maxConcurrent: 1,
-  hardLimitMs: 15 * 60e3,        // harter Abbruch im Worker
+  hardLimitMs: 11 * 60e3,        // harter Abbruch im Worker: 10 min Laufzeitgrenze + 1 min für letzten Upload/Bericht
+  maxCostUsd: 0.05,              // Kostengrenze pro Auftrag; Kostenwächter im Worker inkl. Reserve
+  costReserveS: 90,              // Maschinenstart vor dem Prozess + Beendigung danach
   projectionLimitS: 600,         // Hochrechnung nach Clip 1
   minDiskBytes: 6e9,             // geforderte freie Platte
   maxSourceBytes: 4e9,

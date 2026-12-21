@@ -87,7 +87,7 @@ export function makeExportHandler(deps = {}) {
       job = await update(q.id, (j) => {
         if (j.state !== 'queued') { const e = new Error('state'); e.code = 'state'; throw e; }
         j.attempt = (j.attempt || 0) + 1; j.salt = randomBytes(16).toString('hex'); j.state = 'starting'; j.nonces = [];
-        j.machine = { size: j.size || cfg.defaultSize, region: cfg.region, image: cfg.workerImage, requestedAt: iso() };
+        j.machine = { size: j.size || cfg.defaultSize, region: cfg.region, image: cfg.workerImage, requestedAt: iso(), hardLimitMs: cfg.hardLimitMs };
         hist(j, 'starting', { attempt: j.attempt, size: j.machine.size }); return j;
       });
     } catch (e) { await releaseLock(q.id); return { started: false, reason: 'state-changed' }; }
@@ -99,7 +99,7 @@ export function makeExportHandler(deps = {}) {
         metadata: { joga_job: job.id, joga_env: 'test', joga_attempt: String(job.attempt) },
         env: { JOB_ID: job.id, JOB_ATTEMPT: String(job.attempt), JOB_TOKEN: jobToken(secret, job.id, job.attempt, job.salt), API_BASE: origin,
           HARD_LIMIT_MS: String(cfg.hardLimitMs), PROJECTION_LIMIT_S: String(cfg.projectionLimitS), MIN_DISK_BYTES: String(cfg.minDiskBytes), MAX_SOURCE_SECONDS: String(cfg.maxSourceSeconds),
-          RATE_USD_PER_HOUR: String(cfg.ratesUsdPerHour[size] || 0), EGRESS_USD_PER_GB: String(cfg.egressUsdPerGb), MACHINE_SIZE: size, WORKER_VERSION: cfg.workerImage.split('@')[1].slice(0, 19), WORK_DIR: '/work' },
+          RATE_USD_PER_HOUR: String(cfg.ratesUsdPerHour[size] || 0), EGRESS_USD_PER_GB: String(cfg.egressUsdPerGb), MAX_COST_USD: String(cfg.maxCostUsd), COST_RESERVE_SECONDS: String(cfg.costReserveS), MACHINE_SIZE: size, WORKER_VERSION: cfg.workerImage.split('@')[1].slice(0, 19), WORK_DIR: '/work' },
       });
       await update(job.id, (j) => { if (j.attempt !== job.attempt) return null; j.machine.id = m.id; j.machine.startedAt = iso(); hist(j, 'machine-created', { machine: m.id }); return j; });
       return { started: true, jobId: job.id, machineId: m.id, attempt: job.attempt };
@@ -203,6 +203,7 @@ export function makeExportHandler(deps = {}) {
       if (req.method === 'POST' && path === '/jobs') return json(await createJob(body), 201);
       if (req.method === 'POST' && path === '/cleanup') return json(await runCleanup(body));
       if (req.method === 'POST' && path === '/kick-now') return json(await kick(origin));
+      if (req.method === 'POST' && path === '/probe') return json(await probe());
       const m = /^\/jobs\/([a-f0-9]{32})(?:\/([a-z-]+))?$/.exec(path);
       if (!m) return json({ error: 'Unbekannter Pfad', code: 'path' }, 404);
       const id = m[1], act = m[2] || '';
@@ -307,6 +308,23 @@ export function makeExportHandler(deps = {}) {
     const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) { d = { raw: t.slice(0, 200) }; }
     if (!r.ok) throw Object.assign(new Error('Aufräum-Worker: HTTP ' + r.status + ' ' + ((d && d.error) || '')), { http: 502, code: 'cleanup-' + r.status });
     return d;
+  }
+  // Startprobe ohne Start: Fly prüft Region, Maschinengröße und Image; die Maschine wird nie gestartet und sofort gelöscht
+  async function probe() {
+    const checks = []; const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail == null ? null : detail });
+    const before = fly().active(await fly().list());
+    add('Vorher keine aktive Maschine', before.length === 0, before.length + ' aktiv');
+    if (before.length) return { ok: false, checks };
+    let id = null;
+    try {
+      const m = await fly().probe({ image: cfg.workerImage, size: cfg.defaultSize, region: cfg.region });
+      id = m.id; add(`Anlage ohne Start (${cfg.defaultSize}, ${cfg.region}, gepinntes Image)`, true, `Maschine ${m.id}, Zustand ${m.state}`);
+    } catch (e) { add(`Anlage ohne Start (${cfg.defaultSize}, ${cfg.region})`, false, e.message); }
+    if (id) { try { await fly().stop(id); add('Probemaschine gelöscht', true, id); } catch (e) { add('Probemaschine gelöscht', false, e.message); } }
+    await new Promise(r => setTimeout(r, 2000));
+    const after = fly().active(await fly().list());
+    add('Danach keine aktive Maschine', after.length === 0, after.length + ' aktiv');
+    return { at: iso(), ok: checks.every(c => c.ok), region: cfg.region, size: cfg.defaultSize, checks };
   }
   // Lesender Selbsttest (plus Test bedingter Schreibvorgänge auf einem eigenen Prüfschlüssel, der danach gelöscht wird)
   async function selftest() {

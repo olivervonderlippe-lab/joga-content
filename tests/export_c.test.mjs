@@ -45,6 +45,7 @@ function fakeFly() {
     async list() { await new Promise(res => setImmediate(res)); return machines.map(m => ({ ...m })); },
     active(l) { return l.filter(m => !['destroyed', 'destroying'].includes(m.state)); },
     async start(spec) { if (f.failStart > 0) { f.failStart--; throw Object.assign(new Error('Fly Start: HTTP 503'), { code: 'fly-503' }); } const m = { id: 'm' + (++n), state: 'started', spec }; machines.push(m); f.starts.push(spec); return { id: m.id, state: 'started' }; },
+    async probe(spec) { if (f.failProbe) throw new Error('Fly Startprobe: HTTP 400 Region'); const m = { id: 'p' + (++n), state: 'created', spec }; machines.push(m); return { id: m.id, state: 'created' }; },
     async stop(id) { const m = machines.find(x => x.id === id); if (m) m.state = 'destroyed'; return true; },
   };
   return f;
@@ -100,8 +101,8 @@ await t('Upload unvollständig → kein Abschluss; vollständig → wartend und 
   const done = await s.call('POST', `/jobs/${id}/complete`, {});
   assert.equal(done.status, 200); assert.equal(done.body.next.started, true);
   const spec = s.fly.starts[0];
-  assert.equal(spec.image, IMG); assert.equal(spec.size, 'performance-2x'); assert.equal(spec.region, 'ams');
-  assert.equal(spec.env.API_BASE, 'https://deploy-preview-99--joga-content.netlify.app'); assert.equal(spec.env.HARD_LIMIT_MS, '900000');
+  assert.equal(spec.image, IMG); assert.equal(spec.size, 'performance-2x'); assert.equal(spec.region, 'fra'); assert.equal(spec.env.MAX_COST_USD, '0.05');
+  assert.equal(spec.env.API_BASE, 'https://deploy-preview-99--joga-content.netlify.app'); assert.equal(spec.env.HARD_LIMIT_MS, '660000');
   assert.ok(!JSON.stringify(spec).includes(SECRET), 'Server-Geheimnis darf nicht an die Maschine');
   const again = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(again.body.already, true); assert.equal(s.fly.starts.length, 1);
 });
@@ -170,7 +171,7 @@ await t('CPU-gebunden: einmal manuell mit performance-4x, nicht zweimal, nicht b
   const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {}); await s.worker('/worker/manifest', id, 1, {}); s.fly.machines[0].state = 'destroyed';
   await s.worker('/worker/event', id, 1, { type: 'failed', code: 'cpu-bound', message: 'Hochrechnung 900 s' });
   const r = await s.call('POST', `/jobs/${id}/retry-large`, {}); assert.equal(r.body.size, 'performance-4x'); assert.equal(r.body.next.started, true);
-  assert.equal(s.fly.starts[1].size, 'performance-4x'); assert.equal(s.fly.starts[1].env.RATE_USD_PER_HOUR, String(+(0.1833 * 1.038).toFixed(5)));
+  assert.equal(s.fly.starts[1].size, 'performance-4x'); assert.equal(s.fly.starts[1].env.RATE_USD_PER_HOUR, String(+(0.1833 * 1.154).toFixed(5)));
   await s.worker('/worker/manifest', id, 2, {}); s.fly.machines[1].state = 'destroyed';
   await s.worker('/worker/event', id, 2, { type: 'failed', code: 'cpu-bound' });
   assert.equal((await s.call('POST', `/jobs/${id}/retry-large`, {})).status, 409);
@@ -207,6 +208,16 @@ await t('Antworten an den Browser enthalten keine Geheimnisse und keine Auftrags
   const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
   const txt = JSON.stringify((await s.call('GET', '/jobs')).body) + JSON.stringify((await s.call('GET', `/jobs/${id}`)).body);
   for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET, 'salt', 'nonces']) assert.ok(!txt.includes(v), v);
+});
+await t('Startprobe: legt ohne Start an, löscht sofort, keine Maschine bleibt; Fehler werden gemeldet', async () => {
+  const s = setup(); const r = await s.call('POST', '/probe', {}); assert.equal(r.body.ok, true, JSON.stringify(r.body)); assert.equal(s.fly.machines.every(m => m.state === 'destroyed'), true); assert.equal(s.fly.starts.length, 0);
+  const s2 = setup(); s2.fly.failProbe = true; const r2 = await s2.call('POST', '/probe', {}); assert.equal(r2.body.ok, false);
+});
+await t('Kostengrenze 0,05 $ (performance-4x, Frankfurt, inkl. 150 MB Datenverkehr) in beiden Abbruchpfaden', () => {
+  const rate4 = 0.1833 * 1.154, egress = 0.15 * 0.02;
+  const normalS = 11 * 60 + 90;             // Watchdog: harte Grenze + Start/Ende
+  const doubleFailS = 11.5 * 60 + 60 + 30;  // Watchdog und Prozess versagen: Aufräum-Schwelle + Takt 1 min + Zerstören
+  for (const s of [normalS, doubleFailS]) assert.ok(s / 3600 * rate4 + egress < 0.05, (s / 3600 * rate4 + egress).toFixed(4));
 });
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');

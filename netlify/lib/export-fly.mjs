@@ -37,6 +37,13 @@ export function makeFly({ token, app, fetchImpl = fetch }) {
       if (!r.ok) throw err('Start', r);
       return { id: r.data.id, state: r.data.state, region: r.data.region };
     },
+    // Anlage ohne Start (skip_launch): prüft Region, Größe und Image, ohne Rechenzeit zu verbrauchen
+    async probe({ image, size, region }) {
+      const guest = SIZES[size]; if (!guest) throw Object.assign(new Error('Unbekannte Maschinengröße'), { code: 'bad-size' });
+      const r = await call('POST', `/apps/${app}/machines`, { name: 'probe-' + Date.now().toString(36), region, skip_launch: true, config: { image, auto_destroy: true, restart: { policy: 'no' }, guest, metadata: { joga_probe: '1' } } });
+      if (!r.ok) throw err('Startprobe', r);
+      return { id: r.data.id, state: r.data.state, region: r.data.region };
+    },
     async stop(id) { const r = await call('DELETE', `/apps/${app}/machines/${id}?force=true`); if (!r.ok && r.status !== 404) throw err('Zerstören', r); return true; },
   };
 }
