@@ -226,7 +226,7 @@ export function makeExportHandler(deps = {}) {
       if (req.method === 'POST' && path === '/jobs') return json(await createJob(body), 201);
       if (req.method === 'POST' && path === '/cleanup') return json(await runCleanup(body));
       if (req.method === 'POST' && path === '/kick-now') return json(await kick(origin));
-      if (req.method === 'POST' && path === '/probe') return json(await probe());
+      if (req.method === 'POST' && path === '/probe') return json(await probe(body));
       const m = /^\/jobs\/([a-f0-9]{32})(?:\/([a-z-]+))?$/.exec(path);
       if (!m) return json({ error: 'Unbekannter Pfad', code: 'path' }, 404);
       const id = m[1], act = m[2] || '';
@@ -256,6 +256,10 @@ export function makeExportHandler(deps = {}) {
     const limitHit = jobs.filter(j => String(j.createdAt).slice(0, 10) === today).length >= cfg.dailyLimit.test;
     // Idempotenz: Schlüssel pro Dateiauswahl (vom Browser, 256 Bit zufällig) → feste Auftrags-ID; doppeltes Anlegen liefert denselben Auftrag
     const clientKey = /^[a-f0-9]{64}$/.test(String(b.clientKey || '')) ? b.clientKey : null;
+    // Maschinengröße: nur manuell gewählt (keine Automatik); erster Versuch muss im ungünstigsten Fall ins Auftragsbudget passen
+    const machineSize = b.machineSize == null ? cfg.defaultSize : String(b.machineSize);
+    if (!cfg.allowedSizes.includes(machineSize)) throw Object.assign(new Error('Maschinengröße nicht erlaubt'), { http: 400, code: 'size-not-allowed' });
+    if (worstAttemptUsd(machineSize) > cfg.maxCostUsd) throw Object.assign(new Error('Ungünstigster Fall übersteigt das Auftragsbudget'), { http: 400, code: 'budget' });
     // Ohne Schlüssel kein Auftrag (veraltete Seiten scheitern sichtbar statt doppelt anzulegen)
     if (!clientKey && !cfg.allowWithoutClientKey) throw Object.assign(new Error('Veraltete Testseite – bitte Seite neu laden'), { http: 400, code: 'client-key-required' });
     const id = clientKey ? sha('job.' + clientKey).slice(0, 32) : randomBytes(16).toString('hex');
@@ -265,15 +269,26 @@ export function makeExportHandler(deps = {}) {
       return { id, partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts, reused: true };
     };
     if (clientKey) { const r = await reuse(); if (r) return r; }
-    // Zweite Sperre unabhängig vom Browser: gleiche Datei (Name, Größe) und gleiche Segmente, erster Auftrag noch offen
-    const sameSegs = JSON.stringify(segs);
-    const dup = jobs.find(j => !TERMINAL.has(j.state) && j.upload && j.upload.name === name && j.upload.size === size && JSON.stringify((j.params || {}).segments) === sameSegs);
-    if (dup) throw Object.assign(new Error('Für diese Datei und diese Segmente läuft bereits ein Auftrag (' + dup.id.slice(0, 8) + ', ' + dup.state + ')'), { http: 409, code: 'duplicate', id: dup.id });
     if (limitHit) throw Object.assign(new Error(`Tageslimit erreicht (${cfg.dailyLimit.test} Aufträge)`), { http: 429, code: 'daily-limit' });
+    // Zweite Sperre, atomar und unabhängig vom Browser: eine Sperrdatei pro Fingerabdruck (Name, Größe, Segmente), angelegt mit „nur neu“
+    const fpKey = 'locks/dedupe-' + sha('fp.' + name + '|' + size + '|' + JSON.stringify(segs)) + '.json';
+    const dupErr = (jid, st) => Object.assign(new Error('Für diese Datei und diese Segmente läuft bereits ein Auftrag (' + String(jid).slice(0, 8) + (st ? ', ' + st : '') + ')'), { http: 409, code: 'duplicate', id: jid });
+    const take = await r2().putJson(fpKey, { jobId: id, at: iso() }, { ifNoneMatch: '*' });
+    if (!take.ok) {
+      const cur = await r2().getJson(fpKey);
+      if (cur && cur.data.jobId !== id) {
+        const other = await r2().getJson(keys.job(cur.data.jobId));
+        if (other && !TERMINAL.has(other.data.state)) throw dupErr(cur.data.jobId, other.data.state);
+        if (!other && clock() - Date.parse(cur.data.at) < 120e3) throw dupErr(cur.data.jobId, 'wird angelegt');
+        const re = await r2().putJson(fpKey, { jobId: id, at: iso() }, { ifMatch: cur.etag });
+        if (!re.ok) throw dupErr(cur.data.jobId, null);
+      }
+    }
+
     const ct = /^video\/[\w.+-]+$/.test(b.contentType || '') ? b.contentType : 'video/mp4';
     const uploadId = await r2().createMultipart(keys.src(id), ct);
     const totalParts = Math.max(1, Math.ceil(size / cfg.partSize));
-    const job = { v: 1, id, env: 'test', kind: 'video.split', state: 'uploading', createdAt: iso(), updatedAt: iso(), attempt: 0, maxAttempts: cfg.maxAttempts, size: cfg.defaultSize, idempotent: !!clientKey,
+    const job = { v: 1, id, env: 'test', kind: 'video.split', state: 'uploading', createdAt: iso(), updatedAt: iso(), attempt: 0, maxAttempts: cfg.maxAttempts, size: machineSize, idempotent: !!clientKey,
       upload: { key: keys.src(id), uploadId, size, name, contentType: ct, partSize: cfg.partSize, totalParts, lastActivityAt: iso() }, params: { segments: segs }, history: [{ at: iso(), ev: 'created' }] };
     const w = await r2().putJson(keys.job(id), job, { ifNoneMatch: '*' });
     if (!w.ok) {
@@ -361,21 +376,23 @@ export function makeExportHandler(deps = {}) {
     return d;
   }
   // Startprobe ohne Start: Fly prüft Region, Maschinengröße und Image; die Maschine wird nie gestartet und sofort gelöscht
-  async function probe() {
+  async function probe(b = {}) {
+    const size = cfg.allowedSizes.includes(b.size) ? b.size : cfg.defaultSize;
     const checks = []; const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail == null ? null : detail });
     const before = fly().active(await fly().list());
     add('Vorher keine aktive Maschine', before.length === 0, before.length + ' aktiv');
     if (before.length) return { ok: false, checks };
     let id = null;
     try {
-      const m = await fly().probe({ image: cfg.workerImage, size: cfg.defaultSize, region: cfg.region });
-      id = m.id; add(`Anlage ohne Start (${cfg.defaultSize}, ${cfg.region}, gepinntes Image)`, true, `Maschine ${m.id}, Zustand ${m.state}`);
-    } catch (e) { add(`Anlage ohne Start (${cfg.defaultSize}, ${cfg.region})`, false, e.message); }
+      const m = await fly().probe({ image: cfg.workerImage, size, region: cfg.region });
+      id = m.id; add(`Anlage ohne Start (${size}, ${cfg.region}, gepinntes Image)`, true, `Maschine ${m.id}, Zustand ${m.state}`);
+    } catch (e) { add(`Anlage ohne Start (${size}, ${cfg.region})`, false, e.message); }
     if (id) { try { await fly().stop(id); add('Probemaschine gelöscht', true, id); } catch (e) { add('Probemaschine gelöscht', false, e.message); } }
     await new Promise(r => setTimeout(r, 2000));
     const after = fly().active(await fly().list());
     add('Danach keine aktive Maschine', after.length === 0, after.length + ' aktiv');
-    return { at: iso(), ok: checks.every(c => c.ok), region: cfg.region, size: cfg.defaultSize, checks };
+    add(`Ungünstigster Fall ${size} (harte Grenze + Reserve + Datenverkehr) ≤ Auftragsbudget`, worstAttemptUsd(size) <= cfg.maxCostUsd, worstAttemptUsd(size).toFixed(4) + ' $ ≤ ' + cfg.maxCostUsd + ' $');
+    return { at: iso(), ok: checks.every(c => c.ok), region: cfg.region, size, checks };
   }
   // Lesender Selbsttest (plus Test bedingter Schreibvorgänge auf einem eigenen Prüfschlüssel, der danach gelöscht wird)
   async function selftest() {

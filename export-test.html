@@ -26,7 +26,7 @@
 </head>
 <body>
 <main>
-  <h1>Export-Spike <span class="tag">TEST</span> <span class="mut" id="pageVer">Seite v4 · Doppeltipp-Schutz</span></h1>
+  <h1>Export-Spike <span class="tag">TEST</span> <span class="mut" id="pageVer">Seite v5 · Doppeltipp-Schutz · Maschinenwahl</span></h1>
   <div class="mut">Video-Split über R2 + Fly-Worker. Nur Deploy-Preview, nur TEST-Ressourcen. <span id="ua"></span></div>
 
   <div class="card" id="pinCard">
@@ -37,7 +37,7 @@
 
   <h2>1 · Prüfen</h2>
   <div class="card">
-    <button id="btnSelf">Selbsttest</button><button class="sec" id="btnProbe">Startprobe (ohne Start)</button><button class="sec" id="btnMachines">Fly-Maschinen</button>
+    <button id="btnSelf">Selbsttest</button><select id="probeSize"><option>performance-2x</option><option>performance-4x</option></select><button class="sec" id="btnProbe">Startprobe (ohne Start)</button><button class="sec" id="btnPar">Paralleltest Anlegen</button><button class="sec" id="btnMachines">Fly-Maschinen</button>
     <div id="selfOut"></div>
   </div>
 
@@ -47,6 +47,8 @@
     <label for="file">Eigene Datei (iPhone / Luna)</label>
     <input id="file" type="file" accept="video/*,.mov,.mp4">
     <div id="fileInfo" class="mut"></div>
+    <label for="msize">Maschinengröße (manuell)</label>
+    <select id="msize"><option value="performance-2x">performance-2x (Standard)</option><option value="performance-4x">performance-4x</option></select>
     <label for="segs">Segmente in Sekunden (z. B. 0-10, 10-20, 20-30)</label>
     <input id="segs" type="text" placeholder="automatisch: drei gleiche Teile">
     <div class="row"><button id="btnStart" disabled>Hochladen &amp; starten</button><button class="sec" id="btnPause" disabled>Upload abbrechen</button><button class="sec" id="btnResume" disabled>Upload fortsetzen</button></div>
@@ -91,8 +93,22 @@
   };
   $('btnProbe').onclick = async () => {
     $('selfOut').innerHTML = '<div class="mut">läuft …</div>';
-    try { const r = await api('POST', '/probe', {});
+    try { const r = await api('POST', '/probe', { size: $('probeSize').value });
       $('selfOut').innerHTML = `<p class="${r.ok ? 'ok' : 'bad'}"><b>Startprobe ${r.ok ? 'bestanden' : 'fehlgeschlagen'}</b> · ${esc(r.size)} · ${esc(r.region)} · ${esc(r.at)}</p><table>` + r.checks.map(c => `<tr><td class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</td><td>${esc(c.name)}</td><td class="mut">${esc(c.detail)}</td></tr>`).join('') + '</table>';
+    } catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  };
+  // Live-Nachweis: vier gleichzeitige Anlage-Anfragen (2× gleicher Schlüssel, 2× anderer Schlüssel), gleiche Datei – erwartet: genau ein Auftrag
+  $('btnPar').onclick = async () => {
+    $('selfOut').innerHTML = '<div class="mut">läuft …</div>';
+    const k1 = newKey(), body = { name: 'paralleltest-' + newKey().slice(0, 8) + '.mp4', size: 1000000, contentType: 'video/mp4', segments: [{ start: 0, end: 1 }] };
+    const call = (key) => fetch('/api/export/jobs', { method: 'POST', headers: { 'content-type': 'application/json', 'x-joga-pin': PIN }, body: JSON.stringify({ ...body, clientKey: key }) }).then(async r => ({ status: r.status, ...(await r.json()) }));
+    try {
+      const rs = await Promise.all([call(k1), call(k1), call(newKey()), call(newKey())]);
+      const ids = [...new Set(rs.filter(r => r.status < 300).map(r => r.id))];
+      const ok = ids.length === 1 && rs.filter(r => r.status === 409 && r.code === 'duplicate').length === 2 && rs.slice(0, 2).every(r => r.status < 300 && r.id === ids[0]);
+      let ab = null; if (ids[0]) ab = await api('POST', `/jobs/${ids[0]}/abort`, {});
+      $('selfOut').innerHTML = `<p class="${ok ? 'ok' : 'bad'}"><b>Paralleltest ${ok ? 'bestanden' : 'NICHT bestanden'}</b> · ${new Date().toISOString()}</p><table>` + rs.map((r, i) => `<tr><td>${i < 2 ? 'gleicher Schlüssel' : 'anderer Schlüssel'}</td><td>HTTP ${r.status}</td><td class="mut">${esc(r.code || '')} ${esc((r.id || '').slice(0, 8))}${r.reused ? ' (wiederverwendet)' : ''}</td></tr>`).join('') + `<tr><td>Ergebnis</td><td>${ids.length} Auftrag/Aufträge</td><td class="mut">danach abgebrochen: ${ab ? esc(ab.state) : '–'}</td></tr></table>`;
+      loadJobs();
     } catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
   };
   $('btnMachines').onclick = async () => {
@@ -170,7 +186,7 @@
   }
   async function startWith(f, segsTxt, dur, key) {
     const segments = parseSegs(segsTxt, dur);
-    const c = await api('POST', '/jobs', { name: f.name, size: f.size, contentType: f.type || 'video/mp4', segments, clientKey: key });
+    const c = await api('POST', '/jobs', { name: f.name, size: f.size, contentType: f.type || 'video/mp4', segments, clientKey: key, machineSize: $('msize').value });
     current = { jobId: c.id, name: f.name, size: f.size, partSize: c.partSize, totalParts: c.totalParts };
     localStorage.setItem('export_upload', JSON.stringify(current));
     let done = new Set();

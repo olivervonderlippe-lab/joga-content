@@ -7,6 +7,7 @@ export const EXPORT_CONFIG = {
   region: 'fra',
   defaultSize: 'performance-2x',
   upsizeTo: 'performance-4x',
+  allowedSizes: ['performance-2x', 'performance-4x'], // manuelle Wahl pro Auftrag, keine Automatik
   ratesUsdPerHour: { 'performance-2x': +(0.0917 * FLY_FRA).toFixed(5), 'performance-4x': +(0.1833 * FLY_FRA).toFixed(5) },
   egressUsdPerGb: 0.02,
   maxConcurrent: 1,

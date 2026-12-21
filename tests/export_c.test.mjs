@@ -274,6 +274,24 @@ await t('Doppelte Aufträge: ohne Schlüssel abgelehnt; gleiche Datei + Segmente
   assert.equal((await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') })).status, 201, 'nach Abschluss/Abbruch wieder möglich');
   assert.equal((await s.call('GET', `/jobs/${a.body.id}`)).body.idempotent, true);
 });
+await t('Gleichzeitige Anfragen mit verschiedenen Schlüsseln, gleiche Datei: genau ein Auftrag (atomare Sperre)', async () => {
+  for (let round = 0; round < 5; round++) {
+    const s = setup({ config: { allowWithoutClientKey: false } }); const body = { name: 'IMG_9090.MOV', size: 1069974126, segments: [{ start: 0, end: 30 }] };
+    const rs = await Promise.all([1, 2, 3, 4].map(() => s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') })));
+    assert.equal(rs.filter(r => r.status === 201).length, 1, JSON.stringify(rs.map(r => r.status)));
+    assert.equal(rs.filter(r => r.status === 409 && r.body.code === 'duplicate').length, 3);
+    assert.equal([...s.r2.objs.keys()].filter(k => k.startsWith('jobs/')).length, 1); assert.equal(s.r2.mp.size, 1);
+  }
+});
+await t('Maschinengröße manuell: performance-4x erlaubt und passt ins Budget; Startprobe mit 4x; unbekannte Größe abgelehnt', async () => {
+  const s = setup(); const c = await s.call('POST', '/jobs', { name: 'x4.mov', size: 40 * 1024 * 1024, segments: [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 6 }], machineSize: 'performance-4x' });
+  assert.equal(c.status, 201); const j = (await s.r2.getJson(keys.job(c.body.id))).data; s.r2.mp.get(j.upload.uploadId).parts = [16, 16, 8].map((x, i) => ({ n: i + 1, etag: 'p', size: x * 1024 * 1024 }));
+  await s.call('POST', `/jobs/${c.body.id}/complete`, {}); const st = s.fly.starts[0];
+  assert.equal(st.size, 'performance-4x'); assert.equal(st.env.RATE_USD_PER_HOUR, String(+(0.1833 * 1.154).toFixed(5))); assert.equal(st.env.HARD_LIMIT_MS, '660000'); assert.equal(st.env.MAX_COST_USD, '0.05');
+  assert.equal((await s.call('POST', '/jobs', { name: 'y', size: 1e6, segments: [{ start: 0, end: 1 }], machineSize: 'performance-16x' })).body.code, 'size-not-allowed');
+  const busy = await s.call('POST', '/probe', { size: 'performance-4x' }); assert.equal(busy.body.ok, false, 'keine Probe bei aktiver Maschine'); s.fly.machines.forEach(m => m.state = 'destroyed');
+  const p = await s.call('POST', '/probe', { size: 'performance-4x' }); assert.equal(p.body.ok, true); assert.equal(p.body.size, 'performance-4x');
+});
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');
 });
