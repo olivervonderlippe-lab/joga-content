@@ -69,7 +69,7 @@ t('Redaktion: kein „Folg mir“, keine belehrenden Formulierungen, drei Serien
 });
 t('Seitenwechsel: jede einseitige Bewegung hat einen eindeutigen Wechsel, im Reel und im Full Follow Along', () => {
   const KEYS = /abwechselnd|Abwechselnd|im Wechsel|Seitenwechsel|wechselt jedes Mal|pro Seite|pro Bein|Seite wechseln|Fuß wechseln|andere Bein vorn|je Richtung|30 Sekunden (vorwärts|rückwärts|rechts herum)/;
-  const KEIN_WECHSEL = ['Beckenkippen', 'Becken kippen', 'Armschwingen', 'Klatschen', 'Rücken mobilisieren', 'Rücken rund und hohl', 'Beine greifen und wiegen', 'Beckenkippen im Atemtakt'];
+  const KEIN_WECHSEL = ['Beckenkippen', 'Becken kippen', 'Armschwingen', 'Klatschen', 'Rücken mobilisieren', 'Rücken rund und lang', 'Beine greifen und wiegen', 'Beckenkippen im Atemtakt'];
   const seen = new Set();
   DM.BASE.forEach(r => r.moves.forEach(m => {
     if (seen.has(m.title)) return; seen.add(m.title);
@@ -91,7 +91,7 @@ t('Fachliche Korrekturen: Nr. 45 Gesäßroutine, Nr. 49 Pilates, Dosierung in 29
   assert.ok(/Gesäß/.test(r45.name) && /Beckenheben/.test(JSON.stringify(r45.moves)) && /Muschel/.test(JSON.stringify(r45.moves)) && r45.pos === 'Boden');
   assert.ok(/Pilates/.test(r49.name) && r49.pos === 'Boden' && /Pilates/.test(r49.caption));
   [29, 37, 43, 44, 48, 49, 50].forEach(nr => DM.BASE[nr - 1].moves.forEach(m => assert.ok(/\d|Minute|Sekunde|Wiederholung|zweimal/.test(m.how), nr + ' ' + m.title + ': Dosierung fehlt')));
-  assert.ok(DM.BASE[28].moves.every(m => /Etwa 7 Wiederholungen|insgesamt etwa 7 Wiederholungen/.test(m.how)));
+  assert.ok(DM.BASE[28].moves.every(m => /3 Sekunden/.test(m.how) && /etwa 10 Wiederholungen|Etwa 10 Wiederholungen/.test(m.how)));
   assert.ok(DM.BASE[36].moves.every(m => /7 Wiederholungen/.test(m.how)));
   // Nr. 37 überschreibt nur die eigene Routine, andere Routinen mit gleichen Bewegungen bleiben unverändert
   assert.notStrictEqual(DM.BASE[36].moves[1].how, DM.BASE[2].moves[0].how);
@@ -140,7 +140,7 @@ t('Erweiterbar ohne Architekturänderung: nächste Seriennummer, Status, Mehrfac
 });
 t('Drehskript-Text enthält Hook, alle fünf Bewegungen, Endcard und Caption', () => {
   const r = DM.BASE[6], x = DM.scriptText(r);
-  assert.ok(x.includes(r.hook) && x.includes(r.end) && x.includes(r.caption) && x.includes('Entwurf'));
+  assert.ok(x.includes(r.hook) && x.includes(r.end) && x.includes(r.caption) && x.includes('Redaktionell geprüft · Praxistest ausstehend'));
   r.moves.forEach(m => assert.ok(x.includes(m.title)));
 });
 t('App: Status läuft über den bestehenden Zustand (migrateState, Speicherbereich), Build bindet DAILY MOVES ein', () => {
@@ -152,5 +152,22 @@ t('App: Status läuft über den bestehenden Zustand (migrateState, Speicherberei
   ['src/daily_moves.js', 'src/daily_view.jsx'].forEach(f => assert.ok(b.indexOf("'" + f + "'") > -1 && b.indexOf("'" + f + "'") < b.indexOf("'src/app.jsx'"), f));
   const V = require('../scripts/versions.js');
   [...V.MOVEMENT_FILES, ...V.CONTENT_FILES].forEach(f => assert.ok(!/daily_/.test(f), f));
+});
+t('Textkorrekturen Abnahme: Hooks, Bewegungstexte, Vermerk, Nr. 048', () => {
+  const B = (n) => DM.BASE[n - 1], mv = (n, i) => B(n).moves[i].how;
+  const HOOKS = { 10: 'Genug gesessen. Jetzt bist du dran.', 12: 'Immer nur geradeaus?', 13: 'Rechts. Links. Nicht durcheinanderkommen.', 15: 'Heute gibt\'s was auf die Luft.', 19: 'Hampelmann. Nachbarschaftstauglich.', 20: 'Nachmittagstief? Steh mal auf.', 22: 'Stehen kannst du. Aber wie gut?', 25: 'Heute sind die Waden dran.', 26: 'Dein Po hat genug gesessen.', 28: 'Deine Arme sind schwer genug.', 30: 'Einmal alles. In fünf Minuten.', 35: 'Deine Hüfte braucht auch mal Pause.', 36: 'Schultern runter. Kopf frei.', 37: 'Einmal die ganze Wirbelsäule durchbewegen.', 48: 'Wie kommst du vom Boden hoch?', 50: 'Feierabend. Auch für deinen Körper.', 29: 'Drei Sekunden hoch. Drei runter.' };
+  Object.keys(HOOKS).forEach(n => { assert.strictEqual(B(+n).hook, HOOKS[n], 'Hook ' + n); assert.ok(!B(+n).caption.startsWith(HOOKS[n]), 'Caption wiederholt Hook ' + n); });
+  DM.BASE.forEach(r => r.moves.forEach(m => { if (/Arm|Arme/.test(m.title) && /über den Kopf|nach oben/.test(m.how)) assert.ok(!/Schultern bleiben unten|Schultern unten lassen/.test(m.how), r.nr + ' ' + m.title); }));
+  assert.ok(/Vorderfuß/.test(mv(6, 3)) && /Ferse bleibt am Boden/.test(mv(6, 3)) && /Fersen bleiben am Boden/.test(mv(6, 1)));
+  [10, 35, 37].forEach(n => assert.ok(B(n).moves.some(m => m.title === 'Hüfte strecken' && /bis zum aufrechten Stand strecken/.test(m.how)), 'Hüfte ' + n));
+  assert.ok(/gegengleich/.test(mv(13, 2)) && /ohne das gegenüberliegende Knie zu berühren/.test(mv(13, 2)));
+  assert.ok(/schräg nach vorn/.test(mv(16, 3)) && !/nach hinten/.test(mv(16, 3)));
+  assert.ok(/beide Arme über den Kopf/i.test(mv(33, 4)));
+  assert.ok(/kontrolliert/.test(mv(42, 0)) && /nicht durchhängen/.test(mv(42, 0)) && !/hohl/.test(B(42).moves[0].title));
+  assert.ok(/gegenüberliegende Knie/.test(mv(46, 1)) && /ausgestreckt/.test(mv(46, 1)) && !/hintere/.test(mv(46, 1)));
+  assert.ok(/anspruchsvollere/.test(B(48).note) && /vom Liegen bis zum Stehen/.test(B(48).setup));
+  assert.ok(/Knie/.test(B(50).moves[2].title) && /Rückenlage/.test(mv(50, 2)) && B(50).moves[2].wechsel);
+  DM.BASE.forEach(r => assert.ok(DM.scriptText(r).includes('Redaktionell geprüft · Praxistest ausstehend') && !/Entwurf, noch nicht geprüft/.test(DM.scriptText(r))));
+  assert.strictEqual(DM.BASE.filter(r => r.pos === 'Stehend').length, 40); assert.strictEqual(DM.BASE.filter(r => r.pos === 'Boden').length, 10);
 });
 console.log(n + ' DAILY-MOVES-Tests bestanden');
