@@ -2,7 +2,7 @@
 // Worker-Image ist per Digest gepinnt: Ein Worker-Update ändert die App nie still.
 const FLY_FRA = 1.154; // Regionsaufschlag Frankfurt (Fly-Preisseite, Stand Dez. 2026); Amsterdam ist bei Fly abgekündigt
 export const EXPORT_CONFIG = {
-  workerImage: 'registry.fly.io/joga-media-worker-test@sha256:6d600e3c0fb94e1e68fa514c2ad7abbc1c17f6d7b8e523b18a57378529c6ab09', // joga-media-worker@4f488ba
+  workerImage: 'registry.fly.io/joga-media-worker-test@sha256:b7f2322fbaccf3c708c94eb625b657aa189caeaa257c3a78fe75fc3be62150f3', // joga-media-worker@66c7a4d
   cleanupUrl: 'https://joga-media-cleanup-test.stpauli20359.workers.dev', // joga-media-worker@4f488ba (Takt 1 min)
   region: 'fra',
   defaultSize: 'performance-2x',

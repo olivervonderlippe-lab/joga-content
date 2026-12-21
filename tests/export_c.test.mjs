@@ -254,6 +254,16 @@ await t('Manuell performance-4x: oberhalb des Restbudgets nur mit ausdrückliche
   const env = s.fly.starts[1].env; assert.ok(+env.MAX_COST_USD > 0.08 && +env.MAX_COST_USD < 0.1, env.MAX_COST_USD);
   assert.ok((await s.call('GET', `/jobs/${id}`)).body.history.some(h => h.ev === 'budget-approved'));
 });
+await t('Idempotentes Anlegen: gleicher Schlüssel (auch parallel) → genau ein Auftrag, ein offener Multipart-Upload', async () => {
+  const s = setup(); const key = randomBytes(32).toString('hex'); const body = { name: 'a.mov', size: 40 * 1024 * 1024, segments: [{ start: 0, end: 30 }], clientKey: key };
+  const [a, b] = await Promise.all([s.call('POST', '/jobs', body), s.call('POST', '/jobs', body)]);
+  assert.equal(a.body.id, b.body.id); assert.equal([...s.r2.objs.keys()].filter(k => k.startsWith('jobs/')).length, 1); assert.equal(s.r2.mp.size, 1, 'zweiter Multipart wieder abgebrochen');
+  const c = await s.call('POST', '/jobs', body); assert.equal(c.body.id, a.body.id); assert.equal(c.body.reused, true);
+  const j = (await s.r2.getJson(keys.job(a.body.id))).data; s.r2.mp.get(j.upload.uploadId).parts = [16, 16, 8].map((x, i) => ({ n: i + 1, etag: 'p' + i, size: x * 1024 * 1024 }));
+  await s.call('POST', `/jobs/${a.body.id}/complete`, {});
+  assert.equal((await s.call('POST', '/jobs', body)).body.code, 'already-submitted');
+  const other = await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') }); assert.notEqual(other.body.id, a.body.id);
+});
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');
 });

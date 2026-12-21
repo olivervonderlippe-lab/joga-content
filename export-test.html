@@ -101,9 +101,10 @@
   };
 
   // ---------- Upload ----------
-  let file = null, duration = null, current = null, stopFlag = false;
+  let file = null, duration = null, current = null, stopFlag = false, busy = false, fileKey = null;
+  const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
   $('file').onchange = () => {
-    file = $('file').files[0] || null; duration = null; $('btnStart').disabled = !file;
+    file = $('file').files[0] || null; duration = null; fileKey = file ? newKey() : null; $('btnStart').disabled = !file;
     if (!file) return;
     $('fileInfo').textContent = `${file.name} · ${fmtB(file.size)} · ${file.type || 'Typ unbekannt'}`;
     const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
@@ -167,14 +168,17 @@
       $('btnResume').disabled = false;
     } finally { $('btnPause').disabled = true; $('btnStart').disabled = !file; }
   }
-  async function startWith(f, segsTxt, dur) {
+  async function startWith(f, segsTxt, dur, key) {
     const segments = parseSegs(segsTxt, dur);
-    const c = await api('POST', '/jobs', { name: f.name, size: f.size, contentType: f.type || 'video/mp4', segments });
+    const c = await api('POST', '/jobs', { name: f.name, size: f.size, contentType: f.type || 'video/mp4', segments, clientKey: key });
     current = { jobId: c.id, name: f.name, size: f.size, partSize: c.partSize, totalParts: c.totalParts };
     localStorage.setItem('export_upload', JSON.stringify(current));
-    await runUpload(f, c.id, c.partSize, c.totalParts, new Set());
+    let done = new Set();
+    if (c.reused) { const u = await api('GET', `/jobs/${c.id}/uploaded`); done = new Set(u.parts.map(p => p.n)); }
+    await runUpload(f, c.id, c.partSize, c.totalParts, done);
   }
-  $('btnStart').onclick = async () => { if (!file) return; try { await startWith(file, $('segs').value, duration); } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; } };
+  // Doppeltipp-Schutz: sofort sperren, bevor die erste Antwort da ist
+  $('btnStart').onclick = async () => { if (!file || busy) return; busy = true; $('btnStart').disabled = true; try { await startWith(file, $('segs').value, duration, fileKey); } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; } finally { busy = false; } };
   $('btnPause').onclick = () => { stopFlag = true; for (const x of [...inflight]) x.abort(); $('upInfo').textContent = 'Upload wird abgebrochen …'; };
   $('btnResume').onclick = async () => {
     const saved = JSON.parse(localStorage.getItem('export_upload') || 'null');
@@ -184,11 +188,12 @@
     catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; }
   };
   $('btnSmoke').onclick = async () => {
+    if (busy) return; busy = true; $('btnSmoke').disabled = true;
     try { $('upInfo').textContent = 'Testdatei wird geladen …';
       const r = await fetch('/tests/fixtures/export/smoke-hlg.mp4'); const b = await r.blob();
       const f = new File([b], 'smoke-hlg.mp4', { type: 'video/mp4' });
-      await startWith(f, '0-2, 2-4, 4-6', 6);
-    } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; }
+      await startWith(f, '0-2, 2-4, 4-6', 6, newKey());
+    } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; } finally { busy = false; $('btnSmoke').disabled = false; }
   };
 
   // ---------- Aufträge ----------
@@ -212,6 +217,7 @@
         ['Encoder', s.encoder ? `${s.encoder.video} preset ${s.encoder.preset}, CRF ${s.encoder.crf}, max ${s.encoder.maxrate}, ${s.encoder.audio}` : '–'],
         ['Geschwindigkeit', s.speedFactor ? s.speedFactor + '× Echtzeit' : '–'],
         ['Hochrechnung', s.projection ? `${s.projection.projectedSeconds} s (Grenze ${s.projection.limitSeconds} s)` : '–'],
+        ['CPU / RAM', s.resources ? `${s.resources.cores} Kerne, CPU Ø ${s.resources.cpuAvgPct} % / max ${s.resources.cpuMaxPct} %, RAM max ${s.resources.memUsedMaxMB} von ${s.resources.memTotalMB} MB, FFmpeg max ${s.resources.ffmpegRssMaxMB} MB` : '–'],
         ['Platte', s.disk ? `frei bei Start ${fmtB(s.disk.freeAtStart)}, Spitze +${fmtB(s.disk.peakDelta)}` : '–'],
         ['Clips', (s.clips || []).map(c => `#${c.n} ${c.durationS}s ${fmtB(c.bytes)} ${c.avgKbps} kbit/s A/V ${c.avOffsetMs} ms`).join('<br>') || '–'],
       ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</table>';

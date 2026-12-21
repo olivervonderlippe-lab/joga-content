@@ -196,7 +196,7 @@ export function makeExportHandler(deps = {}) {
           if (type === 'done' || type === 'failed') { j.costs = (j.costs || []).filter(c => c.attempt !== j.attempt).concat({ attempt: j.attempt, size: j.machine && j.machine.size, usd: attemptCost(j, rep), runtimeSeconds: rep.runtimeSeconds ?? null, reported: true }); j.costTotalUsd = spentOf(j); }
           if (type === 'done') {
             j.state = 'done'; j.finishedAt = iso(); after = 'terminal';
-            j.result = { outputs: (rep.clips || []).map(c => ({ key: keys.out(j.id, c.n), bytes: c.bytes })), report: keys.report(j.id), clips: (rep.clips || []).length, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: { source: rep.source, output: rep.output, encoder: rep.encoder, speedFactor: rep.speedFactor, disk: rep.disk, projection: rep.projection, clips: rep.clips } };
+            j.result = { outputs: (rep.clips || []).map(c => ({ key: keys.out(j.id, c.n), bytes: c.bytes })), report: keys.report(j.id), clips: (rep.clips || []).length, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: { source: rep.source, output: rep.output, encoder: rep.encoder, speedFactor: rep.speedFactor, disk: rep.disk, resources: rep.resources, limits: rep.limits, projection: rep.projection, clips: rep.clips } };
             hist(j, 'done'); return j;
           }
           if (type === 'failed') {
@@ -253,15 +253,28 @@ export function makeExportHandler(deps = {}) {
     if (!segs.length || segs.length > cfg.maxSegments || segs.some(s => !(s.start >= 0) || !(s.end > s.start) || s.end > cfg.maxSourceSeconds)) throw Object.assign(new Error('Segmente ungültig'), { http: 400, code: 'segments' });
     const today = iso().slice(0, 10);
     const jobs = await listJobs();
-    if (jobs.filter(j => String(j.createdAt).slice(0, 10) === today).length >= cfg.dailyLimit.test) throw Object.assign(new Error(`Tageslimit erreicht (${cfg.dailyLimit.test} Aufträge)`), { http: 429, code: 'daily-limit' });
-    const id = randomBytes(16).toString('hex');
+    const limitHit = jobs.filter(j => String(j.createdAt).slice(0, 10) === today).length >= cfg.dailyLimit.test;
+    // Idempotenz: Schlüssel pro Dateiauswahl (vom Browser, 256 Bit zufällig) → feste Auftrags-ID; doppeltes Anlegen liefert denselben Auftrag
+    const clientKey = /^[a-f0-9]{64}$/.test(String(b.clientKey || '')) ? b.clientKey : null;
+    const id = clientKey ? sha('job.' + clientKey).slice(0, 32) : randomBytes(16).toString('hex');
+    const reuse = async () => {
+      const g = await r2().getJson(keys.job(id)); if (!g) return null;
+      if (g.data.state !== 'uploading') throw Object.assign(new Error('Dieser Auftrag wurde bereits übermittelt (' + g.data.state + ')'), { http: 409, code: 'already-submitted', id });
+      return { id, partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts, reused: true };
+    };
+    if (clientKey) { const r = await reuse(); if (r) return r; }
+    if (limitHit) throw Object.assign(new Error(`Tageslimit erreicht (${cfg.dailyLimit.test} Aufträge)`), { http: 429, code: 'daily-limit' });
     const ct = /^video\/[\w.+-]+$/.test(b.contentType || '') ? b.contentType : 'video/mp4';
     const uploadId = await r2().createMultipart(keys.src(id), ct);
     const totalParts = Math.max(1, Math.ceil(size / cfg.partSize));
-    const job = { v: 1, id, env: 'test', kind: 'video.split', state: 'uploading', createdAt: iso(), updatedAt: iso(), attempt: 0, maxAttempts: cfg.maxAttempts, size: cfg.defaultSize,
+    const job = { v: 1, id, env: 'test', kind: 'video.split', state: 'uploading', createdAt: iso(), updatedAt: iso(), attempt: 0, maxAttempts: cfg.maxAttempts, size: cfg.defaultSize, idempotent: !!clientKey,
       upload: { key: keys.src(id), uploadId, size, name, contentType: ct, partSize: cfg.partSize, totalParts, lastActivityAt: iso() }, params: { segments: segs }, history: [{ at: iso(), ev: 'created' }] };
     const w = await r2().putJson(keys.job(id), job, { ifNoneMatch: '*' });
-    if (!w.ok) { await r2().abortMultipart(keys.src(id), uploadId); throw Object.assign(new Error('Auftrag existiert bereits'), { http: 409, code: 'exists' }); }
+    if (!w.ok) {
+      await r2().abortMultipart(keys.src(id), uploadId);
+      if (clientKey) { const r = await reuse(); if (r) return r; }
+      throw Object.assign(new Error('Auftrag existiert bereits'), { http: 409, code: 'exists' });
+    }
     return { id, partSize: cfg.partSize, totalParts };
   }
   async function partUrls(id, b) {
