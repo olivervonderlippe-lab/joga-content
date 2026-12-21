@@ -5,7 +5,8 @@ import { AwsClient } from 'aws4fetch';
 const enc = (key) => key.split('/').map(encodeURIComponent).join('/');
 const xmlAll = (xml, tag) => { const out = []; const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'); let m; while ((m = re.exec(xml))) out.push(m[1]); return out; };
 const xml1 = (xml, tag) => xmlAll(xml, tag)[0];
-const unq = (s) => String(s || '').replace(/&quot;/g, '"').replace(/^"|"$/g, '');
+// ETag normalisieren: Cloudflare liefert bei komprimierten Antworten schwache ETags (W/"…")
+export const unq = (s) => String(s || '').replace(/&quot;/g, '"').trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
 
 export function r2FromEnv(env = process.env) {
   const need = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
@@ -29,7 +30,7 @@ export function makeR2({ accountId, accessKeyId, secretAccessKey, bucket, jurisd
     bucket, jurisdiction,
     async headBucket() { const r = await call('HEAD', ''); return { ok: r.ok, status: r.status }; },
     async getJson(key) {
-      const r = await call('GET', key);
+      const r = await call('GET', key, { headers: { 'accept-encoding': 'identity' } });
       if (r.status === 404) return null;
       if (!r.ok) return fail('GET', r);
       const text = await r.text();

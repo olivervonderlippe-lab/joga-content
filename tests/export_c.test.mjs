@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { makeExportHandler, jobToken, signBody, keys } from '../netlify/functions/export.mjs';
+import { unq } from '../netlify/lib/export-r2.mjs';
 
 let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
 const PREVIEW = 'https://deploy-preview-99--joga-content.netlify.app/api/export', LIVE = 'https://joga-content.netlify.app/api/export';
@@ -206,5 +207,8 @@ await t('Antworten an den Browser enthalten keine Geheimnisse und keine Auftrags
   const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
   const txt = JSON.stringify((await s.call('GET', '/jobs')).body) + JSON.stringify((await s.call('GET', `/jobs/${id}`)).body);
   for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET, 'salt', 'nonces']) assert.ok(!txt.includes(v), v);
+});
+await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
+  assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');
 });
 console.log(`\n${pass} Tests bestanden (Export Architektur C)`);
