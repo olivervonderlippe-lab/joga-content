@@ -1,0 +1,482 @@
+[
+ {
+  "nr": 1,
+  "group": "Locker werden",
+  "name": "Guten Morgen",
+  "moves": [
+   "Arme heben",
+   "Seitneigen",
+   "Schulterkreisen",
+   "Kniebeugen",
+   "Fersenheben"
+  ]
+ },
+ {
+  "nr": 2,
+  "group": "Locker werden",
+  "name": "Schultern locker",
+  "moves": [
+   "Schultern heben",
+   "Schulterkreisen",
+   "Arme pendeln",
+   "Arme öffnen",
+   "Arme ausschütteln"
+  ]
+ },
+ {
+  "nr": 3,
+  "group": "Locker werden",
+  "name": "Rücken bewegen",
+  "moves": [
+   "Rücken runden",
+   "Brust öffnen",
+   "Oberkörper drehen",
+   "Seitneigen",
+   "Vorbeugen"
+  ]
+ },
+ {
+  "nr": 4,
+  "group": "Locker werden",
+  "name": "Hüfte locker",
+  "moves": [
+   "Beckenkippen",
+   "Hüftkreisen",
+   "Seitliches Verlagern",
+   "Knieheben",
+   "Beckenschwingen"
+  ]
+ },
+ {
+  "nr": 5,
+  "group": "Locker werden",
+  "name": "Arme in Bewegung",
+  "moves": [
+   "Armkreisen",
+   "Armschwingen",
+   "Arme kreuzen",
+   "Nach oben greifen",
+   "Ausschütteln"
+  ]
+ },
+ {
+  "nr": 6,
+  "group": "Locker werden",
+  "name": "Füße wach machen",
+  "moves": [
+   "Fersenheben",
+   "Zehenheben",
+   "Fußwippen",
+   "Fersen antippen",
+   "Auf der Stelle gehen"
+  ]
+ },
+ {
+  "nr": 7,
+  "group": "Locker werden",
+  "name": "Brustkorb öffnen",
+  "moves": [
+   "Arme öffnen",
+   "Ellenbogen zurückziehen",
+   "Arme heben",
+   "Brustkorb drehen",
+   "Seitlich strecken"
+  ]
+ },
+ {
+  "nr": 8,
+  "group": "Locker werden",
+  "name": "Einmal durchbewegen",
+  "moves": [
+   "Schulterkreisen",
+   "Hüftkreisen",
+   "Kniebeugen",
+   "Oberkörperdrehen",
+   "Fersenheben"
+  ]
+ },
+ {
+  "nr": 9,
+  "group": "Locker werden",
+  "name": "Alles ausschütteln",
+  "moves": [
+   "Hände",
+   "Arme",
+   "Schultern",
+   "Beine abwechselnd",
+   "Ganzer Körper locker wippen"
+  ]
+ },
+ {
+  "nr": 10,
+  "group": "Locker werden",
+  "name": "Schluss mit Sitzen",
+  "moves": [
+   "Aufrichten",
+   "Arme strecken",
+   "Hüfte strecken",
+   "Kniebeugen",
+   "Rückwärtiges Fußtippen"
+  ]
+ },
+ {
+  "nr": 11,
+  "group": "In Schwung kommen",
+  "name": "Einfach losgehen",
+  "moves": [
+   "Gehen am Platz",
+   "Knieheben",
+   "Fersen zum Po",
+   "Seitliches Tippen",
+   "Armschwingen"
+  ]
+ },
+ {
+  "nr": 12,
+  "group": "In Schwung kommen",
+  "name": "Rechts und links",
+  "moves": [
+   "Seitwärtsschritte",
+   "Seitliches Greifen",
+   "Seitliches Schieben",
+   "Seitliches Tippen",
+   "Seitneigen"
+  ]
+ },
+ {
+  "nr": 13,
+  "group": "In Schwung kommen",
+  "name": "Über Kreuz",
+  "moves": [
+   "Hand zum Gegenknie",
+   "Diagonal greifen",
+   "Gegengleich marschieren",
+   "Diagonal schieben",
+   "Über Kreuz tippen"
+  ]
+ },
+ {
+  "nr": 14,
+  "group": "In Schwung kommen",
+  "name": "Hoch und runter",
+  "moves": [
+   "Kniebeugen",
+   "Arme heben",
+   "Fersenheben",
+   "Kniebeuge mit Armheben",
+   "Aufrichten und strecken"
+  ]
+ },
+ {
+  "nr": 15,
+  "group": "In Schwung kommen",
+  "name": "Box dich locker",
+  "moves": [
+   "Gerade Schläge",
+   "Diagonale Schläge",
+   "Seitliche Schläge",
+   "Schläge nach oben",
+   "Lockeres Marschieren"
+  ]
+ },
+ {
+  "nr": 16,
+  "group": "In Schwung kommen",
+  "name": "Kleine Schritte",
+  "moves": [
+   "Vorwärtstippen",
+   "Rückwärtstippen",
+   "Seitwärtstippen",
+   "Diagonaltippen",
+   "Gehen am Platz"
+  ]
+ },
+ {
+  "nr": 17,
+  "group": "In Schwung kommen",
+  "name": "Ziehen und schieben",
+  "moves": [
+   "Nach vorne schieben",
+   "Zurückziehen",
+   "Nach oben schieben",
+   "Nach unten ziehen",
+   "Seitlich schieben"
+  ]
+ },
+ {
+  "nr": 18,
+  "group": "In Schwung kommen",
+  "name": "Bewegung mit Rhythmus",
+  "moves": [
+   "Marschieren",
+   "Seitwärtsschritte",
+   "Klatschen",
+   "Knieheben",
+   "Armschwingen"
+  ]
+ },
+ {
+  "nr": 19,
+  "group": "In Schwung kommen",
+  "name": "Hampelmann ohne Hüpfen",
+  "moves": [
+   "Seitliches Tippen",
+   "Arme heben",
+   "Beides kombinieren",
+   "Rückwärtstippen mit Armheben",
+   "Gehen am Platz"
+  ]
+ },
+ {
+  "nr": 20,
+  "group": "In Schwung kommen",
+  "name": "Fünf Minuten Energie",
+  "moves": [
+   "Marschieren",
+   "Boxen",
+   "Kniebeugen",
+   "Seitwärtsschritte",
+   "Diagonal greifen"
+  ]
+ },
+ {
+  "nr": 21,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Starke Beine",
+  "moves": [
+   "Kleine Kniebeugen",
+   "Breite Kniebeugen",
+   "Seitliches Verlagern",
+   "Rückwärtstippen mit Kniebeuge",
+   "Fersenheben"
+  ]
+ },
+ {
+  "nr": 22,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Stabil stehen",
+  "moves": [
+   "Gewichtsverlagerung",
+   "Versetzter Stand",
+   "Knieheben",
+   "Seitliches Fußtippen",
+   "Rückwärtstippen"
+  ]
+ },
+ {
+  "nr": 23,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Kraft ohne Gewichte",
+  "moves": [
+   "Kniebeugen",
+   "Hüftbeugen",
+   "Handflächen zusammendrücken",
+   "Ellenbogen zurückziehen",
+   "Fersenheben"
+  ]
+ },
+ {
+  "nr": 24,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Starke Körpermitte",
+  "moves": [
+   "Knieheben",
+   "Hand zum Gegenknie",
+   "Seitliches Knieheben",
+   "Kontrollierte Rotation",
+   "Diagonales Ziehen"
+  ]
+ },
+ {
+  "nr": 25,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Waden und Füße",
+  "moves": [
+   "Fersenheben",
+   "Zehenheben",
+   "Fußwippen",
+   "Versetztes Fersenheben",
+   "Gehen am Platz"
+  ]
+ },
+ {
+  "nr": 26,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Po in Bewegung",
+  "moves": [
+   "Hüftbeugen",
+   "Bein nach hinten tippen",
+   "Seitliches Beintippen",
+   "Kniebeugen",
+   "Beckenstrecken"
+  ]
+ },
+ {
+  "nr": 27,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Balance in Bewegung",
+  "moves": [
+   "Vorwärtstippen",
+   "Seitwärtstippen",
+   "Rückwärtstippen",
+   "Knieheben",
+   "Gewichtsverlagerung"
+  ]
+ },
+ {
+  "nr": 28,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Starke Schultern",
+  "moves": [
+   "Arme seitlich heben",
+   "Arme nach vorne heben",
+   "Kleine Armkreise",
+   "Ellenbogen öffnen",
+   "Arme nach oben drücken"
+  ]
+ },
+ {
+  "nr": 29,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Langsam macht stark",
+  "moves": [
+   "Langsame Kniebeugen",
+   "Langsame Hüftbeugen",
+   "Langsames Fersenheben",
+   "Langsames Knieheben",
+   "Langsames Armheben"
+  ]
+ },
+ {
+  "nr": 30,
+  "group": "Kraft und Gleichgewicht",
+  "name": "Ganzkörperkraft",
+  "moves": [
+   "Kniebeugen",
+   "Diagonales Ziehen",
+   "Hüftbeugen",
+   "Knieheben",
+   "Fersenheben mit Armstreckung"
+  ]
+ },
+ {
+  "nr": 31,
+  "group": "Strecken und entspannen",
+  "name": "Mach dich lang",
+  "moves": [
+   "Arme heben",
+   "Diagonal greifen",
+   "Seitneigen",
+   "Fersenheben",
+   "Arme weit öffnen"
+  ]
+ },
+ {
+  "nr": 32,
+  "group": "Strecken und entspannen",
+  "name": "Dreh dich",
+  "moves": [
+   "Schulterrotation",
+   "Brustkorbdrehung",
+   "Armschwingen",
+   "Diagonales Greifen",
+   "Sanftes Ganzkörperdrehen"
+  ]
+ },
+ {
+  "nr": 33,
+  "group": "Strecken und entspannen",
+  "name": "Seitlich beweglich",
+  "moves": [
+   "Seitneigen",
+   "Seitliches Greifen",
+   "Seitliches Verlagern",
+   "Seitliches Tippen",
+   "Seitneigen mit Armheben"
+  ]
+ },
+ {
+  "nr": 34,
+  "group": "Strecken und entspannen",
+  "name": "Rückenpause",
+  "moves": [
+   "Brust öffnen",
+   "Rücken runden",
+   "Hüftbeugen",
+   "Oberkörperdrehen",
+   "Aufrichten"
+  ]
+ },
+ {
+  "nr": 35,
+  "group": "Strecken und entspannen",
+  "name": "Hüftpause",
+  "moves": [
+   "Hüftkreisen",
+   "Beckenkippen",
+   "Seitliches Verlagern",
+   "Rückwärtstippen",
+   "Hüfte strecken"
+  ]
+ },
+ {
+  "nr": 36,
+  "group": "Strecken und entspannen",
+  "name": "Nacken und Schultern",
+  "moves": [
+   "Kopf sanft drehen",
+   "Kopf seitlich neigen",
+   "Schultern heben",
+   "Schulterkreisen",
+   "Arme ausschütteln"
+  ]
+ },
+ {
+  "nr": 37,
+  "group": "Strecken und entspannen",
+  "name": "Die kleine Welle",
+  "moves": [
+   "Knie beugen",
+   "Rücken runden",
+   "Hüfte strecken",
+   "Brust öffnen",
+   "Arme heben"
+  ]
+ },
+ {
+  "nr": 38,
+  "group": "Strecken und entspannen",
+  "name": "Tief durchatmen",
+  "moves": [
+   "Arme heben und senken",
+   "Brust öffnen",
+   "Seitneigen",
+   "Langsam drehen",
+   "Locker pendeln"
+  ]
+ },
+ {
+  "nr": 39,
+  "group": "Strecken und entspannen",
+  "name": "Feierabend",
+  "moves": [
+   "Schultern lockern",
+   "Arme schwingen",
+   "Hüfte kreisen",
+   "Rücken mobilisieren",
+   "Körper strecken"
+  ]
+ },
+ {
+  "nr": 40,
+  "group": "Strecken und entspannen",
+  "name": "Einfach wohlfühlen",
+  "moves": [
+   "Locker wippen",
+   "Arme schwingen",
+   "Seitlich strecken",
+   "Sanft drehen",
+   "Ruhig atmen und bewegen"
+  ]
+ }
+]

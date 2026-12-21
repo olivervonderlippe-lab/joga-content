@@ -4936,6 +4936,7 @@ function migrateOliItem(m, forceId) {
 }
 function migrateState(s) {
   const out = { ...s };
+  out.dailyMoves = DM.normalizeState(out.dailyMoves); // DAILY MOVES: Produktionsstatus und ergänzte Routinen; fehlt oder beschädigt -> leer, sonst bleibt alles wie gespeichert
   out.werkstatt = WK.normalize(out.werkstatt); // Stundenwerkstatt: fehlt oder ist beschädigt -> Seed; sonst bleibt alles wie gespeichert
   if (!Array.isArray(out.content)) out.content = [];
   if (!Array.isArray(out.tests)) out.tests = []; // Altbestand (14-Tage-Test) bleibt unangetastet im State, ohne Funktion
@@ -6549,13 +6550,13 @@ function AnalyseView({ state, update, ui, setUi, gotoContent }) {
   );
 }
 
-/* ---- Bibliothek (Utility, kein Haupttab): Hooks und Moves ---- */
+/* ---- Bibliothek (Utility, kein Haupttab): Hooks, Moves und DAILY MOVES ---- */
 function BibliothekView({ state, update, sub, setSub, hookCtx, setHookCtx, onClose }) {
   return (
     <section>
       <header className="head"><h1>Bibliothek</h1><Btn small onClick={onClose}>Schließen</Btn></header>
-      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag></div>
-      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : <Library state={state} update={update} />}
+      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag><Tag on={sub === 'daily'} onClick={() => setSub('daily')}>DAILY MOVES</Tag></div>
+      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : sub === 'daily' ? <DailyMoves state={state} update={update} /> : <Library state={state} update={update} />}
     </section>
   );
 }
@@ -6748,7 +6749,7 @@ function Hooks({ state, update, ctx, setCtx }) {
 // ---------- Speicherstatus, Warnungen und Speicheranzeige (Schritt A) ----------
 const SYNC_LABEL = { 'lädt': 'lädt …', gespeichert: 'gespeichert', speichert: 'Speicherung läuft', ausstehend: 'nicht gespeichert', fehler: 'Speicherfehler', konflikt: 'Konflikt', 'zugroß': 'nicht gespeichert: zu groß', PIN: 'PIN', kopiert: 'kopiert …', veraltet: 'Tab veraltet' };
 const syncTime = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
-const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', labConcepts: 'LAB: Content-Konzepte (volle Details)', labConceptIndex: 'LAB: Konzeptindex', labMoveSnaps: 'LAB: Bewegungs-Snapshots', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
+const AREA_NAMES = { content: 'Content-Pieces', werkstatt: 'Stundenwerkstatt', dailyMoves: 'DAILY MOVES: Produktionsstatus', labEngineRuns: 'LAB: volle Laufdetails (40)', labRunIndex: 'LAB: Laufindex', labFeedback: 'LAB: Bewertungen', labIdeas: 'LAB: Ideen', labReview: 'LAB: Freigaben Bewegungen', labLibReview: 'LAB: Freigaben Bibliothek', labEdgeReview: 'LAB: Übergänge', labUsage: 'LAB: Kostenprotokoll', labConcepts: 'LAB: Content-Konzepte (volle Details)', labConceptIndex: 'LAB: Konzeptindex', labMoveSnaps: 'LAB: Bewegungs-Snapshots', moves: 'Moves', oliContent: 'Oli-Content', reels: 'Reels', reviews: 'Reviews', shoots: 'Drehs' };
 function SyncBanner({ s, open, setOpen }) {
   const { sync, info } = s; const err = info.error, cf = info.conflict, loc = info.local, sz = info.sizes;
   const [rep, setRep] = useState(null), [srv, setSrv] = useState(null), [busy, setBusy] = useState(false), [ow, setOw] = useState(false);
@@ -6988,7 +6989,7 @@ function PinGate({ onDone }) {
 function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
-  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
+  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves' | 'daily'
   const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'ce-surprise' | 'gen' | 'pruefen'
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',

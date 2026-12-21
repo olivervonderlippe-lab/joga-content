@@ -48,3 +48,14 @@ Fotos: `stills/still-NN.jpg` (1080 × 1920) und `stills/thumb-NN.jpg`.
 - Ich-Sprüche (`tile.ich`) kommen erst nach Freigabe (`tile.freigabe`, Häkchen im Spruch-Editor) in die Verlosung.
 - Sprüche erscheinen in Produktion nur, wenn der Format-Filter auf „Spruch“ steht; der Zufallsgenerator ignoriert sie.
 - Import: `sprueche-001-100.json` über Produktion → ÜBERSICHT → Import. Neue Fotos: `stills/still-NN.jpg` + `thumb-NN.jpg` ablegen und `STILLS` in `src/app.jsx` ergänzen.
+
+## DAILY MOVES (Bibliothek)
+
+Bibliothek → **DAILY MOVES** (Unterzeile „Einfach bewegen. Jeden Tag.“, Absender JOGA, Welt MOVES): Serie mit 50 Routinen, je fünf Bewegungen. Nr. 1–40 stehend (Namen und Bewegungen aus der Vorgabe), Nr. 41–50 am Boden.
+- Jede Routine hat eine dreistellige Seriennummer (001–050), ein kompaktes Drehskript (Format, Bild, einheitliches Reel-Schema 00–03 Hook, 5 × 8 s Bewegung mit Einblendung „Name · 60 SEK.“ und Seitenwechsel, 43–46 Endcard; Full Follow Along mit Zeitfenstern; unverbindlicher Drehort-Vorschlag, einheitliche Endcard, Hinweis, Caption) und einen Produktionsstatus: Offen, Gedreht, Veröffentlicht.
+- **Zeit:** jede Routine 5 Bewegungen × 60 Sekunden = 5 Minuten, optional zweiter Durchgang = 10 Minuten. Keine Sonderfälle, auch bei Zusatzroutinen (`DM.addRoutine` setzt immer 60 Sekunden).
+- Anleitungen, Hooks, Drehskripte und Captions sind Entwürfe zur Prüfung. Die Bewegungen sind noch keine durchchoreografierten Flows.
+- Daten in `src/daily_moves.js`, Ansicht in `src/daily_view.jsx`, Styles `.dm-*` in `src/input.css`, Test in `tests/daily_moves.test.js`.
+- **Status** liegt im bestehenden App-Zustand unter `dailyMoves = { v, status: { [Routinen-ID]: { s, at } }, extra: [] }` und läuft damit durch dieselbe Speicherung, Synchronisation und Sicherung wie alles andere. Offen wird nicht gespeichert.
+- **Weitere Routinen:** als Eintrag in `dailyMoves.extra` (Schema wie in `DM.BASE`, Nr. ab 51, `DM.addRoutine` vergibt die nächste Nummer) oder fest in `src/daily_moves.js` ergänzen. Die Ansicht, der Status und die Filter ändern sich dafür nicht.
+- Keine Änderung an Movement Engine, Content Engine, Server, Backup-Code und bestehenden Content-Formaten.
