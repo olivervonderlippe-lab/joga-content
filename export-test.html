@@ -37,7 +37,7 @@
 
   <h2>1 · Prüfen</h2>
   <div class="card">
-    <button id="btnSelf">Selbsttest</button><button class="sec" id="btnMachines">Fly-Maschinen</button>
+    <button id="btnSelf">Selbsttest</button><button class="sec" id="btnProbe">Startprobe (ohne Start)</button><button class="sec" id="btnMachines">Fly-Maschinen</button>
     <div id="selfOut"></div>
   </div>
 
@@ -87,6 +87,12 @@
     $('selfOut').innerHTML = '<div class="mut">läuft …</div>';
     try { const r = await api('GET', '/selftest');
       $('selfOut').innerHTML = `<p class="${r.ok ? 'ok' : 'bad'}"><b>${r.ok ? 'Alle Prüfungen bestanden' : 'Prüfungen mit Fehlern'}</b> · ${esc(r.at)}</p><table>` + r.checks.map(c => `<tr><td class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</td><td>${esc(c.name)}</td><td class="mut">${esc(c.detail)}</td></tr>`).join('') + '</table>';
+    } catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  };
+  $('btnProbe').onclick = async () => {
+    $('selfOut').innerHTML = '<div class="mut">läuft …</div>';
+    try { const r = await api('POST', '/probe', {});
+      $('selfOut').innerHTML = `<p class="${r.ok ? 'ok' : 'bad'}"><b>Startprobe ${r.ok ? 'bestanden' : 'fehlgeschlagen'}</b> · ${esc(r.size)} · ${esc(r.region)} · ${esc(r.at)}</p><table>` + r.checks.map(c => `<tr><td class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</td><td>${esc(c.name)}</td><td class="mut">${esc(c.detail)}</td></tr>`).join('') + '</table>';
     } catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
   };
   $('btnMachines').onclick = async () => {
