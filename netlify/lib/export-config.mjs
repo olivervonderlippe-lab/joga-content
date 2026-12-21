@@ -30,5 +30,6 @@ export const EXPORT_CONFIG = {
   downloadTtlS: 10 * 60,
   sigWindowS: 300,
   encode: { preset: 'fast', crf: 20, maxrate: '8M', bufsize: '16M', audioBitrate: '160k' },
+  allowWithoutClientKey: false,  // Anlegen nur mit Idempotenz-Schlüssel
   requiredSuffix: '-test',       // Spike: nur TEST-Bucket und TEST-App zulässig
 };

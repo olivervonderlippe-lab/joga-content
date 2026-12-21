@@ -26,7 +26,7 @@
 </head>
 <body>
 <main>
-  <h1>Export-Spike <span class="tag">TEST</span></h1>
+  <h1>Export-Spike <span class="tag">TEST</span> <span class="mut" id="pageVer">Seite v4 · Doppeltipp-Schutz</span></h1>
   <div class="mut">Video-Split über R2 + Fly-Worker. Nur Deploy-Preview, nur TEST-Ressourcen. <span id="ua"></span></div>
 
   <div class="card" id="pinCard">
@@ -230,7 +230,7 @@
     try { const r = await api('GET', '/jobs'); const jobs = r.jobs;
       $('jobsInfo').textContent = `${jobs.length} Aufträge · Tageslimit ${r.limits.dailyLimit} · ${new Date().toLocaleTimeString('de-DE')}`;
       $('jobs').innerHTML = jobs.map(j => `<div class="card"><div><b>${j.id.slice(0, 8)}</b> · <b class="${j.state === 'done' ? 'ok' : (j.state === 'failed' || j.state === 'aborted') ? 'bad' : ''}">${j.state}</b> · ${esc(j.name)} · ${fmtB(j.size)} · Versuch ${j.attempt}/${j.maxAttempts} · ${esc(j.machineSize)}</div>
-        <div class="mut">angelegt ${esc(new Date(j.createdAt).toLocaleString('de-DE'))}${j.progress ? ` · Clip ${j.progress.clip}/${j.progress.of}` : ''}${j.result && j.result.runtimeSeconds != null ? ` · Laufzeit ${j.result.runtimeSeconds} s` : ''} · Kosten gesamt ≈ ${j.costTotalUsd} $ von ${j.budgetUsd} $ (${(j.costs || []).length} Versuch/e)${j.machine && j.machine.id ? ' · Maschine ' + esc(j.machine.id) : ''}</div>
+        <div class="mut">${j.idempotent ? 'mit Schlüssel' : 'ohne Schlüssel'} · angelegt ${esc(new Date(j.createdAt).toLocaleString('de-DE'))}${j.progress ? ` · Clip ${j.progress.clip}/${j.progress.of}` : ''}${j.result && j.result.runtimeSeconds != null ? ` · Laufzeit ${j.result.runtimeSeconds} s` : ''} · Kosten gesamt ≈ ${j.costTotalUsd} $ von ${j.budgetUsd} $ (${(j.costs || []).length} Versuch/e)${j.machine && j.machine.id ? ' · Maschine ' + esc(j.machine.id) : ''}</div>
         ${j.error ? `<div class="bad">${esc(j.error.code)}: ${esc(j.error.message)}</div>` : ''}
         <div class="row">${['done', 'failed'].includes(j.state) ? `<button class="sec" data-detail="${j.id}">Details</button>` : ''}${!['done', 'failed', 'aborted'].includes(j.state) ? `<button class="sec" data-abort="${j.id}">Abbrechen</button>` : ''}${j.state === 'failed' && j.error && j.error.code === 'cpu-bound' && !j.upsized ? `<button data-large="${j.id}">Einmal mit performance-4x</button>` : ''}</div>
         <div id="d-${j.id}"></div></div>`).join('') || '<div class="mut">Noch keine Aufträge.</div>';

@@ -51,7 +51,7 @@ export function makeExportHandler(deps = {}) {
     for (const o of objs) { const g = await r2().getJson(o.key); if (g) out.push(g.data); }
     return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
-  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, budgetUsd: j.budgetUsd ?? cfg.maxCostUsd, costTotalUsd: spentOf(j), costs: j.costs || [], history: j.history || [], uploadLog: (j.upload && j.upload.log) || [] });
+  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, idempotent: j.idempotent === true, budgetUsd: j.budgetUsd ?? cfg.maxCostUsd, costTotalUsd: spentOf(j), costs: j.costs || [], history: j.history || [], uploadLog: (j.upload && j.upload.log) || [] });
 
   // ---------- Kostenbudget pro Auftrag (alle Versuche zusammen) ----------
   const rateOf = (size) => cfg.ratesUsdPerHour[size] || 0;
@@ -241,7 +241,7 @@ export function makeExportHandler(deps = {}) {
       return json({ error: 'Unbekannte Aktion', code: 'path' }, 404);
     } catch (e) {
       const status = e.http || (e.code && /^(r2|fly)-/.test(e.code) ? 502 : 500);
-      return json({ error: String(e.message || e).slice(0, 400), code: e.code || 'error', ...(e.need != null ? { remaining: e.remaining, need: e.need, spent: e.spent } : {}) }, status);
+      return json({ error: String(e.message || e).slice(0, 400), code: e.code || 'error', ...(e.need != null ? { remaining: e.remaining, need: e.need, spent: e.spent } : {}), ...(e.id ? { id: e.id } : {}) }, status);
     }
   };
 
@@ -256,6 +256,8 @@ export function makeExportHandler(deps = {}) {
     const limitHit = jobs.filter(j => String(j.createdAt).slice(0, 10) === today).length >= cfg.dailyLimit.test;
     // Idempotenz: Schlüssel pro Dateiauswahl (vom Browser, 256 Bit zufällig) → feste Auftrags-ID; doppeltes Anlegen liefert denselben Auftrag
     const clientKey = /^[a-f0-9]{64}$/.test(String(b.clientKey || '')) ? b.clientKey : null;
+    // Ohne Schlüssel kein Auftrag (veraltete Seiten scheitern sichtbar statt doppelt anzulegen)
+    if (!clientKey && !cfg.allowWithoutClientKey) throw Object.assign(new Error('Veraltete Testseite – bitte Seite neu laden'), { http: 400, code: 'client-key-required' });
     const id = clientKey ? sha('job.' + clientKey).slice(0, 32) : randomBytes(16).toString('hex');
     const reuse = async () => {
       const g = await r2().getJson(keys.job(id)); if (!g) return null;
@@ -263,6 +265,10 @@ export function makeExportHandler(deps = {}) {
       return { id, partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts, reused: true };
     };
     if (clientKey) { const r = await reuse(); if (r) return r; }
+    // Zweite Sperre unabhängig vom Browser: gleiche Datei (Name, Größe) und gleiche Segmente, erster Auftrag noch offen
+    const sameSegs = JSON.stringify(segs);
+    const dup = jobs.find(j => !TERMINAL.has(j.state) && j.upload && j.upload.name === name && j.upload.size === size && JSON.stringify((j.params || {}).segments) === sameSegs);
+    if (dup) throw Object.assign(new Error('Für diese Datei und diese Segmente läuft bereits ein Auftrag (' + dup.id.slice(0, 8) + ', ' + dup.state + ')'), { http: 409, code: 'duplicate', id: dup.id });
     if (limitHit) throw Object.assign(new Error(`Tageslimit erreicht (${cfg.dailyLimit.test} Aufträge)`), { http: 429, code: 'daily-limit' });
     const ct = /^video\/[\w.+-]+$/.test(b.contentType || '') ? b.contentType : 'video/mp4';
     const uploadId = await r2().createMultipart(keys.src(id), ct);

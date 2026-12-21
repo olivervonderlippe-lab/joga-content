@@ -54,7 +54,7 @@ function setup(o = {}) {
   let clock = o.clock || Date.parse('2026-12-21T10:00:00Z');
   const r2 = fakeR2(), fly = fakeFly();
   const fetchCalls = [];
-  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
+  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, allowWithoutClientKey: true, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
   const ctx = (prod) => ({ deploy: { context: prod ? 'production' : 'deploy-preview', published: !!prod }, ip: '10.0.0.' + Math.floor(Math.random() * 200) });
   const call = async (method, path, body, { pin = '1234', base = PREVIEW, prod = false, headers = {} } = {}) => {
     const res = await h(new Request(base + path, { method, headers: { 'content-type': 'application/json', ...(pin ? { 'x-joga-pin': pin } : {}), ...headers }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), ctx(prod));
@@ -67,7 +67,7 @@ function setup(o = {}) {
     return call('POST', path, raw, { pin: '', headers: { 'x-job-id': id, 'x-job-attempt': String(attempt), 'x-job-ts': String(ts), 'x-job-nonce': nonce, 'x-job-sig': sig } });
   };
   const upload = async (b = {}) => {
-    const c = await call('POST', '/jobs', { name: 'luna.mp4', size: 40 * 1024 * 1024, contentType: 'video/mp4', segments: [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 6 }], ...b });
+    const c = await call('POST', '/jobs', { name: 'luna' + randomBytes(4).toString('hex') + '.mp4', size: 40 * 1024 * 1024, contentType: 'video/mp4', segments: [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 6 }], ...b });
     assert.equal(c.status, 201, JSON.stringify(c.body));
     const id = c.body.id, j = (await r2.getJson(keys.job(id))).data;
     const pu = await call('POST', `/jobs/${id}/parts`, { parts: [1, 2, 3] });
@@ -90,8 +90,8 @@ await t('Anlage prüft Größe, Segmente, Tageslimit', async () => {
   assert.equal((await s.call('POST', '/jobs', { size: 1e6, segments: [{ start: 2, end: 1 }] })).body.code, 'segments');
   assert.equal((await s.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 301 }] })).body.code, 'segments');
   const s2 = setup({ config: { dailyLimit: { test: 2 } } });
-  for (let i = 0; i < 2; i++) assert.equal((await s2.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 1 }] })).status, 201);
-  const r = await s2.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 1 }] }); assert.equal(r.status, 429); assert.equal(r.body.code, 'daily-limit');
+  for (let i = 0; i < 2; i++) assert.equal((await s2.call('POST', '/jobs', { name: 'd' + i, size: 1e6, segments: [{ start: 0, end: 1 }] })).status, 201);
+  const r = await s2.call('POST', '/jobs', { name: 'd9', size: 1e6, segments: [{ start: 0, end: 1 }] }); assert.equal(r.status, 429); assert.equal(r.body.code, 'daily-limit');
 });
 await t('Upload unvollständig → kein Abschluss; vollständig → wartend und Start genau einer Maschine', async () => {
   const s = setup();
@@ -262,7 +262,17 @@ await t('Idempotentes Anlegen: gleicher Schlüssel (auch parallel) → genau ein
   const j = (await s.r2.getJson(keys.job(a.body.id))).data; s.r2.mp.get(j.upload.uploadId).parts = [16, 16, 8].map((x, i) => ({ n: i + 1, etag: 'p' + i, size: x * 1024 * 1024 }));
   await s.call('POST', `/jobs/${a.body.id}/complete`, {});
   assert.equal((await s.call('POST', '/jobs', body)).body.code, 'already-submitted');
-  const other = await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') }); assert.notEqual(other.body.id, a.body.id);
+  const other = await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') }); assert.equal(other.status, 409); assert.equal(other.body.code, 'duplicate');
+});
+await t('Doppelte Aufträge: ohne Schlüssel abgelehnt; gleiche Datei + Segmente mit anderem Schlüssel abgelehnt, solange offen', async () => {
+  const s = setup({ config: { allowWithoutClientKey: false } }); const body = { name: 'IMG_9090.MOV', size: 1069974126, segments: [{ start: 0, end: 30 }, { start: 30, end: 60 }, { start: 60, end: 90 }] };
+  const r0 = await s.call('POST', '/jobs', body); assert.equal(r0.status, 400); assert.equal(r0.body.code, 'client-key-required');
+  const a = await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') }); assert.equal(a.status, 201);
+  const b = await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') }); assert.equal(b.status, 409); assert.equal(b.body.code, 'duplicate'); assert.equal(b.body.id, a.body.id);
+  const other = await s.call('POST', '/jobs', { ...body, segments: [{ start: 0, end: 10 }], clientKey: randomBytes(32).toString('hex') }); assert.equal(other.status, 201, 'andere Segmente erlaubt');
+  await s.call('POST', `/jobs/${a.body.id}/abort`, {});
+  assert.equal((await s.call('POST', '/jobs', { ...body, clientKey: randomBytes(32).toString('hex') })).status, 201, 'nach Abschluss/Abbruch wieder möglich');
+  assert.equal((await s.call('GET', `/jobs/${a.body.id}`)).body.idempotent, true);
 });
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');
