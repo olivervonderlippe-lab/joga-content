@@ -5746,6 +5746,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
   const [seed, setSeed] = useState(0);
   const [rolls, setRolls] = useState({});
   const [weekOpen, setWeekOpen] = useState(false);
+  const [fold, setFold] = useState({ B: false, C: false }); // Heute produzieren / Offen-gefährdet: standardmäßig eingeklappt
   const [gen, setGen] = useState({ slot: '', source: 'mix', res: null, none: false });
   const today = todayISO(), horizon = addDays(today, 7);
   const markPosted = (p) => {
@@ -5762,6 +5763,11 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
   const act = (p) => p.status === 'Drehbereit' ? (p.prodType === 'Neudreh' ? 'Dreh öffnen' : 'Schnitt öffnen') : p.status === 'Gedreht' ? 'Schnitt öffnen' : 'Öffnen';
   const go = (p) => p.status === 'Drehbereit' ? gotoBriefing(p.id) : gotoContent(p.id); // Drehbereit → Drehbriefing, sonst Editor
   const sec = (id, title, sub, children) => <div data-heute={id} className="sheet" style={WRAP}><h2 style={{ marginBottom: 2 }}>{title}</h2>{sub && <div className="hint" style={{ marginTop: 0 }}>{sub}</div>}{children}</div>;
+  const foldInfo = { B: B.length ? B.length + (B.length === 1 ? ' Piece' : ' Pieces') : 'nichts offen', C: C.length ? C.length + ' offen' + (C.filter(p => ampel(p, today).c === 'red').length ? ' · ' + C.filter(p => ampel(p, today).c === 'red').length + ' rot' : '') : 'nichts gefährdet' };
+  const foldSec = (id, title, sub, children) => <div data-heute={id} className="sheet" style={WRAP}>
+    <h2 style={{ marginBottom: fold[id] ? 2 : 0 }}><button type="button" data-fold={id} aria-expanded={!!fold[id]} onClick={() => setFold({ ...fold, [id]: !fold[id] })} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: 'none', border: 0, padding: 0, margin: 0, color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}><span>{title}</span><span className="meta" style={{ flex: 'none', fontWeight: 'normal' }}>{foldInfo[id]} {fold[id] ? '▾' : '▸'}</span></button></h2>
+    {fold[id] && <>{sub && <div className="hint" style={{ marginTop: 0 }}>{sub}</div>}{children}</>}
+  </div>;
   return (
     <section>
       <header className="head"><h1>Heute</h1><span className="meta" data-today>{wdName(today)} {fmtD(today)}{today.slice(0, 4)}</span></header>
@@ -5830,7 +5836,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
           {plan.length > 3 && <div className="row" style={{ marginTop: 8 }}><Btn small onClick={() => setWeekOpen(!weekOpen)}>{weekOpen ? 'Nur 3 Tage zeigen' : 'Alle ' + plan.length + ' Tage zeigen'}</Btn></div>}
         </>);
       })()}
-      {sec('B', 'Heute produzieren', B.length ? 'Fällig in den nächsten 7 Tagen und noch nicht geschnitten. Drehbereite Neudrehs zuerst.' : null, B.length === 0 ? <div className="meta" data-empty>Nichts zu produzieren.</div> : B.map(p => (
+      {foldSec('B', 'Heute produzieren', B.length ? 'Fällig in den nächsten 7 Tagen und noch nicht geschnitten. Drehbereite Neudrehs zuerst.' : null, B.length === 0 ? <div className="meta" data-empty>Nichts zu produzieren.</div> : B.map(p => (
         <div key={p.id} data-card data-id={p.id} className="card slim" style={{ marginTop: 8 }}>
           <div className="card-top"><div className="hook">{p.title}</div></div>
           <div className="meta">Veröffentlichung {wdName(p.publishDate)} {fmtD(p.publishDate)} · {pieceLen(p) ? pieceLen(p) + ' Sek.' : 'Länge offen'} · {p.entry} · {AUDIO_SHORT[p.audio]} · {p.prodType}</div>
@@ -5839,7 +5845,7 @@ function HeuteView({ state, update, gotoContent, gotoBriefing, gotoLab }) {
           <div className="row" style={{ marginTop: 8 }}><Btn small kind={p.status === 'Drehbereit' ? 'primary' : undefined} onClick={() => go(p)}>{act(p)}</Btn></div>
         </div>
       )))}
-      {sec('C', 'Offen / gefährdet', 'Nächste 7 Tage, Status noch zu niedrig. Rot: unter 48 h. Gelb: noch mindestens 48 h.' + (greens ? ' ' + greens + ' bereits fertig (grün).' : ''), C.length === 0 ? <div className="meta" data-empty>Nichts gefährdet.</div> : C.map(p => { const a = ampel(p, today); return (
+      {foldSec('C', 'Offen / gefährdet', 'Nächste 7 Tage, Status noch zu niedrig. Rot: unter 48 h. Gelb: noch mindestens 48 h.' + (greens ? ' ' + greens + ' bereits fertig (grün).' : ''), C.length === 0 ? <div className="meta" data-empty>Nichts gefährdet.</div> : C.map(p => { const a = ampel(p, today); return (
         <div key={p.id} data-risk data-id={p.id} className="row between" onClick={() => gotoContent(p.id)} style={{ cursor: 'pointer', margin: '8px 0' }}>
           <span style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}><Dot c={a.c} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span></span>
           <span className="meta" style={{ flex: 'none' }}>{wdName(p.publishDate)} {fmtD(p.publishDate)} · {p.status} · {a.t}</span>
