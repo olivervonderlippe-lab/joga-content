@@ -1,0 +1,210 @@
+// Tests Export-Modul (Architektur C, Spike): Freigabe-Schalter, TEST-Sperre, PIN, Upload-Ablauf, Warteschlange mit
+// höchstens einer Maschine, Worker-Signaturen (Zeitstempel, Einmalwert, Versuch), Idempotenz, Wiederholungsregeln, Abbruch.
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { makeExportHandler, jobToken, signBody, keys } from '../netlify/functions/export.mjs';
+
+let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
+const PREVIEW = 'https://deploy-preview-99--joga-content.netlify.app/api/export', LIVE = 'https://joga-content.netlify.app/api/export';
+process.env.APP_PIN = '1234';
+const SECRET = 'cb-' + randomBytes(16).toString('hex');
+const IMG = 'registry.fly.io/joga-media-worker-test@sha256:' + 'a'.repeat(64);
+const ENV = { EXPORT_ENABLED: '1', APP_PIN: '1234', R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'AKID-geheim', R2_SECRET_ACCESS_KEY: 'SAK-geheim', R2_BUCKET: 'joga-media-test', R2_JURISDICTION: 'eu', FLY_APP: 'joga-media-worker-test', FLY_API_TOKEN: 'FlyV1 fm2_geheim', EXPORT_CALLBACK_SECRET: SECRET };
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+
+function authStore() { const m = new Map(); return () => ({ get: async (k) => m.get(k) ?? null, getWithMetadata: async (k) => m.has(k) ? { data: m.get(k), etag: 'e' } : null, set: async (k, v) => { m.set(k, v); return { modified: true }; } }); }
+function fakeR2() {
+  const objs = new Map(); let n = 0; const mp = new Map();
+  const r = {
+    objs, mp, puts: 0,
+    async headBucket() { return { ok: true, status: 200 }; },
+    async getJson(k) { const o = objs.get(k); return o ? { data: JSON.parse(o.body), etag: o.etag } : null; },
+    async putJson(k, obj, o = {}) {
+      await new Promise(res => setImmediate(res));
+      const cur = objs.get(k);
+      if (o.ifNoneMatch === '*' && cur) return { ok: false, status: 412 };
+      if (o.ifMatch && (!cur || cur.etag !== o.ifMatch)) return { ok: false, status: 412 };
+      const etag = 'e' + (++n); objs.set(k, { body: JSON.stringify(obj), etag, at: Date.now() }); r.puts++; return { ok: true, etag };
+    },
+    async del(k) { objs.delete(k); return true; },
+    async list(prefix) { return [...objs.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })); },
+    async createMultipart(k) { const id = 'up' + (++n); mp.set(id, { key: k, parts: [] }); return id; },
+    async listParts(k, id) { const u = mp.get(id); return u ? u.parts : null; },
+    async completeMultipart(k, id) { mp.delete(id); objs.set(k, { body: '{}', etag: 'src' }); return true; },
+    async abortMultipart(k, id) { mp.delete(id); return true; },
+    async presign(method, key, ttl, q = {}) { return `https://acc.eu.r2.cloudflarestorage.com/joga-media-test/${key}?X-Amz-Expires=${ttl}&X-Amz-Signature=sig&m=${method}${q.partNumber ? '&partNumber=' + q.partNumber : ''}`; },
+  };
+  return r;
+}
+function fakeFly() {
+  const machines = []; let n = 0;
+  const f = { machines, failStart: 0, starts: [],
+    appName: 'joga-media-worker-test',
+    async app() { return { name: 'joga-media-worker-test' }; },
+    async list() { await new Promise(res => setImmediate(res)); return machines.map(m => ({ ...m })); },
+    active(l) { return l.filter(m => !['destroyed', 'destroying'].includes(m.state)); },
+    async start(spec) { if (f.failStart > 0) { f.failStart--; throw Object.assign(new Error('Fly Start: HTTP 503'), { code: 'fly-503' }); } const m = { id: 'm' + (++n), state: 'started', spec }; machines.push(m); f.starts.push(spec); return { id: m.id, state: 'started' }; },
+    async stop(id) { const m = machines.find(x => x.id === id); if (m) m.state = 'destroyed'; return true; },
+  };
+  return f;
+}
+function setup(o = {}) {
+  let clock = o.clock || Date.parse('2026-12-21T10:00:00Z');
+  const r2 = fakeR2(), fly = fakeFly();
+  const fetchCalls = [];
+  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
+  const ctx = (prod) => ({ deploy: { context: prod ? 'production' : 'deploy-preview', published: !!prod }, ip: '10.0.0.' + Math.floor(Math.random() * 200) });
+  const call = async (method, path, body, { pin = '1234', base = PREVIEW, prod = false, headers = {} } = {}) => {
+    const res = await h(new Request(base + path, { method, headers: { 'content-type': 'application/json', ...(pin ? { 'x-joga-pin': pin } : {}), ...headers }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), ctx(prod));
+    return { status: res.status, body: await res.json() };
+  };
+  const worker = async (path, id, attempt, obj, { ts = Math.floor(clock / 1000), nonce = randomBytes(12).toString('hex'), tamper = false } = {}) => {
+    const job = (await r2.getJson(keys.job(id))).data;
+    const tok = jobToken(SECRET, id, attempt, job.salt), raw = JSON.stringify(obj);
+    const sig = signBody(tok, [String(ts), id, String(attempt), nonce, sha(tamper ? raw + 'x' : raw)]);
+    return call('POST', path, raw, { pin: '', headers: { 'x-job-id': id, 'x-job-attempt': String(attempt), 'x-job-ts': String(ts), 'x-job-nonce': nonce, 'x-job-sig': sig } });
+  };
+  const upload = async (b = {}) => {
+    const c = await call('POST', '/jobs', { name: 'luna.mp4', size: 40 * 1024 * 1024, contentType: 'video/mp4', segments: [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 6 }], ...b });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    const id = c.body.id, j = (await r2.getJson(keys.job(id))).data;
+    const pu = await call('POST', `/jobs/${id}/parts`, { parts: [1, 2, 3] });
+    assert.equal(pu.status, 200); assert.equal(pu.body.urls.length, 3);
+    const sizes = [16, 16, 8].map(x => x * 1024 * 1024);
+    r2.mp.get(j.upload.uploadId).parts = sizes.map((s, i) => ({ n: i + 1, etag: 'p' + i, size: s }));
+    return id;
+  };
+  return { r2, fly, call, worker, upload, fetchCalls, tick: (ms) => { clock += ms; }, get clock() { return clock; } };
+}
+
+await t('Schalter aus → 404, auch mit PIN', async () => { const s = setup({ env: { EXPORT_ENABLED: '' } }); const r = await s.call('GET', '/jobs'); assert.equal(r.status, 404); assert.equal(r.body.code, 'disabled'); });
+await t('LIVE (Hauptadresse, Production) → 403', async () => { const s = setup(); const r = await s.call('GET', '/jobs', undefined, { base: LIVE, prod: true }); assert.equal(r.status, 403); assert.equal(r.body.code, 'live-blocked'); });
+await t('Konfiguration ohne -test → Sperre', async () => { const s = setup({ env: { R2_BUCKET: 'joga-media-live' } }); assert.equal((await s.call('GET', '/jobs')).body.code, 'config-guard'); const s2 = setup({ env: { FLY_APP: 'joga-media-worker-live' } }); assert.equal((await s2.call('GET', '/jobs')).body.code, 'config-guard'); });
+await t('ohne PIN → 401', async () => { const s = setup(); assert.equal((await s.call('GET', '/jobs', undefined, { pin: '' })).status, 401); assert.equal((await s.call('GET', '/jobs', undefined, { pin: 'falsch' })).status, 401); });
+await t('Anlage prüft Größe, Segmente, Tageslimit', async () => {
+  const s = setup();
+  assert.equal((await s.call('POST', '/jobs', { size: 5e9, segments: [{ start: 0, end: 1 }] })).body.code, 'size');
+  assert.equal((await s.call('POST', '/jobs', { size: 1e6, segments: [] })).body.code, 'segments');
+  assert.equal((await s.call('POST', '/jobs', { size: 1e6, segments: [{ start: 2, end: 1 }] })).body.code, 'segments');
+  assert.equal((await s.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 301 }] })).body.code, 'segments');
+  const s2 = setup({ config: { dailyLimit: { test: 2 } } });
+  for (let i = 0; i < 2; i++) assert.equal((await s2.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 1 }] })).status, 201);
+  const r = await s2.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 1 }] }); assert.equal(r.status, 429); assert.equal(r.body.code, 'daily-limit');
+});
+await t('Upload unvollständig → kein Abschluss; vollständig → wartend und Start genau einer Maschine', async () => {
+  const s = setup();
+  const c = await s.call('POST', '/jobs', { name: 'x.mp4', size: 40 * 1024 * 1024, segments: [{ start: 0, end: 1 }] });
+  const r = await s.call('POST', `/jobs/${c.body.id}/complete`, {}); assert.equal(r.status, 409); assert.equal(r.body.code, 'incomplete');
+  const id = await s.upload();
+  const done = await s.call('POST', `/jobs/${id}/complete`, {});
+  assert.equal(done.status, 200); assert.equal(done.body.next.started, true);
+  const spec = s.fly.starts[0];
+  assert.equal(spec.image, IMG); assert.equal(spec.size, 'performance-2x'); assert.equal(spec.region, 'ams');
+  assert.equal(spec.env.API_BASE, 'https://deploy-preview-99--joga-content.netlify.app'); assert.equal(spec.env.HARD_LIMIT_MS, '900000');
+  assert.ok(!JSON.stringify(spec).includes(SECRET), 'Server-Geheimnis darf nicht an die Maschine');
+  const again = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(again.body.already, true); assert.equal(s.fly.starts.length, 1);
+});
+await t('höchstens eine Maschine: zweiter Auftrag wartet; parallele Anstöße starten nur einen', async () => {
+  const s = setup();
+  const a = await s.upload(); await s.call('POST', `/jobs/${a}/complete`, {});
+  const b = await s.upload(); const rb = await s.call('POST', `/jobs/${b}/complete`, {});
+  assert.equal(rb.body.state, 'queued'); assert.equal(rb.body.next.started, false); assert.equal(s.fly.starts.length, 1);
+  // parallel: Sperre frei, keine Maschine aktiv, zwei Anstöße gleichzeitig
+  const s2 = setup(); const x = await s2.upload(), y = await s2.upload();
+  await s2.call('POST', `/jobs/${x}/complete`, {}); s2.fly.machines.length = 0; await s2.r2.putJson(keys.lock, { jobId: null, at: new Date(s2.clock).toISOString() });
+  await s2.r2.objs.delete(keys.job(x));
+  await s2.call('POST', `/jobs/${y}/complete`, {}); // startet y
+  s2.fly.machines.length = 0; await s2.r2.putJson(keys.lock, { jobId: null, at: new Date(s2.clock).toISOString() });
+  const z1 = await s2.upload(), z2 = await s2.upload();
+  for (const z of [z1, z2]) { const j = (await s2.r2.getJson(keys.job(z))).data; await s2.r2.completeMultipart(keys.src(z), j.upload.uploadId); j.state = 'queued'; j.queuedAt = new Date(s2.clock).toISOString(); await s2.r2.putJson(keys.job(z), j); }
+  await s2.r2.objs.delete(keys.job(y));
+  const before = s2.fly.starts.length;
+  const res = await Promise.all([1, 2, 3].map(() => s2.call('POST', '/kick-now', {})));
+  assert.equal(s2.fly.starts.length - before, 1, 'genau ein Start trotz drei paralleler Anstöße: ' + JSON.stringify(res.map(r => r.body.reason || r.body.started)));
+});
+await t('Worker-Signatur: gültig → läuft; Wiederholung, Manipulation, veralteter Zeitstempel, falscher Versuch → 401', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
+  const nonce = randomBytes(12).toString('hex');
+  const m = await s.worker('/worker/manifest', id, 1, { machineId: 'm1', freeDisk: 7e9 }, { nonce });
+  assert.equal(m.status, 200); assert.equal(m.body.outputs.length, 3); assert.ok(m.body.input.url.includes('in/' + id + '/source'));
+  assert.equal(m.body.params.preset, 'fast'); assert.equal((await s.r2.getJson(keys.job(id))).data.state, 'running');
+  assert.equal((await s.worker('/worker/manifest', id, 1, { machineId: 'm1', freeDisk: 7e9 }, { nonce })).status, 401, 'Einmalwert doppelt');
+  assert.equal((await s.worker('/worker/event', id, 1, { type: 'progress', clip: 1, of: 3 }, { tamper: true })).status, 401, 'manipuliert');
+  assert.equal((await s.worker('/worker/event', id, 1, { type: 'progress', clip: 1, of: 3 }, { ts: Math.floor(s.clock / 1000) - 600 })).status, 401, 'veraltet');
+  const r = await s.worker('/worker/event', id, 1, { type: 'progress', clip: 1, of: 3 }); assert.equal(r.status, 200);
+  // falscher Versuch
+  const job = (await s.r2.getJson(keys.job(id))).data; const tok = jobToken(SECRET, id, 2, job.salt), raw = '{"type":"progress"}', ts = Math.floor(s.clock / 1000), n2 = randomBytes(12).toString('hex');
+  const bad = await s.call('POST', '/worker/event', raw, { pin: '', headers: { 'x-job-id': id, 'x-job-attempt': '2', 'x-job-ts': String(ts), 'x-job-nonce': n2, 'x-job-sig': signBody(tok, [String(ts), id, '2', n2, sha(raw)]) } });
+  assert.equal(bad.status, 401);
+});
+await t('fertig: idempotent, Sperre frei, nächster Auftrag startet; Download-Links nur bei fertig', async () => {
+  const s = setup(); const a = await s.upload(); await s.call('POST', `/jobs/${a}/complete`, {}); const b = await s.upload(); await s.call('POST', `/jobs/${b}/complete`, {});
+  await s.worker('/worker/manifest', a, 1, {});
+  s.fly.machines[0].state = 'destroyed'; // Maschine hat sich beendet
+  const rep = { clips: [1, 2, 3].map(n => ({ n, bytes: 1000 * n })), runtimeSeconds: 42, costUsd: 0.0011 };
+  const d1 = await s.worker('/worker/event', a, 1, { type: 'done', report: rep });
+  assert.equal(d1.body.state, 'done'); assert.equal(d1.body.next.started, true); assert.equal(d1.body.next.jobId, b);
+  const d2 = await s.worker('/worker/event', a, 1, { type: 'done', report: rep }); assert.equal(d2.status, 200); assert.equal(d2.body.state, 'done'); assert.equal(s.fly.starts.length, 2, 'doppelte Meldung startet nichts');
+  const st = await s.call('GET', `/jobs/${a}`); assert.equal(st.body.downloads.length, 3); assert.ok(st.body.reportUrl);
+  assert.equal((await s.call('GET', `/jobs/${b}`)).body.downloads, undefined);
+});
+await t('Infrastrukturausfall: höchstens eine Wiederholung; Verarbeitungsfehler: keine', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
+  await s.worker('/worker/manifest', id, 1, {}); s.fly.machines[0].state = 'destroyed';
+  const f1 = await s.worker('/worker/event', id, 1, { type: 'failed', code: 'stopped', message: 'SIGTERM' });
+  assert.equal(f1.body.state, 'queued'); assert.equal(f1.body.next.started, true); assert.equal(f1.body.next.attempt, 2);
+  await s.worker('/worker/manifest', id, 2, {}); s.fly.machines[1].state = 'destroyed';
+  const f2 = await s.worker('/worker/event', id, 2, { type: 'failed', code: 'stopped' }); assert.equal(f2.body.state, 'failed');
+  const s2 = setup(); const j2 = await s2.upload(); await s2.call('POST', `/jobs/${j2}/complete`, {}); await s2.worker('/worker/manifest', j2, 1, {}); s2.fly.machines[0].state = 'destroyed';
+  const f3 = await s2.worker('/worker/event', j2, 1, { type: 'failed', code: 'timeout', message: 'Zeitlimit' }); assert.equal(f3.body.state, 'failed'); assert.equal(s2.fly.starts.length, 1);
+});
+await t('Startfehler: einmal erneut, dann fehlgeschlagen', async () => {
+  const s = setup(); s.fly.failStart = 5; const id = await s.upload();
+  const r1 = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r1.body.next.reason, 'start-failed'); assert.equal((await s.r2.getJson(keys.job(id))).data.state, 'queued');
+  const r2 = await s.call('POST', '/kick-now', {}); assert.equal(r2.body.reason, 'start-failed');
+  const j = (await s.r2.getJson(keys.job(id))).data; assert.equal(j.state, 'failed'); assert.equal(j.error.code, 'start-failed');
+  assert.equal((await s.call('POST', '/kick-now', {})).body.reason, 'empty');
+});
+await t('CPU-gebunden: einmal manuell mit performance-4x, nicht zweimal, nicht bei anderen Fehlern', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {}); await s.worker('/worker/manifest', id, 1, {}); s.fly.machines[0].state = 'destroyed';
+  await s.worker('/worker/event', id, 1, { type: 'failed', code: 'cpu-bound', message: 'Hochrechnung 900 s' });
+  const r = await s.call('POST', `/jobs/${id}/retry-large`, {}); assert.equal(r.body.size, 'performance-4x'); assert.equal(r.body.next.started, true);
+  assert.equal(s.fly.starts[1].size, 'performance-4x'); assert.equal(s.fly.starts[1].env.RATE_USD_PER_HOUR, String(+(0.1833 * 1.038).toFixed(5)));
+  await s.worker('/worker/manifest', id, 2, {}); s.fly.machines[1].state = 'destroyed';
+  await s.worker('/worker/event', id, 2, { type: 'failed', code: 'cpu-bound' });
+  assert.equal((await s.call('POST', `/jobs/${id}/retry-large`, {})).status, 409);
+});
+await t('Abbruch: Maschine wird zerstört, Upload abgebrochen, Sperre frei', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {}); await s.worker('/worker/manifest', id, 1, {});
+  const r = await s.call('POST', `/jobs/${id}/abort`, {}); assert.equal(r.body.state, 'aborted'); assert.equal(r.body.machineStopped, true); assert.equal(s.fly.machines[0].state, 'destroyed');
+  assert.equal((await s.r2.getJson(keys.lock)).data.jobId, null);
+  const late = await s.worker('/worker/event', id, 1, { type: 'done', report: {} }); assert.equal(late.body.state, 'aborted', 'späte Fertigmeldung ändert nichts');
+  const s2 = setup(); const c = await s2.call('POST', '/jobs', { size: 1e6, segments: [{ start: 0, end: 1 }] }); const up = (await s2.r2.getJson(keys.job(c.body.id))).data.upload.uploadId;
+  await s2.call('POST', `/jobs/${c.body.id}/abort`, {}); assert.equal(s2.r2.mp.has(up), false);
+});
+await t('Anstoß durch Aufräum-Worker nur mit gültiger Signatur', async () => {
+  const s = setup(); const raw = '{}', ts = String(Math.floor(s.clock / 1000)), nonce = randomBytes(16).toString('hex');
+  const ok = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [ts, nonce, '/kick', sha(raw)]) } });
+  assert.equal(ok.status, 200); assert.equal(ok.body.reason, 'empty');
+  const bad = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': nonce, 'x-joga-sig': 'f'.repeat(64) } }); assert.equal(bad.status, 401);
+  const old = String(Math.floor(s.clock / 1000) - 900);
+  assert.equal((await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': old, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [old, nonce, '/kick', sha(raw)]) } })).status, 401);
+});
+await t('ohne gepinntes Image startet nichts', async () => {
+  const s = setup({ config: { workerImage: 'registry.fly.io/joga-media-worker-test:latest' } }); const id = await s.upload();
+  const r = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r.body.next.reason, 'image-not-pinned'); assert.equal(s.fly.starts.length, 0);
+});
+await t('Selbsttest prüft bedingte Schreibvorgänge und gibt keine Geheimnisse aus', async () => {
+  const s = setup(); const r = await s.call('GET', '/selftest');
+  const failed = r.body.checks.filter(c => !c.ok).map(c => c.name);
+  assert.deepEqual(failed, ['Aufräum-Worker eingetragen']);
+  const txt = JSON.stringify(r.body);
+  for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET]) assert.ok(!txt.includes(v));
+  assert.equal([...s.r2.objs.keys()].filter(k => k.startsWith('selftest/')).length, 0, 'Prüfschlüssel wieder gelöscht');
+});
+await t('Antworten an den Browser enthalten keine Geheimnisse und keine Auftragsschlüssel', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
+  const txt = JSON.stringify((await s.call('GET', '/jobs')).body) + JSON.stringify((await s.call('GET', `/jobs/${id}`)).body);
+  for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET, 'salt', 'nonces']) assert.ok(!txt.includes(v), v);
+});
+console.log(`\n${pass} Tests bestanden (Export Architektur C)`);

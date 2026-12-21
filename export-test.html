@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Export-Spike (TEST)</title>
+<style>
+  :root { --bg:#f6f5f2; --fg:#222; --mut:#6b6b6b; --line:#ddd; --ok:#1d7a3a; --bad:#b3261e; --acc:#222; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); padding: max(12px, env(safe-area-inset-top)) 12px 40px; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 4px 0 2px; } h2 { font-size: 16px; margin: 22px 0 8px; }
+  .tag { display:inline-block; background:#ffe08a; border-radius:4px; padding:1px 6px; font-size:12px; font-weight:600; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
+  button { font: inherit; border:1px solid var(--acc); background:var(--acc); color:#fff; border-radius:8px; padding:8px 12px; margin:4px 6px 4px 0; cursor:pointer; }
+  button.sec { background:#fff; color:var(--acc); } button:disabled { opacity:.45; cursor:default; }
+  input[type=text], input[type=password], input[type=number] { font: inherit; padding:8px; border:1px solid var(--line); border-radius:8px; width:100%; }
+  label { display:block; font-size:13px; color:var(--mut); margin:8px 0 2px; }
+  .mut { color:var(--mut); font-size:13px; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .bar { height:8px; background:#eee; border-radius:4px; overflow:hidden; margin:6px 0; } .bar > i { display:block; height:100%; background:var(--acc); width:0; }
+  table { border-collapse: collapse; width:100%; font-size:13px; } td { border-top:1px solid #eee; padding:4px 6px 4px 0; vertical-align:top; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size:12px; background:#f3f3f3; padding:8px; border-radius:6px; max-height:320px; overflow:auto; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Export-Spike <span class="tag">TEST</span></h1>
+  <div class="mut">Video-Split über R2 + Fly-Worker. Nur Deploy-Preview, nur TEST-Ressourcen. <span id="ua"></span></div>
+
+  <div class="card" id="pinCard">
+    <label for="pin">PIN</label>
+    <div class="row"><input id="pin" type="password" autocomplete="current-password" style="flex:1"><button id="pinSave">Übernehmen</button></div>
+    <div class="mut">Die PIN bleibt nur in diesem Tab (sessionStorage).</div>
+  </div>
+
+  <h2>1 · Prüfen</h2>
+  <div class="card">
+    <button id="btnSelf">Selbsttest</button><button class="sec" id="btnMachines">Fly-Maschinen</button>
+    <div id="selfOut"></div>
+  </div>
+
+  <h2>2 · Auftrag</h2>
+  <div class="card">
+    <button id="btnSmoke">Smoke-Test (6-s-Testdatei, HLG)</button>
+    <label for="file">Eigene Datei (iPhone / Luna)</label>
+    <input id="file" type="file" accept="video/*,.mov,.mp4">
+    <div id="fileInfo" class="mut"></div>
+    <label for="segs">Segmente in Sekunden (z. B. 0-10, 10-20, 20-30)</label>
+    <input id="segs" type="text" placeholder="automatisch: drei gleiche Teile">
+    <div class="row"><button id="btnStart" disabled>Hochladen &amp; starten</button><button class="sec" id="btnPause" disabled>Upload abbrechen</button><button class="sec" id="btnResume" disabled>Upload fortsetzen</button></div>
+    <div class="bar"><i id="upBar"></i></div><div id="upInfo" class="mut"></div>
+  </div>
+
+  <h2>3 · Aufträge</h2>
+  <div class="card"><div class="row"><button class="sec" id="btnRefresh">Aktualisieren</button><span id="jobsInfo" class="mut"></span></div><div id="jobs"></div></div>
+
+  <h2>4 · Bereinigung</h2>
+  <div class="card">
+    <label for="ttl">Frist in Minuten (leer = 24 h; verkürzt nur für den Test)</label>
+    <input id="ttl" type="number" min="1" max="1440" placeholder="1440">
+    <div class="row"><button class="sec" id="btnDry">Probelauf</button><button id="btnClean">Bereinigung jetzt ausführen</button></div>
+    <div id="cleanOut"></div>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const fmtB = (n) => n == null ? '–' : n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e3).toFixed(0) + ' KB';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('ua').textContent = '· Gerät: ' + navigator.userAgent.replace(/\s*\(KHTML.*?\)/, '');
+  let PIN = sessionStorage.getItem('export_pin') || '';
+  if (PIN) $('pinCard').style.display = 'none';
+  $('pinSave').onclick = () => { PIN = $('pin').value.trim(); sessionStorage.setItem('export_pin', PIN); $('pin').value = ''; $('pinCard').style.display = 'none'; loadJobs(); };
+
+  async function api(method, path, body) {
+    const r = await fetch('/api/export' + path, { method, headers: { 'content-type': 'application/json', 'x-joga-pin': PIN }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { $('pinCard').style.display = ''; }
+    if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.code = j.code; e.status = r.status; throw e; }
+    return j;
+  }
+
+  // ---------- Selbsttest ----------
+  $('btnSelf').onclick = async () => {
+    $('selfOut').innerHTML = '<div class="mut">läuft …</div>';
+    try { const r = await api('GET', '/selftest');
+      $('selfOut').innerHTML = `<p class="${r.ok ? 'ok' : 'bad'}"><b>${r.ok ? 'Alle Prüfungen bestanden' : 'Prüfungen mit Fehlern'}</b> · ${esc(r.at)}</p><table>` + r.checks.map(c => `<tr><td class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</td><td>${esc(c.name)}</td><td class="mut">${esc(c.detail)}</td></tr>`).join('') + '</table>';
+    } catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  };
+  $('btnMachines').onclick = async () => {
+    try { const r = await api('GET', '/machines'); $('selfOut').innerHTML = `<p>App ${esc(r.app)} · <b>${r.active} aktiv</b> · ${r.machines.length} gesamt · ${esc(r.at)}</p><pre>${esc(JSON.stringify(r.machines.map(m => ({ id: m.id, state: m.state, createdAt: m.createdAt, updatedAt: m.updatedAt, job: m.job })), null, 1))}</pre>`; }
+    catch (e) { $('selfOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  };
+
+  // ---------- Upload ----------
+  let file = null, duration = null, current = null, stopFlag = false;
+  $('file').onchange = () => {
+    file = $('file').files[0] || null; duration = null; $('btnStart').disabled = !file;
+    if (!file) return;
+    $('fileInfo').textContent = `${file.name} · ${fmtB(file.size)} · ${file.type || 'Typ unbekannt'}`;
+    const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+    v.onloadedmetadata = () => { duration = v.duration; $('fileInfo').textContent += ` · ${duration.toFixed(1)} s`; URL.revokeObjectURL(v.src); };
+    v.src = URL.createObjectURL(file);
+    const saved = JSON.parse(localStorage.getItem('export_upload') || 'null');
+    $('btnResume').disabled = !(saved && saved.name === file.name && saved.size === file.size);
+  };
+  function parseSegs(txt, dur) {
+    if (txt.trim()) return txt.split(',').map(p => p.trim().split('-').map(Number)).map(([s, e]) => ({ start: s, end: e }));
+    const d = Math.min(dur || 6, 300), t = d / 3; return [0, 1, 2].map(i => ({ start: +(i * t).toFixed(2), end: +((i + 1) * t).toFixed(2) }));
+  }
+  async function putPart(url, blob) {
+    for (let i = 0; i < 4; i++) {
+      if (stopFlag) throw Object.assign(new Error('abgebrochen'), { code: 'paused' });
+      try { const r = await fetch(url, { method: 'PUT', body: blob }); if (r.ok) return r.headers.get('etag'); if (r.status === 403) throw Object.assign(new Error('URL abgelaufen'), { code: 'expired' }); }
+      catch (e) { if (e.code === 'expired' || e.code === 'paused') throw e; }
+      await new Promise(r => setTimeout(r, 1000 * 2 ** i));
+    }
+    throw new Error('Teil-Upload fehlgeschlagen');
+  }
+  async function uploadParts(jobId, f, partSize, totalParts, doneSet) {
+    const todo = []; for (let n = 1; n <= totalParts; n++) if (!doneSet.has(n)) todo.push(n);
+    let sent = [...doneSet].length * partSize; const t0 = Date.now(); let bytesThisRun = 0;
+    const show = () => { const p = Math.min(1, sent / f.size); $('upBar').style.width = (p * 100).toFixed(1) + '%'; const sec = (Date.now() - t0) / 1000; $('upInfo').textContent = `${fmtB(Math.min(sent, f.size))} / ${fmtB(f.size)} · ${doneSet.size}/${totalParts} Teile · ${sec > 1 ? (bytesThisRun * 8 / 1e6 / sec).toFixed(1) + ' Mbit/s' : ''}`; };
+    show();
+    while (todo.length) {
+      const batch = todo.splice(0, 8);
+      const { urls } = await api('POST', `/jobs/${jobId}/parts`, { parts: batch });
+      const queue = urls.slice(); const workers = [];
+      for (let w = 0; w < 3; w++) workers.push((async () => { while (queue.length) { const { n, url } = queue.shift(); const blob = f.slice((n - 1) * partSize, Math.min(f.size, n * partSize)); await putPart(url, blob); doneSet.add(n); sent += blob.size; bytesThisRun += blob.size; show(); } })());
+      await Promise.all(workers);
+    }
+  }
+  async function runUpload(f, jobId, partSize, totalParts, doneSet) {
+    stopFlag = false; $('btnPause').disabled = false; $('btnStart').disabled = true; $('btnResume').disabled = true;
+    try {
+      await uploadParts(jobId, f, partSize, totalParts, doneSet);
+      $('upInfo').textContent = 'Upload vollständig – Auftrag wird gestartet …';
+      const c = await api('POST', `/jobs/${jobId}/complete`, {});
+      localStorage.removeItem('export_upload');
+      $('upInfo').textContent = `Auftrag ${jobId.slice(0, 8)}: ${c.state}${c.next ? ' · Start: ' + (c.next.started ? 'Maschine ' + c.next.machineId : c.next.reason) : ''}. Der Browser darf jetzt geschlossen werden.`;
+      loadJobs();
+    } catch (e) {
+      $('upInfo').textContent = e.code === 'paused' ? 'Upload abgebrochen. „Upload fortsetzen“ setzt an der letzten Stelle fort (gleiche Datei wählen).' : 'Fehler: ' + e.message;
+      $('btnResume').disabled = false;
+    } finally { $('btnPause').disabled = true; $('btnStart').disabled = !file; }
+  }
+  async function startWith(f, segsTxt, dur) {
+    const segments = parseSegs(segsTxt, dur);
+    const c = await api('POST', '/jobs', { name: f.name, size: f.size, contentType: f.type || 'video/mp4', segments });
+    current = { jobId: c.id, name: f.name, size: f.size, partSize: c.partSize, totalParts: c.totalParts };
+    localStorage.setItem('export_upload', JSON.stringify(current));
+    await runUpload(f, c.id, c.partSize, c.totalParts, new Set());
+  }
+  $('btnStart').onclick = async () => { if (!file) return; try { await startWith(file, $('segs').value, duration); } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; } };
+  $('btnPause').onclick = () => { stopFlag = true; };
+  $('btnResume').onclick = async () => {
+    const saved = JSON.parse(localStorage.getItem('export_upload') || 'null');
+    if (!saved || !file || saved.name !== file.name || saved.size !== file.size) { $('upInfo').textContent = 'Bitte dieselbe Datei wählen.'; return; }
+    try { const u = await api('GET', `/jobs/${saved.jobId}/uploaded`); if (u.state !== 'uploading') { $('upInfo').textContent = 'Upload ist nicht mehr offen: ' + u.state; return; }
+      await runUpload(file, saved.jobId, u.partSize, u.totalParts, new Set(u.parts.map(p => p.n))); }
+    catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; }
+  };
+  $('btnSmoke').onclick = async () => {
+    try { $('upInfo').textContent = 'Testdatei wird geladen …';
+      const r = await fetch('/tests/fixtures/export/smoke-hlg.mp4'); const b = await r.blob();
+      const f = new File([b], 'smoke-hlg.mp4', { type: 'video/mp4' });
+      await startWith(f, '0-2, 2-4, 4-6', 6);
+    } catch (e) { $('upInfo').textContent = 'Fehler: ' + e.message; }
+  };
+
+  // ---------- Aufträge ----------
+  let timer = null;
+  async function share(url, name) {
+    try { const b = await (await fetch(url)).blob(); const f = new File([b], name, { type: 'video/mp4' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); }
+    } catch (e) { if (e.name !== 'AbortError') alert('Teilen fehlgeschlagen: ' + e.message); }
+  }
+  window.__exportShare = share;
+  async function jobDetail(id, el) {
+    const j = await api('GET', '/jobs/' + id); const s = j.summary || {};
+    let h = '';
+    if (j.downloads) h += '<div class="row">' + j.downloads.map(d => `<button onclick="__exportShare('${d.url}','joga-clip-${d.n}.mp4')">Clip ${d.n} teilen / sichern (${fmtB(d.bytes)})</button><a class="mut" href="${d.url}">Download</a>`).join(' ') + '</div>';
+    if (j.reportUrl) h += `<div><a href="${j.reportUrl}" target="_blank" rel="noopener">Bericht (JSON)</a></div>`;
+    if (s && (s.encoder || s.clips)) {
+      h += '<table>' + [
+        ['Quelle', s.source ? `${s.source.codec} ${s.source.width}×${s.source.height}, Drehung ${s.source.rotation}°, ${s.source.fps} fps, ${s.source.durationS} s, ${s.source.hdr || 'SDR'}, ${fmtB(s.source.sizeBytes)}` : '–'],
+        ['Ausgabe', s.output ? `${s.output.width}×${s.output.height}, ${s.output.fps} fps, ${s.output.tonemap}` : '–'],
+        ['Encoder', s.encoder ? `${s.encoder.video} preset ${s.encoder.preset}, CRF ${s.encoder.crf}, max ${s.encoder.maxrate}, ${s.encoder.audio}` : '–'],
+        ['Geschwindigkeit', s.speedFactor ? s.speedFactor + '× Echtzeit' : '–'],
+        ['Hochrechnung', s.projection ? `${s.projection.projectedSeconds} s (Grenze ${s.projection.limitSeconds} s)` : '–'],
+        ['Platte', s.disk ? `frei bei Start ${fmtB(s.disk.freeAtStart)}, Spitze +${fmtB(s.disk.peakDelta)}` : '–'],
+        ['Clips', (s.clips || []).map(c => `#${c.n} ${c.durationS}s ${fmtB(c.bytes)} ${c.avgKbps} kbit/s A/V ${c.avOffsetMs} ms`).join('<br>') || '–'],
+      ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</table>';
+    }
+    h += `<details><summary class="mut">Verlauf</summary><pre>${esc(JSON.stringify(j.history, null, 1))}</pre></details>`;
+    el.innerHTML = h;
+  }
+  async function loadJobs() {
+    if (!PIN) return;
+    try { const r = await api('GET', '/jobs'); const jobs = r.jobs;
+      $('jobsInfo').textContent = `${jobs.length} Aufträge · Tageslimit ${r.limits.dailyLimit} · ${new Date().toLocaleTimeString('de-DE')}`;
+      $('jobs').innerHTML = jobs.map(j => `<div class="card"><div><b>${j.id.slice(0, 8)}</b> · <b class="${j.state === 'done' ? 'ok' : (j.state === 'failed' || j.state === 'aborted') ? 'bad' : ''}">${j.state}</b> · ${esc(j.name)} · ${fmtB(j.size)} · Versuch ${j.attempt}/${j.maxAttempts} · ${esc(j.machineSize)}</div>
+        <div class="mut">angelegt ${esc(new Date(j.createdAt).toLocaleString('de-DE'))}${j.progress ? ` · Clip ${j.progress.clip}/${j.progress.of}` : ''}${j.result && j.result.runtimeSeconds != null ? ` · Laufzeit ${j.result.runtimeSeconds} s · ≈ ${j.result.costUsd} $` : ''}${j.machine && j.machine.id ? ' · Maschine ' + esc(j.machine.id) : ''}</div>
+        ${j.error ? `<div class="bad">${esc(j.error.code)}: ${esc(j.error.message)}</div>` : ''}
+        <div class="row">${['done', 'failed'].includes(j.state) ? `<button class="sec" data-detail="${j.id}">Details</button>` : ''}${!['done', 'failed', 'aborted'].includes(j.state) ? `<button class="sec" data-abort="${j.id}">Abbrechen</button>` : ''}${j.state === 'failed' && j.error && j.error.code === 'cpu-bound' && !j.upsized ? `<button data-large="${j.id}">Einmal mit performance-4x</button>` : ''}</div>
+        <div id="d-${j.id}"></div></div>`).join('') || '<div class="mut">Noch keine Aufträge.</div>';
+      $('jobs').querySelectorAll('[data-detail]').forEach(b => b.onclick = () => jobDetail(b.dataset.detail, $('d-' + b.dataset.detail)).catch(e => alert(e.message)));
+      $('jobs').querySelectorAll('[data-abort]').forEach(b => b.onclick = async () => { if (confirm('Auftrag abbrechen?')) { await api('POST', `/jobs/${b.dataset.abort}/abort`, {}).catch(e => alert(e.message)); loadJobs(); } });
+      $('jobs').querySelectorAll('[data-large]').forEach(b => b.onclick = async () => { await api('POST', `/jobs/${b.dataset.large}/retry-large`, {}).catch(e => alert(e.message)); loadJobs(); });
+      clearTimeout(timer); if (jobs.some(j => ['queued', 'starting', 'running'].includes(j.state))) timer = setTimeout(loadJobs, 4000);
+    } catch (e) { $('jobsInfo').textContent = 'Fehler: ' + e.message; }
+  }
+  $('btnRefresh').onclick = loadJobs;
+
+  // ---------- Bereinigung ----------
+  async function clean(dryRun) {
+    $('cleanOut').innerHTML = '<div class="mut">läuft …</div>';
+    const ttl = $('ttl').value ? Number($('ttl').value) : null;
+    try { const r = await api('POST', '/cleanup', { dryRun, ttlMinutes: ttl });
+      $('cleanOut').innerHTML = `<p>${dryRun ? 'Probelauf' : 'Ausgeführt'} · Frist ${r.ttlMinutes} min · gelöscht ${r.deletedObjects} Objekte (${fmtB(r.deletedBytes)}) · aktive Maschinen ${r.activeMachines ?? '–'}</p><pre>${esc(JSON.stringify({ jobs: r.jobs, orphans: r.orphans, machines: r.machines, foreign: r.foreign, kick: r.kick, errors: r.errors }, null, 1))}</pre>`;
+      loadJobs();
+    } catch (e) { $('cleanOut').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+  }
+  $('btnDry').onclick = () => clean(true);
+  $('btnClean').onclick = () => { if (confirm('Bereinigung wirklich ausführen? Fällige TEST-Dateien werden gelöscht.')) clean(false); };
+  loadJobs();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,345 @@
+// Export-Modul (Architektur C, Spike): Steuerung für Video-Split über Cloudflare R2 und kurzlebige Fly-Worker.
+// Nur aktiv mit EXPORT_ENABLED=1 und nur in TEST (Deploy-Previews). Keine Videodaten laufen durch Netlify.
+// Zugriff: Browser mit APP_PIN; Worker mit auftragsbezogenem HMAC; Aufräum-Worker mit EXPORT_CALLBACK_SECRET.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { getStore as blobStore } from '@netlify/blobs';
+import { dataEnv } from '../lib/env.mjs';
+import { checkAuth } from '../lib/auth.mjs';
+import { storeFactory } from '../lib/backup.mjs';
+import { r2FromEnv } from '../lib/export-r2.mjs';
+import { flyFromEnv } from '../lib/export-fly.mjs';
+import { EXPORT_CONFIG } from '../lib/export-config.mjs';
+
+export const ID_RE = /^[a-f0-9]{32}$/;
+const TERMINAL = new Set(['done', 'failed', 'aborted']);
+const flagOn = (v) => /^(1|true|on|ja|yes)$/i.test(String(v || '').trim());
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-joga-data': 'test' } });
+export const keys = { job: (id) => `jobs/${id}.json`, src: (id) => `in/${id}/source`, out: (id, n) => `out/${id}/clip-${n}.mp4`, report: (id) => `out/${id}/report.json`, lock: 'locks/runner.json' };
+// Auftragsschlüssel: aus Server-Geheimnis, Auftrags-ID, Versuch und Zufallssalz abgeleitet – nirgends gespeichert
+export const jobToken = (secret, id, attempt, salt) => createHmac('sha256', secret).update(`job.${id}.${attempt}.${salt}`).digest('hex');
+export const signBody = (key, parts) => createHmac('sha256', key).update(parts.join('.')).digest('hex');
+
+export function makeExportHandler(deps = {}) {
+  const cfg = { ...EXPORT_CONFIG, ...(deps.config || {}) };
+  const getStore = deps.getStore || storeFactory(blobStore);
+  const envv = deps.env || process.env;
+  const clock = deps.now || (() => new Date());
+  const fetchImpl = deps.fetchImpl || fetch;
+  let r2c = null, flyc = null;
+  const r2 = () => r2c || (r2c = deps.r2 || r2FromEnv(envv));
+  const fly = () => flyc || (flyc = deps.fly || flyFromEnv(envv, fetchImpl));
+  const iso = () => clock().toISOString();
+  const hist = (j, ev, extra) => { j.history = (j.history || []).concat({ at: iso(), ev, ...(extra || {}) }).slice(-40); };
+
+  // ---------- Speicher-Helfer ----------
+  async function update(id, fn, tries = 10) {
+    for (let i = 0; i < tries; i++) {
+      const got = await r2().getJson(keys.job(id)); if (!got) { const e = new Error('Auftrag nicht gefunden'); e.http = 404; e.code = 'missing'; throw e; }
+      const next = await fn(structuredClone(got.data));
+      if (!next) return got.data;
+      next.updatedAt = iso();
+      const w = await r2().putJson(keys.job(id), next, { ifMatch: got.etag });
+      if (w.ok) return next;
+    }
+    const e = new Error('Gleichzeitige Änderung – bitte erneut versuchen'); e.http = 409; e.code = 'conflict'; throw e;
+  }
+  async function listJobs(limit = 200) {
+    const objs = (await r2().list('jobs/', limit)).filter(o => /^jobs\/[a-f0-9]{32}\.json$/.test(o.key));
+    const out = [];
+    for (const o of objs) { const g = await r2().getJson(o.key); if (g) out.push(g.data); }
+    return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, history: j.history || [] });
+
+  async function releaseLock(jobId) {
+    for (let i = 0; i < 5; i++) {
+      const lk = await r2().getJson(keys.lock);
+      if (!lk || lk.data.jobId !== jobId) return false;
+      const w = await r2().putJson(keys.lock, { jobId: null, at: iso(), released: jobId }, { ifMatch: lk.etag });
+      if (w.ok) return true;
+    }
+    return false;
+  }
+
+  // ---------- Warteschlange: höchstens eine Maschine ----------
+  async function kick(origin) {
+    if (!cfg.workerImage || !/@sha256:[a-f0-9]{64}$/.test(cfg.workerImage)) return { started: false, reason: 'image-not-pinned' };
+    let lk = await r2().getJson(keys.lock);
+    if (lk && lk.data.jobId) {
+      const j = await r2().getJson(keys.job(lk.data.jobId));
+      const fresh = clock() - Date.parse(lk.data.at) < cfg.lockStaleMs;
+      if (j && ['starting', 'running'].includes(j.data.state) && fresh) return { started: false, reason: 'busy', jobId: lk.data.jobId };
+      const rel = await r2().putJson(keys.lock, { jobId: null, at: iso(), released: lk.data.jobId }, { ifMatch: lk.etag });
+      if (!rel.ok) return { started: false, reason: 'lock-race' };
+      lk = { data: { jobId: null }, etag: rel.etag };
+    }
+    const active = fly().active(await fly().list());
+    if (active.length >= cfg.maxConcurrent) return { started: false, reason: 'machine-active', machines: active.length };
+    const queued = (await listJobs()).filter(j => j.state === 'queued').sort((a, b) => String(a.queuedAt).localeCompare(String(b.queuedAt)));
+    if (!queued.length) return { started: false, reason: 'empty' };
+    const q = queued[0];
+    const take = await r2().putJson(keys.lock, { jobId: q.id, at: iso() }, lk ? { ifMatch: lk.etag } : { ifNoneMatch: '*' });
+    if (!take.ok) return { started: false, reason: 'lock-race' };
+    let job;
+    try {
+      job = await update(q.id, (j) => {
+        if (j.state !== 'queued') { const e = new Error('state'); e.code = 'state'; throw e; }
+        j.attempt = (j.attempt || 0) + 1; j.salt = randomBytes(16).toString('hex'); j.state = 'starting'; j.nonces = [];
+        j.machine = { size: j.size || cfg.defaultSize, region: cfg.region, image: cfg.workerImage, requestedAt: iso() };
+        hist(j, 'starting', { attempt: j.attempt, size: j.machine.size }); return j;
+      });
+    } catch (e) { await releaseLock(q.id); return { started: false, reason: 'state-changed' }; }
+    const secret = envv.EXPORT_CALLBACK_SECRET;
+    const size = job.machine.size;
+    try {
+      const m = await fly().start({
+        image: cfg.workerImage, size, region: cfg.region, name: `job-${job.id.slice(0, 12)}-a${job.attempt}`,
+        metadata: { joga_job: job.id, joga_env: 'test', joga_attempt: String(job.attempt) },
+        env: { JOB_ID: job.id, JOB_ATTEMPT: String(job.attempt), JOB_TOKEN: jobToken(secret, job.id, job.attempt, job.salt), API_BASE: origin,
+          HARD_LIMIT_MS: String(cfg.hardLimitMs), PROJECTION_LIMIT_S: String(cfg.projectionLimitS), MIN_DISK_BYTES: String(cfg.minDiskBytes), MAX_SOURCE_SECONDS: String(cfg.maxSourceSeconds),
+          RATE_USD_PER_HOUR: String(cfg.ratesUsdPerHour[size] || 0), EGRESS_USD_PER_GB: String(cfg.egressUsdPerGb), MACHINE_SIZE: size, WORKER_VERSION: cfg.workerImage.split('@')[1].slice(0, 19), WORK_DIR: '/work' },
+      });
+      await update(job.id, (j) => { if (j.attempt !== job.attempt) return null; j.machine.id = m.id; j.machine.startedAt = iso(); hist(j, 'machine-created', { machine: m.id }); return j; });
+      return { started: true, jobId: job.id, machineId: m.id, attempt: job.attempt };
+    } catch (e) {
+      // Startfehler = Infrastrukturausfall: höchstens eine Wiederholung
+      await update(job.id, (j) => {
+        if (j.attempt !== job.attempt || j.state !== 'starting') return null;
+        if (j.attempt < j.maxAttempts) { j.state = 'queued'; j.queuedAt = iso(); hist(j, 'requeued', { reason: 'start-failed', error: String(e.message).slice(0, 200) }); }
+        else { j.state = 'failed'; j.failedAt = iso(); j.error = { code: 'start-failed', message: String(e.message).slice(0, 300), at: iso() }; hist(j, 'failed', { code: 'start-failed' }); }
+        return j;
+      });
+      await releaseLock(job.id);
+      return { started: false, reason: 'start-failed', error: String(e.message).slice(0, 200) };
+    }
+  }
+
+  // ---------- Signaturen ----------
+  async function verifySecret(req, raw, path) {
+    const secret = envv.EXPORT_CALLBACK_SECRET; if (!secret) return false;
+    const h = req.headers, ts = +h.get('x-joga-ts'), nonce = h.get('x-joga-nonce') || '', sig = h.get('x-joga-sig') || '';
+    if (!ts || Math.abs(clock() / 1000 - ts) > cfg.sigWindowS || !/^[a-f0-9]{16,64}$/.test(nonce)) return false;
+    return safeEq(sig, signBody(secret, [String(ts), nonce, path, sha(raw)]));
+  }
+  async function verifyWorker(req, raw) {
+    const h = req.headers, id = h.get('x-job-id') || '', att = +h.get('x-job-attempt'), ts = +h.get('x-job-ts'), nonce = h.get('x-job-nonce') || '', sig = h.get('x-job-sig') || '';
+    if (!ID_RE.test(id) || !/^[a-f0-9]{24}$/.test(nonce) || !att) return { error: 'format' };
+    if (!ts || Math.abs(clock() / 1000 - ts) > cfg.sigWindowS) return { error: 'stale' };
+    const got = await r2().getJson(keys.job(id)); if (!got) return { error: 'missing' };
+    const j = got.data;
+    if (j.attempt !== att || !j.salt) return { error: 'attempt' };
+    const tok = jobToken(envv.EXPORT_CALLBACK_SECRET || '', id, att, j.salt);
+    if (!safeEq(sig, signBody(tok, [String(ts), id, String(att), nonce, sha(raw)]))) return { error: 'sig' };
+    if ((j.nonces || []).includes(nonce)) return { error: 'replay' };
+    return { id, attempt: att, nonce };
+  }
+  const withNonce = (j, nonce) => { j.nonces = (j.nonces || []).concat(nonce).slice(-200); return j; };
+
+  // ---------- Handler ----------
+  return async (req, context) => {
+    if (!flagOn(envv.EXPORT_ENABLED)) return json({ error: 'Export ist nicht aktiviert', code: 'disabled' }, 404);
+    if (dataEnv(req, context) !== 'test') return json({ error: 'Export ist im Spike nur in TEST verfügbar', code: 'live-blocked' }, 403);
+    if (!String(envv.R2_BUCKET || '').endsWith(cfg.requiredSuffix) || !String(envv.FLY_APP || '').endsWith(cfg.requiredSuffix)) return json({ error: 'Konfiguration verweist nicht auf TEST-Ressourcen', code: 'config-guard' }, 500);
+    const u = new URL(req.url), path = u.pathname.replace(/^\/api\/export/, '') || '/', origin = u.origin;
+    const raw = req.method === 'GET' || req.method === 'HEAD' ? '' : await req.text();
+    let body = {}; if (raw) { try { body = JSON.parse(raw); } catch (e) { return json({ error: 'Ungültiges JSON', code: 'json' }, 400); } }
+    try {
+      // --- Worker (Auftrags-HMAC) ---
+      if (path === '/worker/manifest' || path === '/worker/event') {
+        if (req.method !== 'POST') return json({ error: 'Methode nicht erlaubt' }, 405);
+        const v = await verifyWorker(req, raw); if (v.error) return json({ error: 'Signatur ungültig', code: v.error }, 401);
+        if (path === '/worker/manifest') {
+          let manifestFor = null;
+          await update(v.id, (j) => {
+            if (j.attempt !== v.attempt || (j.nonces || []).includes(v.nonce)) { const e = new Error('replay'); e.http = 401; e.code = 'replay'; throw e; }
+            if (!['starting', 'running'].includes(j.state)) { const e = new Error('Auftrag nicht aktiv'); e.http = 409; e.code = 'not-active'; throw e; }
+            withNonce(j, v.nonce);
+            if (j.state === 'starting') { j.state = 'running'; j.runningAt = iso(); j.machine.id = j.machine.id || body.machineId || null; j.machine.freeDisk = body.freeDisk || null; hist(j, 'running'); }
+            manifestFor = j; return j;
+          });
+          const j = manifestFor, n = j.params.segments.length, ttl = cfg.workerUrlTtlS;
+          const outputs = []; for (let i = 1; i <= n; i++) outputs.push({ key: keys.out(j.id, i), url: await r2().presign('PUT', keys.out(j.id, i), ttl) });
+          return json({ input: { url: await r2().presign('GET', keys.src(j.id), ttl) }, outputs: outputs.map(o => ({ url: o.url })), report: { url: await r2().presign('PUT', keys.report(j.id), ttl) }, params: { ...cfg.encode, ...j.params } });
+        }
+        // Ereignis
+        const type = body.type; let after = null;
+        const res = await update(v.id, (j) => {
+          if (j.attempt !== v.attempt || (j.nonces || []).includes(v.nonce)) { const e = new Error('replay'); e.http = 401; e.code = 'replay'; throw e; }
+          if (TERMINAL.has(j.state)) return null; // idempotent: späte/doppelte Meldungen ändern nichts
+          withNonce(j, v.nonce);
+          if (type === 'progress') { j.progress = { clip: body.clip, of: body.of, at: iso() }; return j; }
+          const rep = body.report || {};
+          if (type === 'done') {
+            j.state = 'done'; j.finishedAt = iso(); after = 'terminal';
+            j.result = { outputs: (rep.clips || []).map(c => ({ key: keys.out(j.id, c.n), bytes: c.bytes })), report: keys.report(j.id), clips: (rep.clips || []).length, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: { source: rep.source, output: rep.output, encoder: rep.encoder, speedFactor: rep.speedFactor, disk: rep.disk, projection: rep.projection, clips: rep.clips } };
+            hist(j, 'done'); return j;
+          }
+          if (type === 'failed') {
+            after = 'terminal';
+            const infra = body.code === 'stopped';
+            if (infra && j.attempt < j.maxAttempts) { j.state = 'queued'; j.queuedAt = iso(); hist(j, 'requeued', { reason: 'infra:' + body.code }); }
+            else { j.state = 'failed'; j.failedAt = iso(); j.error = { code: String(body.code || 'error'), message: String(body.message || '').slice(0, 500), at: iso() }; j.result = { report: null, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: rep }; hist(j, 'failed', { code: j.error.code }); }
+            return j;
+          }
+          const e = new Error('Unbekanntes Ereignis'); e.http = 400; e.code = 'event'; throw e;
+        });
+        let next = null;
+        if (after === 'terminal') { await releaseLock(v.id); next = await kick(origin).catch(e => ({ started: false, reason: 'kick-error', error: e.message })); }
+        return json({ ok: true, state: res.state, next });
+      }
+      // --- Aufräum-Worker (gemeinsames Geheimnis) ---
+      if (path === '/kick') {
+        if (req.method !== 'POST') return json({ error: 'Methode nicht erlaubt' }, 405);
+        if (!(await verifySecret(req, raw, '/kick'))) return json({ error: 'Signatur ungültig', code: 'sig' }, 401);
+        return json(await kick(origin));
+      }
+      // --- Browser (APP_PIN) ---
+      const denied = await checkAuth(req, context, getStore, {}); if (denied) return denied;
+      if (req.method === 'GET' && path === '/selftest') return json(await selftest());
+      if (req.method === 'GET' && path === '/machines') { const list = await fly().list(); return json({ app: fly().appName, machines: list, active: fly().active(list).length, at: iso() }); }
+      if (req.method === 'GET' && path === '/jobs') return json({ jobs: (await listJobs()).map(pub), limits: { dailyLimit: cfg.dailyLimit.test, maxSourceBytes: cfg.maxSourceBytes, maxSourceSeconds: cfg.maxSourceSeconds, partSize: cfg.partSize } });
+      if (req.method === 'POST' && path === '/jobs') return json(await createJob(body), 201);
+      if (req.method === 'POST' && path === '/cleanup') return json(await runCleanup(body));
+      if (req.method === 'POST' && path === '/kick-now') return json(await kick(origin));
+      const m = /^\/jobs\/([a-f0-9]{32})(?:\/([a-z-]+))?$/.exec(path);
+      if (!m) return json({ error: 'Unbekannter Pfad', code: 'path' }, 404);
+      const id = m[1], act = m[2] || '';
+      if (req.method === 'GET' && !act) return json(await jobStatus(id));
+      if (req.method === 'GET' && act === 'uploaded') { const g = await r2().getJson(keys.job(id)); if (!g) return json({ error: 'Auftrag nicht gefunden', code: 'missing' }, 404); const parts = g.data.state === 'uploading' ? await r2().listParts(keys.src(id), g.data.upload.uploadId) : null; return json({ state: g.data.state, parts: parts || [], partSize: g.data.upload.partSize, totalParts: g.data.upload.totalParts }); }
+      if (req.method === 'POST' && act === 'parts') return json(await partUrls(id, body));
+      if (req.method === 'POST' && act === 'complete') return json(await complete(id, body, origin));
+      if (req.method === 'POST' && act === 'abort') return json(await abortJob(id, origin));
+      if (req.method === 'POST' && act === 'retry-large') return json(await retryLarge(id, origin));
+      return json({ error: 'Unbekannte Aktion', code: 'path' }, 404);
+    } catch (e) {
+      const status = e.http || (e.code && /^(r2|fly)-/.test(e.code) ? 502 : 500);
+      return json({ error: String(e.message || e).slice(0, 300), code: e.code || 'error' }, status);
+    }
+  };
+
+  // ---------- Aktionen ----------
+  async function createJob(b) {
+    const size = Number(b.size), name = String(b.name || 'video').replace(/[^\w.\- ()äöüÄÖÜß]/g, '_').slice(0, 120);
+    if (!(size > 0) || size > cfg.maxSourceBytes) throw Object.assign(new Error(`Datei zu groß oder leer (max. ${(cfg.maxSourceBytes / 1e9).toFixed(0)} GB)`), { http: 400, code: 'size' });
+    const segs = Array.isArray(b.segments) ? b.segments.map(s => ({ start: +s.start, end: +s.end })) : [];
+    if (!segs.length || segs.length > cfg.maxSegments || segs.some(s => !(s.start >= 0) || !(s.end > s.start) || s.end > cfg.maxSourceSeconds)) throw Object.assign(new Error('Segmente ungültig'), { http: 400, code: 'segments' });
+    const today = iso().slice(0, 10);
+    const jobs = await listJobs();
+    if (jobs.filter(j => String(j.createdAt).slice(0, 10) === today).length >= cfg.dailyLimit.test) throw Object.assign(new Error(`Tageslimit erreicht (${cfg.dailyLimit.test} Aufträge)`), { http: 429, code: 'daily-limit' });
+    const id = randomBytes(16).toString('hex');
+    const ct = /^video\/[\w.+-]+$/.test(b.contentType || '') ? b.contentType : 'video/mp4';
+    const uploadId = await r2().createMultipart(keys.src(id), ct);
+    const totalParts = Math.max(1, Math.ceil(size / cfg.partSize));
+    const job = { v: 1, id, env: 'test', kind: 'video.split', state: 'uploading', createdAt: iso(), updatedAt: iso(), attempt: 0, maxAttempts: cfg.maxAttempts, size: cfg.defaultSize,
+      upload: { key: keys.src(id), uploadId, size, name, contentType: ct, partSize: cfg.partSize, totalParts, lastActivityAt: iso() }, params: { segments: segs }, history: [{ at: iso(), ev: 'created' }] };
+    const w = await r2().putJson(keys.job(id), job, { ifNoneMatch: '*' });
+    if (!w.ok) { await r2().abortMultipart(keys.src(id), uploadId); throw Object.assign(new Error('Auftrag existiert bereits'), { http: 409, code: 'exists' }); }
+    return { id, partSize: cfg.partSize, totalParts };
+  }
+  async function partUrls(id, b) {
+    const nums = (Array.isArray(b.parts) ? b.parts : []).map(Number);
+    let job = null;
+    await update(id, (j) => {
+      if (j.state !== 'uploading') throw Object.assign(new Error('Upload ist nicht offen'), { http: 409, code: 'not-uploading' });
+      if (!nums.length || nums.length > 16 || nums.some(n => !Number.isInteger(n) || n < 1 || n > j.upload.totalParts)) throw Object.assign(new Error('Teilnummern ungültig'), { http: 400, code: 'parts' });
+      j.upload.lastActivityAt = iso(); job = j; return j;
+    });
+    const urls = [];
+    for (const n of nums) urls.push({ n, url: await r2().presign('PUT', keys.src(id), cfg.partUrlTtlS, { partNumber: String(n), uploadId: job.upload.uploadId }) });
+    return { urls, expiresInS: cfg.partUrlTtlS };
+  }
+  async function complete(id, b, origin) {
+    const g = await r2().getJson(keys.job(id)); if (!g) throw Object.assign(new Error('Auftrag nicht gefunden'), { http: 404, code: 'missing' });
+    const j0 = g.data;
+    if (j0.state !== 'uploading') return { id, state: j0.state, already: true };
+    const parts = await r2().listParts(keys.src(id), j0.upload.uploadId) || [];
+    if (parts.length !== j0.upload.totalParts) throw Object.assign(new Error(`Upload unvollständig: ${parts.length}/${j0.upload.totalParts} Teile`), { http: 409, code: 'incomplete' });
+    const bytes = parts.reduce((n, p) => n + p.size, 0);
+    if (bytes !== j0.upload.size) throw Object.assign(new Error('Upload-Größe stimmt nicht'), { http: 409, code: 'size-mismatch' });
+    await r2().completeMultipart(keys.src(id), j0.upload.uploadId, parts);
+    const j = await update(id, (x) => { if (x.state !== 'uploading') return null; x.state = 'queued'; x.queuedAt = iso(); x.upload.completedAt = iso(); hist(x, 'queued'); return x; });
+    const next = await kick(origin);
+    return { id, state: j.state, next };
+  }
+  async function abortJob(id, origin) {
+    let mid = null, upl = null;
+    const j = await update(id, (x) => {
+      if (TERMINAL.has(x.state)) return null;
+      if (x.state === 'uploading') upl = x.upload.uploadId;
+      if (['starting', 'running'].includes(x.state)) mid = x.machine && x.machine.id;
+      x.state = 'aborted'; x.failedAt = iso(); x.error = { code: 'aborted', message: 'Vom Nutzer abgebrochen', at: iso() }; hist(x, 'aborted'); return x;
+    });
+    if (upl) await r2().abortMultipart(keys.src(id), upl);
+    if (mid) await fly().stop(mid);
+    await releaseLock(id);
+    const next = await kick(origin);
+    return { id, state: j.state, machineStopped: !!mid, next };
+  }
+  async function retryLarge(id, origin) {
+    const j = await update(id, (x) => {
+      if (x.state !== 'failed' || !x.error || x.error.code !== 'cpu-bound' || x.upsized) throw Object.assign(new Error('Nur nach „CPU-gebunden“ und nur einmal möglich'), { http: 409, code: 'not-allowed' });
+      x.upsized = true; x.size = cfg.upsizeTo; x.maxAttempts = x.attempt + 1; x.state = 'queued'; x.queuedAt = iso(); x.previousError = x.error; x.error = null; x.failedAt = null; hist(x, 'retry-large', { size: cfg.upsizeTo }); return x;
+    });
+    return { id, state: j.state, size: j.size, next: await kick(origin) };
+  }
+  async function jobStatus(id) {
+    const g = await r2().getJson(keys.job(id)); if (!g) throw Object.assign(new Error('Auftrag nicht gefunden'), { http: 404, code: 'missing' });
+    const j = g.data, out = pub(j);
+    if (j.state === 'done' && j.result) {
+      out.downloads = [];
+      for (const o of j.result.outputs) { const n = +/clip-(\d+)/.exec(o.key)[1]; out.downloads.push({ n, bytes: o.bytes, url: await r2().presign('GET', o.key, cfg.downloadTtlS, { 'response-content-disposition': `attachment; filename="joga-${id.slice(0, 6)}-clip-${n}.mp4"` }) }); }
+      out.reportUrl = await r2().presign('GET', j.result.report, cfg.downloadTtlS);
+      out.summary = j.result.summary;
+    }
+    if (j.state === 'failed' && j.result) out.summary = j.result.summary;
+    return out;
+  }
+  async function runCleanup(b) {
+    if (!cfg.cleanupUrl) throw Object.assign(new Error('Aufräum-Worker ist noch nicht eingetragen'), { http: 503, code: 'cleanup-not-configured' });
+    const payload = JSON.stringify({ dryRun: b.dryRun !== false, ttlMinutes: b.ttlMinutes == null ? null : Math.max(1, Math.min(1440, Number(b.ttlMinutes) || 1440)) });
+    return await signedCall(cfg.cleanupUrl + '/run', '/run', payload);
+  }
+  async function signedCall(url, path, payload) {
+    const ts = String(Math.floor(clock() / 1000)), nonce = randomBytes(16).toString('hex');
+    const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-joga-ts': ts, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(envv.EXPORT_CALLBACK_SECRET, [ts, nonce, path, sha(payload)]) }, body: payload });
+    const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) { d = { raw: t.slice(0, 200) }; }
+    if (!r.ok) throw Object.assign(new Error('Aufräum-Worker: HTTP ' + r.status + ' ' + ((d && d.error) || '')), { http: 502, code: 'cleanup-' + r.status });
+    return d;
+  }
+  // Lesender Selbsttest (plus Test bedingter Schreibvorgänge auf einem eigenen Prüfschlüssel, der danach gelöscht wird)
+  async function selftest() {
+    const checks = []; const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail == null ? null : detail });
+    add('EXPORT_ENABLED', flagOn(envv.EXPORT_ENABLED));
+    for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_JURISDICTION', 'FLY_APP', 'FLY_API_TOKEN', 'EXPORT_CALLBACK_SECRET']) add('Variable ' + k, !!envv[k], envv[k] ? 'vorhanden' : 'fehlt');
+    add('Bucket ist TEST', String(envv.R2_BUCKET).endsWith('-test'), envv.R2_BUCKET);
+    add('Jurisdiktion EU', envv.R2_JURISDICTION === 'eu', envv.R2_JURISDICTION);
+    add('Fly-App ist TEST', String(envv.FLY_APP).endsWith('-test'), envv.FLY_APP);
+    add('Worker-Image per Digest gepinnt', /@sha256:[a-f0-9]{64}$/.test(cfg.workerImage), cfg.workerImage || 'nicht eingetragen');
+    add('Aufräum-Worker eingetragen', !!cfg.cleanupUrl, cfg.cleanupUrl || 'nicht eingetragen');
+    try { const h = await r2().headBucket(); add('R2 Bucket erreichbar', h.ok, 'HTTP ' + h.status); } catch (e) { add('R2 Bucket erreichbar', false, e.message); }
+    const key = 'selftest/' + randomBytes(8).toString('hex') + '.json';
+    try {
+      const a = await r2().putJson(key, { n: 1 }, { ifNoneMatch: '*' });
+      const b = await r2().putJson(key, { n: 2 }, { ifNoneMatch: '*' });
+      add('R2 bedingt: nur-neu greift', a.ok && !b.ok, `erstes ${a.ok ? 'ok' : 'abgelehnt'}, zweites ${b.ok ? 'ok (FEHLER)' : 'abgelehnt (' + b.status + ')'}`);
+      const c = await r2().putJson(key, { n: 3 }, { ifMatch: '0000000000000000000000000000000' });
+      add('R2 bedingt: falscher ETag wird abgelehnt', !c.ok, c.ok ? 'angenommen (FEHLER)' : 'abgelehnt (' + c.status + ')');
+      const cur = await r2().getJson(key);
+      const par = await Promise.all([r2().putJson(key, { n: 4 }, { ifMatch: cur.etag }), r2().putJson(key, { n: 5 }, { ifMatch: cur.etag })]);
+      const wins = par.filter(x => x.ok).length;
+      add('R2 bedingt: paralleler Zugriff – genau einer gewinnt', wins === 1, `${wins} von 2 Schreibvorgängen angenommen`);
+      const url = await r2().presign('GET', key, 60); const gr = await fetchImpl(url);
+      add('R2 signierte URL (GET)', gr.ok, 'HTTP ' + gr.status);
+    } catch (e) { add('R2 bedingte Schreibvorgänge', false, e.message); }
+    finally { try { await r2().del(key); } catch (e) {} }
+    try { const a = await fly().app(); add('Fly-App erreichbar', true, a.name + (a.status ? ' · ' + a.status : '')); } catch (e) { add('Fly-App erreichbar', false, e.message); }
+    try { const l = await fly().list(); const act = fly().active(l); add('Keine aktive Fly-Maschine', act.length === 0, `${l.length} Maschinen gesamt, ${act.length} aktiv`); } catch (e) { add('Fly-Maschinenliste', false, e.message); }
+    if (cfg.cleanupUrl) { try { const h = await signedCall(cfg.cleanupUrl + '/health', '/health', '{}'); add('Aufräum-Worker erreichbar', h && h.ok, h && h.bucket ? h.bucket + ' · ' + h.app : null); } catch (e) { add('Aufräum-Worker erreichbar', false, e.message); } }
+    return { at: iso(), ok: checks.every(c => c.ok), checks };
+  }
+}
+
+export default makeExportHandler();
+export const config = { path: ['/api/export', '/api/export/*'], rateLimit: { windowLimit: 600, windowSize: 60, aggregateBy: ['ip', 'domain'] } };
