@@ -229,6 +229,31 @@ await t('Upload-Protokoll: angeforderte Teile, Wiederaufnahme-Prüfung und Absch
   const log = (await s.call('GET', `/jobs/${id}`)).body.uploadLog.map(e => e.ev + ':' + (e.parts ? (Array.isArray(e.parts) ? e.parts.join(',') : e.parts) : e.present));
   assert.deepEqual(log, ['part-urls:1,2,3', 'resume-check:2', 'part-urls:3', 'complete:3']);
 });
+await t('Kostenbudget pro Auftrag: Wiederholung erhält nur das Restbudget; erschöpft → kein weiterer Start', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
+  assert.equal(s.fly.starts[0].env.MAX_COST_USD, '0.05');
+  await s.worker('/worker/manifest', id, 1, {}); s.fly.machines[0].state = 'destroyed';
+  await s.worker('/worker/event', id, 1, { type: 'failed', code: 'stopped', report: { costUsd: 0.02, runtimeSeconds: 600 } });
+  const rest = +s.fly.starts[1].env.MAX_COST_USD; assert.ok(rest < 0.03 && rest > 0.029, String(rest));
+  const j = (await s.call('GET', `/jobs/${id}`)).body; assert.equal(j.costs.length, 1); assert.ok(j.costTotalUsd > 0.02);
+  // Maschine verloren ohne Meldung → ungünstigster Fall angesetzt; Budget reicht nicht mehr → Fehler statt Start
+  const s2 = setup({ config: { maxAttempts: 3 } }); const id2 = await s2.upload(); await s2.call('POST', `/jobs/${id2}/complete`, {});
+  for (let a = 1; a <= 2; a++) { const x = (await s2.r2.getJson(keys.job(id2))); const d = x.data; d.state = 'queued'; d.queuedAt = new Date(s2.clock).toISOString(); await s2.r2.putJson(keys.job(id2), d); s2.fly.machines.forEach(m => m.state = 'destroyed'); await s2.r2.putJson(keys.lock, { jobId: null, at: new Date(s2.clock).toISOString() }); await s2.call('POST', '/kick-now', {}); }
+  const j2 = (await s2.r2.getJson(keys.job(id2))).data; assert.equal(j2.state, 'failed'); assert.equal(j2.error.code, 'budget-exhausted'); assert.equal(s2.fly.starts.length, 2);
+});
+await t('Startabweisung kostet nichts und belastet das Budget nicht', async () => {
+  const s = setup(); s.fly.failStart = 1; const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
+  await s.call('POST', '/kick-now', {}); assert.equal(s.fly.starts[0].env.MAX_COST_USD, '0.05');
+});
+await t('Manuell performance-4x: oberhalb des Restbudgets nur mit ausdrücklicher Freigabe', async () => {
+  const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {}); await s.worker('/worker/manifest', id, 1, {}); s.fly.machines[0].state = 'destroyed';
+  await s.worker('/worker/event', id, 1, { type: 'failed', code: 'cpu-bound', report: { costUsd: 0.012 } });
+  const r = await s.call('POST', `/jobs/${id}/retry-large`, {}); assert.equal(r.status, 402); assert.equal(r.body.code, 'budget-approval-required'); assert.ok(r.body.need > r.body.remaining);
+  assert.equal((await s.call('POST', `/jobs/${id}/retry-large`, { approveBudgetUsd: 1 })).status, 402, 'über Obergrenze');
+  const ok = await s.call('POST', `/jobs/${id}/retry-large`, { approveBudgetUsd: 0.1 }); assert.equal(ok.status, 200); assert.equal(ok.body.next.started, true);
+  const env = s.fly.starts[1].env; assert.ok(+env.MAX_COST_USD > 0.08 && +env.MAX_COST_USD < 0.1, env.MAX_COST_USD);
+  assert.ok((await s.call('GET', `/jobs/${id}`)).body.history.some(h => h.ev === 'budget-approved'));
+});
 await t('ETag-Normalisierung: stark, schwach (komprimiert), HTML-kodiert', () => {
   assert.equal(unq('"abc123"'), 'abc123'); assert.equal(unq('W/"abc123"'), 'abc123'); assert.equal(unq('w/"abc123"'), 'abc123'); assert.equal(unq('&quot;abc123&quot;'), 'abc123'); assert.equal(unq(null), '');
 });

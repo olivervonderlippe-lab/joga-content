@@ -51,7 +51,23 @@ export function makeExportHandler(deps = {}) {
     for (const o of objs) { const g = await r2().getJson(o.key); if (g) out.push(g.data); }
     return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
-  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, history: j.history || [], uploadLog: (j.upload && j.upload.log) || [] });
+  const pub = (j) => ({ id: j.id, state: j.state, kind: j.kind, name: j.upload && j.upload.name, size: j.upload && j.upload.size, createdAt: j.createdAt, updatedAt: j.updatedAt, queuedAt: j.queuedAt || null, finishedAt: j.finishedAt || null, failedAt: j.failedAt || null, attempt: j.attempt, maxAttempts: j.maxAttempts, machineSize: j.size, machine: j.machine ? { id: j.machine.id || null, size: j.machine.size, startedAt: j.machine.startedAt || null } : null, progress: j.progress || null, error: j.error || null, result: j.result ? { clips: j.result.clips, runtimeSeconds: j.result.runtimeSeconds, costUsd: j.result.costUsd } : null, upsized: !!j.upsized, budgetUsd: j.budgetUsd ?? cfg.maxCostUsd, costTotalUsd: spentOf(j), costs: j.costs || [], history: j.history || [], uploadLog: (j.upload && j.upload.log) || [] });
+
+  // ---------- Kostenbudget pro Auftrag (alle Versuche zusammen) ----------
+  const rateOf = (size) => cfg.ratesUsdPerHour[size] || 0;
+  const worstAttemptUsd = (size) => ((cfg.hardLimitMs / 1000) + cfg.costReserveS) / 3600 * rateOf(size) + cfg.egressReserveUsd;
+  // Abgerechnete Kosten eines Versuchs: gemeldete Prozesskosten + gemessener Start (Anlage → läuft) + 5 s Beendigung
+  function attemptCost(j, rep) {
+    const rate = rateOf(j.machine && j.machine.size);
+    const boot = j.machine && j.machine.startedAt && j.runningAt ? Math.max(0, (Date.parse(j.runningAt) - Date.parse(j.machine.startedAt)) / 1000) : cfg.costReserveS;
+    return +((Number(rep && rep.costUsd) || 0) + (boot + 5) / 3600 * rate).toFixed(5);
+  }
+  const spentOf = (j) => +((j.costs || []).reduce((n, c) => n + c.usd, 0)).toFixed(5);
+  // Versuche ohne Kostenmeldung (z. B. Maschine verloren) werden mit dem ungünstigsten Fall angesetzt
+  function settleUnreported(j) {
+    j.costs = j.costs || [];
+    for (let a = 1; a <= (j.attempt || 0); a++) if (!j.costs.some(c => c.attempt === a)) j.costs.push({ attempt: a, size: (j.machine && j.machine.size) || cfg.defaultSize, usd: +worstAttemptUsd((j.machine && j.machine.size) || cfg.defaultSize).toFixed(5), reported: false });
+  }
 
   async function releaseLock(jobId) {
     for (let i = 0; i < 5; i++) {
@@ -86,11 +102,16 @@ export function makeExportHandler(deps = {}) {
     try {
       job = await update(q.id, (j) => {
         if (j.state !== 'queued') { const e = new Error('state'); e.code = 'state'; throw e; }
+        settleUnreported(j);
+        const remaining = +(((j.budgetUsd ?? cfg.maxCostUsd)) - spentOf(j)).toFixed(5);
+        if (remaining < cfg.minAttemptBudgetUsd) { j.state = 'failed'; j.failedAt = iso(); j.error = { code: 'budget-exhausted', message: `Kostenbudget des Auftrags ausgeschöpft (verbraucht ${spentOf(j)} $ von ${j.budgetUsd ?? cfg.maxCostUsd} $)`, at: iso() }; hist(j, 'failed', { code: 'budget-exhausted' }); return j; }
+        j.remainingUsd = remaining;
         j.attempt = (j.attempt || 0) + 1; j.salt = randomBytes(16).toString('hex'); j.state = 'starting'; j.nonces = [];
         j.machine = { size: j.size || cfg.defaultSize, region: cfg.region, image: cfg.workerImage, requestedAt: iso(), hardLimitMs: cfg.hardLimitMs };
         hist(j, 'starting', { attempt: j.attempt, size: j.machine.size }); return j;
       });
     } catch (e) { await releaseLock(q.id); return { started: false, reason: 'state-changed' }; }
+    if (job.state === 'failed') { await releaseLock(q.id); return { started: false, reason: 'budget-exhausted', jobId: q.id }; }
     const secret = envv.EXPORT_CALLBACK_SECRET;
     const size = job.machine.size;
     try {
@@ -99,7 +120,7 @@ export function makeExportHandler(deps = {}) {
         metadata: { joga_job: job.id, joga_env: 'test', joga_attempt: String(job.attempt) },
         env: { JOB_ID: job.id, JOB_ATTEMPT: String(job.attempt), JOB_TOKEN: jobToken(secret, job.id, job.attempt, job.salt), API_BASE: origin,
           HARD_LIMIT_MS: String(cfg.hardLimitMs), PROJECTION_LIMIT_S: String(cfg.projectionLimitS), MIN_DISK_BYTES: String(cfg.minDiskBytes), MAX_SOURCE_SECONDS: String(cfg.maxSourceSeconds),
-          RATE_USD_PER_HOUR: String(cfg.ratesUsdPerHour[size] || 0), EGRESS_USD_PER_GB: String(cfg.egressUsdPerGb), MAX_COST_USD: String(cfg.maxCostUsd), COST_RESERVE_SECONDS: String(cfg.costReserveS), MACHINE_SIZE: size, WORKER_VERSION: cfg.workerImage.split('@')[1].slice(0, 19), WORK_DIR: '/work' },
+          RATE_USD_PER_HOUR: String(cfg.ratesUsdPerHour[size] || 0), EGRESS_USD_PER_GB: String(cfg.egressUsdPerGb), MAX_COST_USD: String(job.remainingUsd), COST_RESERVE_SECONDS: String(cfg.costReserveS), MACHINE_SIZE: size, WORKER_VERSION: cfg.workerImage.split('@')[1].slice(0, 19), WORK_DIR: '/work' },
       });
       await update(job.id, (j) => { if (j.attempt !== job.attempt) return null; j.machine.id = m.id; j.machine.startedAt = iso(); hist(j, 'machine-created', { machine: m.id }); return j; });
       return { started: true, jobId: job.id, machineId: m.id, attempt: job.attempt };
@@ -107,6 +128,7 @@ export function makeExportHandler(deps = {}) {
       // Startfehler = Infrastrukturausfall: höchstens eine Wiederholung
       await update(job.id, (j) => {
         if (j.attempt !== job.attempt || j.state !== 'starting') return null;
+        j.costs = (j.costs || []).concat({ attempt: j.attempt, size: j.machine && j.machine.size, usd: 0, reported: true, note: 'Start abgelehnt – keine Maschine' });
         if (j.attempt < j.maxAttempts) { j.state = 'queued'; j.queuedAt = iso(); hist(j, 'requeued', { reason: 'start-failed', error: String(e.message).slice(0, 200) }); }
         else { j.state = 'failed'; j.failedAt = iso(); j.error = { code: 'start-failed', message: String(e.message).slice(0, 300), at: iso() }; hist(j, 'failed', { code: 'start-failed' }); }
         return j;
@@ -171,6 +193,7 @@ export function makeExportHandler(deps = {}) {
           withNonce(j, v.nonce);
           if (type === 'progress') { j.progress = { clip: body.clip, of: body.of, at: iso() }; return j; }
           const rep = body.report || {};
+          if (type === 'done' || type === 'failed') { j.costs = (j.costs || []).filter(c => c.attempt !== j.attempt).concat({ attempt: j.attempt, size: j.machine && j.machine.size, usd: attemptCost(j, rep), runtimeSeconds: rep.runtimeSeconds ?? null, reported: true }); j.costTotalUsd = spentOf(j); }
           if (type === 'done') {
             j.state = 'done'; j.finishedAt = iso(); after = 'terminal';
             j.result = { outputs: (rep.clips || []).map(c => ({ key: keys.out(j.id, c.n), bytes: c.bytes })), report: keys.report(j.id), clips: (rep.clips || []).length, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: { source: rep.source, output: rep.output, encoder: rep.encoder, speedFactor: rep.speedFactor, disk: rep.disk, projection: rep.projection, clips: rep.clips } };
@@ -214,11 +237,11 @@ export function makeExportHandler(deps = {}) {
       if (req.method === 'POST' && act === 'parts') return json(await partUrls(id, body));
       if (req.method === 'POST' && act === 'complete') return json(await complete(id, body, origin));
       if (req.method === 'POST' && act === 'abort') return json(await abortJob(id, origin));
-      if (req.method === 'POST' && act === 'retry-large') return json(await retryLarge(id, origin));
+      if (req.method === 'POST' && act === 'retry-large') return json(await retryLarge(id, origin, body));
       return json({ error: 'Unbekannte Aktion', code: 'path' }, 404);
     } catch (e) {
       const status = e.http || (e.code && /^(r2|fly)-/.test(e.code) ? 502 : 500);
-      return json({ error: String(e.message || e).slice(0, 300), code: e.code || 'error' }, status);
+      return json({ error: String(e.message || e).slice(0, 400), code: e.code || 'error', ...(e.need != null ? { remaining: e.remaining, need: e.need, spent: e.spent } : {}) }, status);
     }
   };
 
@@ -280,9 +303,16 @@ export function makeExportHandler(deps = {}) {
     const next = await kick(origin);
     return { id, state: j.state, machineStopped: !!mid, next };
   }
-  async function retryLarge(id, origin) {
+  async function retryLarge(id, origin, b = {}) {
     const j = await update(id, (x) => {
       if (x.state !== 'failed' || !x.error || x.error.code !== 'cpu-bound' || x.upsized) throw Object.assign(new Error('Nur nach „CPU-gebunden“ und nur einmal möglich'), { http: 409, code: 'not-allowed' });
+      settleUnreported(x);
+      const budget = x.budgetUsd ?? cfg.maxCostUsd, need = +worstAttemptUsd(cfg.upsizeTo).toFixed(5), remaining = +(budget - spentOf(x)).toFixed(5);
+      if (remaining < need) {
+        const approved = Number(b.approveBudgetUsd);
+        if (!(approved > budget) || approved > cfg.maxApprovedBudgetUsd) throw Object.assign(new Error(`Restbudget ${remaining} $ reicht nicht für den ungünstigsten Fall mit ${cfg.upsizeTo} (${need} $). Höhere Gesamtgrenze ausdrücklich freigeben (approveBudgetUsd, max. ${cfg.maxApprovedBudgetUsd} $).`), { http: 402, code: 'budget-approval-required', remaining, need, spent: spentOf(x) });
+        x.budgetUsd = approved; x.budgetApprovedAt = iso(); hist(x, 'budget-approved', { usd: approved });
+      }
       x.upsized = true; x.size = cfg.upsizeTo; x.maxAttempts = x.attempt + 1; x.state = 'queued'; x.queuedAt = iso(); x.previousError = x.error; x.error = null; x.failedAt = null; hist(x, 'retry-large', { size: cfg.upsizeTo }); return x;
     });
     return { id, state: j.state, size: j.size, next: await kick(origin) };

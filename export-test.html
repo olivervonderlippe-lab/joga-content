@@ -224,13 +224,22 @@
     try { const r = await api('GET', '/jobs'); const jobs = r.jobs;
       $('jobsInfo').textContent = `${jobs.length} Aufträge · Tageslimit ${r.limits.dailyLimit} · ${new Date().toLocaleTimeString('de-DE')}`;
       $('jobs').innerHTML = jobs.map(j => `<div class="card"><div><b>${j.id.slice(0, 8)}</b> · <b class="${j.state === 'done' ? 'ok' : (j.state === 'failed' || j.state === 'aborted') ? 'bad' : ''}">${j.state}</b> · ${esc(j.name)} · ${fmtB(j.size)} · Versuch ${j.attempt}/${j.maxAttempts} · ${esc(j.machineSize)}</div>
-        <div class="mut">angelegt ${esc(new Date(j.createdAt).toLocaleString('de-DE'))}${j.progress ? ` · Clip ${j.progress.clip}/${j.progress.of}` : ''}${j.result && j.result.runtimeSeconds != null ? ` · Laufzeit ${j.result.runtimeSeconds} s · ≈ ${j.result.costUsd} $` : ''}${j.machine && j.machine.id ? ' · Maschine ' + esc(j.machine.id) : ''}</div>
+        <div class="mut">angelegt ${esc(new Date(j.createdAt).toLocaleString('de-DE'))}${j.progress ? ` · Clip ${j.progress.clip}/${j.progress.of}` : ''}${j.result && j.result.runtimeSeconds != null ? ` · Laufzeit ${j.result.runtimeSeconds} s` : ''} · Kosten gesamt ≈ ${j.costTotalUsd} $ von ${j.budgetUsd} $ (${(j.costs || []).length} Versuch/e)${j.machine && j.machine.id ? ' · Maschine ' + esc(j.machine.id) : ''}</div>
         ${j.error ? `<div class="bad">${esc(j.error.code)}: ${esc(j.error.message)}</div>` : ''}
         <div class="row">${['done', 'failed'].includes(j.state) ? `<button class="sec" data-detail="${j.id}">Details</button>` : ''}${!['done', 'failed', 'aborted'].includes(j.state) ? `<button class="sec" data-abort="${j.id}">Abbrechen</button>` : ''}${j.state === 'failed' && j.error && j.error.code === 'cpu-bound' && !j.upsized ? `<button data-large="${j.id}">Einmal mit performance-4x</button>` : ''}</div>
         <div id="d-${j.id}"></div></div>`).join('') || '<div class="mut">Noch keine Aufträge.</div>';
       $('jobs').querySelectorAll('[data-detail]').forEach(b => b.onclick = () => jobDetail(b.dataset.detail, $('d-' + b.dataset.detail)).catch(e => alert(e.message)));
       $('jobs').querySelectorAll('[data-abort]').forEach(b => b.onclick = async () => { if (confirm('Auftrag abbrechen?')) { await api('POST', `/jobs/${b.dataset.abort}/abort`, {}).catch(e => alert(e.message)); loadJobs(); } });
-      $('jobs').querySelectorAll('[data-large]').forEach(b => b.onclick = async () => { await api('POST', `/jobs/${b.dataset.large}/retry-large`, {}).catch(e => alert(e.message)); loadJobs(); });
+      $('jobs').querySelectorAll('[data-large]').forEach(b => b.onclick = async () => {
+        try { await api('POST', `/jobs/${b.dataset.large}/retry-large`, {}); }
+        catch (e) {
+          if (e.code !== 'budget-approval-required') { alert(e.message); return loadJobs(); }
+          const r = await fetch(`/api/export/jobs/${b.dataset.large}/retry-large`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-joga-pin': PIN }, body: '{}' }).then(x => x.json());
+          const total = Math.ceil((r.spent + r.need) * 1000) / 1000;
+          if (confirm(`Kostenpflichtige Wiederholung oberhalb der Grenze von 0,05 $.\nBisher verbraucht: ${r.spent} $\nUngünstigster Fall performance-4x: ${r.need} $\n\nNeue Gesamtgrenze ${total} $ ausdrücklich freigeben?`)) await api('POST', `/jobs/${b.dataset.large}/retry-large`, { approveBudgetUsd: total }).catch(err => alert(err.message));
+        }
+        loadJobs();
+      });
       clearTimeout(timer); if (jobs.some(j => ['queued', 'starting', 'running'].includes(j.state))) timer = setTimeout(loadJobs, 4000);
     } catch (e) { $('jobsInfo').textContent = 'Fehler: ' + e.message; }
   }

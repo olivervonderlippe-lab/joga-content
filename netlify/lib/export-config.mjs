@@ -11,7 +11,10 @@ export const EXPORT_CONFIG = {
   egressUsdPerGb: 0.02,
   maxConcurrent: 1,
   hardLimitMs: 11 * 60e3,        // harter Abbruch im Worker: 10 min Laufzeitgrenze + 1 min für letzten Upload/Bericht
-  maxCostUsd: 0.05,              // Kostengrenze pro Auftrag; Kostenwächter im Worker inkl. Reserve
+  maxCostUsd: 0.05,              // Kostengrenze pro AUFTRAG inkl. aller automatischen Wiederholungen; Worker erhält das Restbudget
+  minAttemptBudgetUsd: 0.003,    // darunter wird kein weiterer Versuch gestartet
+  egressReserveUsd: 0.003,       // Reserve Datenverkehr je Versuch (ca. 150 MB)
+  maxApprovedBudgetUsd: 0.25,    // Obergrenze für eine ausdrücklich freigegebene höhere Auftragsgrenze
   costReserveS: 90,              // Maschinenstart vor dem Prozess + Beendigung danach
   projectionLimitS: 600,         // Hochrechnung nach Clip 1
   minDiskBytes: 6e9,             // geforderte freie Platte
