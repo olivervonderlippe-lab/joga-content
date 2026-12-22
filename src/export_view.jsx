@@ -240,7 +240,7 @@ function ExportJob({ j, refresh }) {
 }
 
 function ExportTech() {
-  const [out, setOut] = useState(null), [busy, setBusy] = useState(false);
+  const [out, setOut] = useState(null), [busy, setBusy] = useState(false), [fmt, setFmt] = useState('4:5');
   const run = async (label, fn) => { setBusy(true); setOut({ label, text: 'läuft …' }); try { setOut({ label, data: await fn() }); } catch (e) { setOut({ label, text: 'Fehler: ' + e.message }); } finally { setBusy(false); } };
   const d = out && out.data;
   return (
@@ -251,9 +251,17 @@ function ExportTech() {
         <Btn small disabled={busy} onClick={() => run('Maschinen', () => exportApi('GET', '/machines'))}>Maschinen</Btn>
         <Btn small disabled={busy} onClick={() => run('Bereinigung (Probelauf)', () => exportApi('POST', '/cleanup', { dryRun: true }))}>Bereinigung prüfen</Btn>
       </div>
+      <div className="btn-row" data-carousel-proof>
+        <select value={fmt} onChange={e => setFmt(e.target.value)} aria-label="Format für den Render-Nachweis">{['4:5', '3:4', '1:1', '9:16'].map(f => <option key={f} value={f}>{f}</option>)}</select>
+        <Btn small disabled={busy} onClick={() => run('Render-Nachweis ' + fmt, async () => { const r = await fetch('/api/carousel/proof', { method: 'POST', headers: api.headers(), body: JSON.stringify({ format: fmt }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return { proof: j }; })}>Render-Nachweis (Fotos, Server)</Btn>
+      </div>
       {out && <div className="export-detail"><b>{out.label}</b>
         {out.text && <p>{out.text}</p>}
         {d && d.checks && <><p className={d.ok ? 'txt-ok' : 'txt-bad'}>{d.ok ? 'Alle Prüfungen bestanden' : 'Prüfungen mit Fehlern'}</p><ul className="export-checks">{d.checks.map((c, i) => <li key={i} className={c.ok ? '' : 'txt-bad'}>{c.ok ? '✓' : '✗'} {c.name}{c.detail ? <span className="txt-muted"> · {c.detail}</span> : null}</li>)}</ul></>}
+        {d && d.proof && <div data-carousel-proof-result>
+          <p>{d.proof.coldStart ? 'Kaltstart' : 'Warm'} · {d.proof.slides.length} Slides in {(d.proof.totalMs / 1000).toFixed(2).replace('.', ',')} s ({Math.round(d.proof.perSlideMs)} ms je Slide) · RAM max {d.proof.rssMaxMB} MB von {d.proof.memoryLimitMB || '?'} MB · {d.proof.cost.gbSeconds.toString().replace('.', ',')} GB-s = {d.proof.cost.credits.toString().replace('.', ',')} Credits (≈ {d.proof.cost.usd.toFixed(5).replace('.', ',')} $) · Schrift {d.proof.font}</p>
+          <div className="export-proof">{d.proof.slides.map((x, i) => <figure key={i}><img src={x.dataUrl} alt={'Slide ' + (i + 1)} /><figcaption>{x.kind} · {EXPORT.fmtBytes(x.bytes)} · {Math.round(x.timings.totalMs)} ms{x.warnings.length ? ' · ' + x.warnings.join('; ') : ''}</figcaption></figure>)}</div>
+        </div>}
         {d && d.machines && <p>{d.app} · {d.active} aktiv · {d.machines.length} gesamt</p>}
         {d && d.jobs && !d.checks && <><p>Probelauf: nichts gelöscht. Fällig wären {d.jobs.filter(x => x.action === 'delete').length} Aufträge.</p><ul className="export-checks">{d.jobs.map(x => <li key={x.id}>{x.id.slice(0, 8)} · {EXPORT.STATE[x.state] || x.state} · {x.reason}{x.dueAt ? ' · fällig ' + new Date(x.dueAt).toLocaleString('de-DE') : ''}</li>)}</ul></>}
       </div>}

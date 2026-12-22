@@ -303,3 +303,7 @@ main.w-export { max-width: 760px; }
 .export-pre { white-space: pre-wrap; font-size: 12px; margin: 4px 0; }
 .export-techbox { cursor: default; margin: 16px 0; }
 .export-checks { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.export-proof { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.export-proof figure { margin: 0; }
+.export-proof img { width: 100%; display: block; border: 1px solid var(--line); }
+.export-proof figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
