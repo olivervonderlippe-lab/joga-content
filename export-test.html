@@ -239,6 +239,8 @@
       ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</table>';
     }
     h += `<details><summary class="mut">Verlauf</summary><pre>${esc(JSON.stringify(j.history, null, 1))}</pre></details>`;
+    h += `<details><summary class="mut">Upload-Protokoll</summary><pre class="uplog">${esc((j.uploadLog || []).map(e => e.at.slice(11, 23) + ' ' + e.ev + ' ' + (Array.isArray(e.parts) ? e.parts[0] + '–' + e.parts[e.parts.length - 1] : (e.parts ?? e.present ?? '')) + (e.bytes != null ? ' · ' + e.bytes + ' B' : '')).join('\n'))}</pre></details>`;
+    h += `<details><summary class="mut">Kosten je Versuch</summary><pre>${esc(JSON.stringify(j.costs || [], null, 1))} · gesamt ${j.costTotalUsd} $ von ${j.budgetUsd} $</pre></details>`;
     el.innerHTML = h;
   }
   async function loadJobs() {
