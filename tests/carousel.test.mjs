@@ -78,4 +78,13 @@ await t('Nachweis-Route: 6 Slides mit Messwerten und Kosten', async () => {
   assert.equal(r.body.slides.length, 6); assert.ok(r.body.slides.every(s => s.height === 1920 && s.bytes > 1000 && s.dataUrl.startsWith('data:image/jpeg;base64,')));
   assert.ok(r.body.totalMs > 0 && r.body.rssMaxMB > 0 && r.body.cost.credits >= 0 && r.body.font.endsWith('Archivo-ExtraBold.ttf'));
 });
+await t('Cover: abschließender Punkt wird durch den CI-Punkt ersetzt, kein Doppelpunkt; Auslassungspunkte bleiben', () => {
+  const txt = (t) => [...L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: t, image: img })).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1]).join(' ');
+  const dots = (t) => (L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: t, image: img })).match(/fill="#F[0-9A-F]{5}"\/>/gi) || []).length;
+  assert.ok(!/\.$/.test(txt('Nicht Yoga.')), txt('Nicht Yoga.')); assert.ok(txt('Nicht Yoga.').endsWith('Yoga'));
+  assert.equal(txt('Nicht Yoga. '), txt('Nicht Yoga'));
+  assert.ok(txt('Warte...').endsWith('...'));
+  assert.equal(L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: 'Nicht Yoga.', image: img })), L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: 'Nicht Yoga', image: img })));
+  const c = L.layout({ kind: 'content', format: '4:5', text: 'Inhalt.', number: { n: 2, of: 4 }, image: img }); assert.ok(L.overlaySvg(c).includes('Inhalt.'));
+});
 console.log(`\n${pass} Tests bestanden (Carousel Phase 2)`);

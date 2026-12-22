@@ -33,6 +33,8 @@ const CAROUSEL_LAYOUT = (() => {
   const r = (n) => Math.round(n * 100) / 100;
 
   // Textbox: Hintergrundfläche, Zeilen mit Grundlinie wie CSS (Zeilenhöhe lh, halber Durchschuss oben)
+  // Cover: ein abschließender Punkt wird durch den orangefarbenen CI-Punkt ersetzt (keine Doppelung); Auslassungspunkte bleiben
+  function coverText(t) { return String(t || '').replace(/\s+$/, '').replace(/([^.])\.$/, '$1'); }
   function textBox({ text, x, y, fs, lh, px, pt, pb, maxW, bg, fg, ls = 0, dot = false, anchorBottom = false }) {
     const tail = dot ? 0.28 * fs : 0;
     const lines = wrap(text, fs, maxW - 2 * px, ls, tail);
@@ -119,7 +121,7 @@ const CAROUSEL_LAYOUT = (() => {
       const maxW = sideBySide ? Math.min(fullW, W - 2 * m - num.w - 24) : fullW;
       const bottomY = logoBox ? logoBox.y - 20 : lowLimit;
       const topY = pos === 'top' ? highLimit : (num ? num.y + num.h + 24 : highLimit);
-      const args = { text: spec.text, x: m, fs, lh, px: pad.px, pt: pad.pt, pb: pad.pb, maxW, bg, fg, ls, dot: cover };
+      const args = { text: cover ? coverText(spec.text) : spec.text, x: m, fs, lh, px: pad.px, pt: pad.pt, pb: pad.pb, maxW, bg, fg, ls, dot: cover };
       if (pos === 'top') textInfo = textBox({ ...args, y: topY });
       else if (pos === 'middle') { const probe = textBox({ ...args, y: 0 }); textInfo = textBox({ ...args, y: topY + (bottomY - topY - probe.h) / 2 }); }
       else textInfo = textBox({ ...args, y: bottomY, anchorBottom: true });

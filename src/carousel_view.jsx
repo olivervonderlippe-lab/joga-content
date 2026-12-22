@@ -43,6 +43,12 @@ function CarouselSlidePreview({ draft, index, urls, small }) {
   return <div className="cs-frame" style={{ aspectRatio: `${l.W} / ${l.H}` }} dangerouslySetInnerHTML={{ __html: CAROUSEL_LAYOUT.previewSvg(l, url) }} />;
 }
 
+// Sekundenfeld: während der Eingabe nichts prüfen; erst beim Verlassen des Felds oder mit Enter übernehmen (Komma oder Punkt)
+function CarouselSeconds({ value, onCommit }) {
+  const [txt, setTxt] = useState(String(Math.round(value * 10) / 10).replace('.', ','));
+  const commit = () => { const v = Number(txt.replace(',', '.').trim()); if (txt.trim() === '' || !Number.isFinite(v)) { setTxt(String(Math.round(value * 10) / 10).replace('.', ',')); return; } if (Math.abs(v - value) > 1e-6) onCommit(v); };
+  return <input type="text" inputMode="decimal" value={txt} onChange={e => setTxt(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
+}
 function CarouselEditor({ draftId, onBack, status }) {
   const [draft, setDraft] = useState(null), [etag, setEtag] = useState(null), [urls, setUrls] = useState({});
   const [sel, setSel] = useState(0), [saveState, setSaveState] = useState('gespeichert'), [msg, setMsg] = useState(null), [uploads, setUploads] = useState([]);
@@ -144,8 +150,8 @@ function CarouselEditor({ draftId, onBack, status }) {
             {[['focusX', 'Ausschnitt waagerecht', 0, 1, 0.01], ['focusY', 'Ausschnitt senkrecht', 0, 1, 0.01], ['zoom', 'Zoom', 1, 2, 0.05]].map(([k, label, a, b, st]) => (
               <Field key={k} label={`${label}: ${k === 'zoom' ? Math.round(s.image[k] * 100) + ' %' : Math.round(s.image[k] * 100) + ' %'}`}><input type="range" min={a} max={b} step={st} value={s.image[k]} onChange={e => setSlide(x => ({ image: { ...x.image, [k]: Number(e.target.value) } }))} /></Field>))}
             {m && m.type === 'video' && s.trim && <div className="grid2">
-              <Field label={`Anfang (s, Video ${Math.round(m.duration)} s)`}><Num value={s.trim.start} onChange={v => setSlide(x => ({ trim: { ...x.trim, start: Math.max(0, Math.min(Number(v) || 0, x.trim.end - 0.5)) } }))} /></Field>
-              <Field label="Ende (s)"><Num value={s.trim.end} onChange={v => setSlide(x => ({ trim: { ...x.trim, end: Math.min(m.duration, Math.max(Number(v) || 0, x.trim.start + 0.5)) } }))} /></Field>
+              <Field label={`Anfang (s, Video ${String(Math.round(m.duration * 10) / 10).replace('.', ',')} s)`}><CarouselSeconds key={s.id + 'a' + s.trim.start} value={s.trim.start} onCommit={v => setSlide(x => ({ trim: { ...x.trim, start: Math.max(0, Math.min(v, x.trim.end - 0.5)) } }))} /></Field>
+              <Field label="Ende (s)"><CarouselSeconds key={s.id + 'e' + s.trim.end} value={s.trim.end} onCommit={v => setSlide(x => ({ trim: { ...x.trim, end: Math.min(m.duration, Math.max(v, x.trim.start + 0.5)) } }))} /></Field>
             </div>}
             <div className="row wrap" data-carousel-toggles>
               <T on={s.showText} onClick={() => setSlide({ showText: !s.showText })}>Text {s.showText ? 'an' : 'aus'}</T>
@@ -184,13 +190,22 @@ function CarouselEditor({ draftId, onBack, status }) {
   );
 }
 
+// Fortschritt immer in Slides des ganzen Carousels (Fotos und End-Slide sind vor den Videos fertig)
+function slideProgress(job) {
+  const total = job.slides; if (!total) return '';
+  if (job.state === 'done') return ` · ${total}/${total} Slides`;
+  const videos = job.videos || 0, ready = total - videos;
+  if (job.state === 'rendering') return ` · ${total} Slides`;
+  const clips = job.progress && job.progress.of ? Math.min(job.progress.clip || 0, videos) : 0;
+  return ` · ${ready + clips}/${total} Slides`;
+}
 function CarouselJobView({ job }) {
   const [msg, setMsg] = useState(null);
   const share = async (items) => { setMsg('Wird vorbereitet …'); try { const files = []; for (const it of items) { const b = await (await fetch(it.url)).blob(); files.push(new File([b], it.name, { type: b.type || (it.name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg') })); } if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files }); setMsg(null); } else { for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } setMsg('Heruntergeladen.'); } } catch (e) { setMsg(e.name === 'AbortError' ? null : 'Teilen fehlgeschlagen: ' + e.message); } };
   const label = { rendering: 'Fotos werden gerendert', queued: 'Wartet auf die Video-Maschine', starting: 'Maschine startet', running: 'Videos werden gerechnet', finalizing: 'Wird abgeschlossen', done: 'Fertig', failed: 'Fehlgeschlagen' }[job.state] || job.state;
   return (
     <div className="export-detail" data-carousel-job={job.id}>
-      <p><b className={job.state === 'done' ? 'txt-ok' : job.state === 'failed' ? 'txt-bad' : ''}>{label}</b>{job.progress && job.progress.of ? ` · ${job.progress.clip}/${job.progress.of}` : ''} · Kosten {EXPORT.fmtUsd(job.costTotalUsd)}</p>
+      <p><b className={job.state === 'done' ? 'txt-ok' : job.state === 'failed' ? 'txt-bad' : ''}>{label}</b>{slideProgress(job)} · Kosten {EXPORT.fmtUsd(job.costTotalUsd)}</p>
       {job.error && <p className="txt-bad">{job.error.message || job.error.code}</p>}
       {!['done', 'failed'].includes(job.state) && <p className="txt-muted">Du kannst die App schließen. Das Ergebnis erscheint unter „Exporte“ und bleibt 24 h abrufbar.</p>}
       {job.downloads && <>
