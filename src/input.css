@@ -281,3 +281,25 @@ details.sheet summary { cursor: pointer; color: var(--muted); font-size: 14px; f
 .dm-steps { list-style: none; padding: 0; margin: 4px 0; }
 .dm-steps li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .dm-caption { white-space: pre-wrap; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 14px; margin: 4px 0; }
+
+/* ---- Export (Phase 1) ---- */
+main.w-export { max-width: 760px; }
+.export-card { cursor: default; margin: 0 0 16px; }
+.export-card h2 { margin: 0 0 8px; }
+.export-video { width: 100%; max-height: 50vh; background: #000; border-radius: var(--r); margin: 6px 0; }
+.export-meta, .export-hint, .export-version { font-size: var(--fs-label); margin: 4px 0; }
+.export-plan { margin: 8px 0; }
+.export-plan ol { margin: 4px 0 0; padding-left: 22px; font-variant-numeric: tabular-nums; }
+.export-bar { height: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+.export-bar > div { height: 100%; background: var(--primary); transition: width .3s ease; }
+@media (prefers-reduced-motion: reduce) { .export-bar > div { transition: none; } }
+.export-up p { margin: 4px 0; }
+.export-job { cursor: default; margin: 8px 0; }
+.export-detail { margin-top: 8px; }
+.export-clips { list-style: none; padding: 0; margin: 8px 0; }
+.export-clips li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.export-clips li .btn-row { margin: 0; }
+.export-tech td:first-child { white-space: nowrap; color: var(--muted); padding-right: 10px; vertical-align: top; }
+.export-pre { white-space: pre-wrap; font-size: 12px; margin: 4px 0; }
+.export-techbox { cursor: default; margin: 16px 0; }
+.export-checks { margin: 6px 0; padding-left: 18px; font-size: 13px; }

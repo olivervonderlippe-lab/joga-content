@@ -6997,13 +6997,15 @@ function App() {
   const [openContent, setOpenContent] = useState(null);
   const [lib, setLib] = useState(null); // null | 'hooks' | 'moves' | 'daily'
   const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'ce-surprise' | 'gen' | 'pruefen'
+  const [exp, setExp] = useState(false); // Export (eigener Bereich), nur sichtbar, wenn der Server ihn freigibt
+  const [expStatus, setExpStatus] = useState(null);
   const [ui, setUiRaw] = useState(() => ({
     planWeek: weekIdxOf(todayISO()), planView: 'wochen',
     prodSec: 'uebersicht', prodView: 'liste', pf: { world: 'Alle', fn: 'Alle', prodType: 'Alle', platform: 'Alle', format: 'Alle', status: 'Alle', series: 'Alle' }, anaSeries: 'Alle',
     ana: 'uebersicht', ar: { key: 'plan', from: PLAN_START, to: PLAN_END },
   }));
   const setUi = (patch) => setUiRaw(u => ({ ...u, ...patch }));
-  const setTab = (t) => { setOpenContent(null); setLib(null); setTabRaw(t); window.scrollTo(0, 0); };
+  const setTab = (t) => { setOpenContent(null); setLib(null); setExp(false); setTabRaw(t); window.scrollTo(0, 0); };
   const gotoContent = (id) => { setLib(null); setOpenContent(id); window.scrollTo(0, 0); };
   // Direkt ins Drehbriefing (PRODUKTION → DREHEN, genau diese Karte)
   const gotoBriefing = (id) => { setLib(null); setOpenContent(null); setTabRaw('produktion'); setUiRaw(u => ({ ...u, prodSec: 'drehen', focusId: id })); window.scrollTo(0, 0); };
@@ -7085,6 +7087,9 @@ function App() {
     }
   };
   useEffect(() => { load(); }, []);
+  // Export: Freigabe beim Server abfragen (ohne EXPORT_ENABLED antwortet er mit 404 → kein Menüpunkt)
+  const pinOk = !!state && !needPin;
+  useEffect(() => { if (!pinOk) return; fetch('/api/export/status', { headers: api.headers() }).then(r => r.ok ? r.json() : null).then(d => setExpStatus(d && d.enabled ? d : null)).catch(() => setExpStatus(null)); }, [pinOk]);
   // Objektmodus starten oder beenden, sobald das Dokument ihn trägt (Laden, Umstellung, Rückweg, Wiederherstellung)
   const ceModeNow = state && state.ceStore && state.ceStore.mode;
   useEffect(() => { if (state && api.env) ceStart(state); }, [ceModeNow, api.env, !!state]);
@@ -7211,7 +7216,8 @@ function App() {
         <Wordmark />
         <span className="topbar-actions">
           <button className={`sync ${sync}`} data-sync onClick={() => setStoreOpen(!storeOpen)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>{sync === 'gespeichert' && ceSum && !ceSum.allSaved ? 'nicht vollständig gespeichert' : SYNC_LABEL[sync] || sync}{syncInfo.local && !syncInfo.local.ok ? ' · lokal ✗' : ''}{ceSum && !ceSum.allSaved ? ' · Konzepte: ' + ceSum.status : ''}</button>
-          <button className={'btn btn-sm' + (lib ? ' primary' : '')} data-lib-btn onClick={() => { setOpenContent(null); setLib(lib ? null : 'hooks'); }}>Bibliothek</button>
+          {expStatus && <button className={'btn btn-sm' + (exp ? ' primary' : '')} data-export-btn onClick={() => { setOpenContent(null); setLib(null); setLab(false); setExp(!exp); window.scrollTo(0, 0); }}>Export</button>}
+          <button className={'btn btn-sm' + (lib ? ' primary' : '')} data-lib-btn onClick={() => { setOpenContent(null); setExp(false); setLib(lib ? null : 'hooks'); }}>Bibliothek</button>
           <ThemeToggle />
         </span>
       </div>
@@ -7222,8 +7228,9 @@ function App() {
         <button className="btn btn-sm" data-seed-live onClick={() => setSeedOpen(true)}>Live-Daten kopieren …</button>
       </div>}
       {seedOpen && api.env === 'test' && <SeedDialog s={syncApi} run={seedFromLive} onClose={() => setSeedOpen(false)} />}
-      <main className={'w-' + (lab ? 'lab' : lib ? 'lib' : detailOpen ? 'detail' : tab)}>
-        {lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
+      <main className={'w-' + (exp && expStatus ? 'export' : lab ? 'lab' : lib ? 'lib' : detailOpen ? 'detail' : tab)}>
+        {exp && expStatus ? <ExportView status={expStatus} onClose={() => setExp(false)} />
+          : lab ? <LabView key={lab} state={state} update={update} start={lab} onClose={() => setLab(false)} gotoContent={(id) => { setLab(false); gotoContent(id); }} />
           : lib ? <BibliothekView state={state} update={update} sub={lib} setSub={setLib} hookCtx={hookCtx} setHookCtx={setHookCtx} onClose={() => setLib(null)} />
           : detailOpen ? <ContentDetail key={openContent} id={openContent} state={state} update={update} onClose={() => setOpenContent(null)} gotoContent={gotoContent} />
           : <>
