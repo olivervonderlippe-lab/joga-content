@@ -5,7 +5,7 @@ const FLY_FRA = 1.154; // Regionsaufschlag Frankfurt (Fly-Preisseite, Stand Dez.
 // jede Anfrage muss zusätzlich laut dataEnv zur selben Umgebung gehören, sonst lehnt der Server ab.
 export const EXPORT_ENVS = {
   test: {
-    workerImage: 'registry.fly.io/joga-media-worker-test@sha256:614163499e47fbb2ad27457297d54a66294d83b0dafd8f5297c0dd636fd21591', // joga-media-worker@ea2c3b0 (Phase 1: Bildratengrenze, ZIP)
+    workerImage: 'registry.fly.io/joga-media-worker-test@sha256:614163499e47fbb2ad27457297d54a66294d83b0dafd8f5297c0dd636fd21591', // joga-media-worker@7221d88 (Phase 2: Carousel-Modus; enthält Phase 1)
     cleanupUrl: 'https://joga-media-cleanup-test.stpauli20359.workers.dev', // joga-media-worker@4f488ba (Takt 1 min)
     dailyLimit: 20,
   },
