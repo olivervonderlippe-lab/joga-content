@@ -307,3 +307,16 @@ main.w-export { max-width: 760px; }
 .export-proof figure { margin: 0; }
 .export-proof img { width: 100%; display: block; border: 1px solid var(--line); }
 .export-proof figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* ---- Carousel-Builder (Phase 2) ---- */
+.export-tabs { margin: 0 0 12px; }
+.cs-frame { position: relative; width: 100%; overflow: hidden; background: #242424; }
+.cs-frame > svg, .cs-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cs-overlay { pointer-events: none; }
+.cs-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 10px; }
+.cs-thumb { flex: 0 0 92px; padding: 0; border: 2px solid transparent; background: none; cursor: pointer; border-radius: 4px; }
+.cs-thumb.on { border-color: var(--primary); }
+.cs-edit { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.cs-big { flex: 1 1 300px; min-width: 0; max-width: 460px; }
+.cs-controls { flex: 999 1 300px; min-width: 0; }
+.cs-controls .row { margin: 6px 0; }
+.linkbtn { background: none; border: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; }

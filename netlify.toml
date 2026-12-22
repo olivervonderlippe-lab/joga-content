@@ -10,3 +10,7 @@
 [functions.carousel]
   external_node_modules = ["sharp", "@resvg/resvg-js"]
   included_files = ["netlify/assets/**"]
+
+[functions."carousel-render-background"]
+  external_node_modules = ["sharp", "@resvg/resvg-js"]
+  included_files = ["netlify/assets/**"]

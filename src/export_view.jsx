@@ -29,7 +29,7 @@ function makeUploader(onProgress) {
     }
     throw new Error('Teil-Upload fehlgeschlagen');
   }
-  async function run(jobId, f, partSize, totalParts, doneSet) {
+  async function run(jobId, f, partSize, totalParts, doneSet, partsFn) {
     stop = false;
     const todo = []; for (let n = 1; n <= totalParts; n++) if (!doneSet.has(n)) todo.push(n);
     const partBytes = (n) => Math.min(f.size, n * partSize) - (n - 1) * partSize;
@@ -39,7 +39,7 @@ function makeUploader(onProgress) {
     while (todo.length) {
       if (stop) throw paused();
       const batch = todo.splice(0, 8);
-      const { urls } = await exportApi('POST', `/jobs/${jobId}/parts`, { parts: batch });
+      const { urls } = partsFn ? await partsFn(batch) : await exportApi('POST', `/jobs/${jobId}/parts`, { parts: batch });
       const queue = urls.slice(), workers = [];
       for (let w = 0; w < 3; w++) workers.push((async () => {
         while (queue.length) {
@@ -270,7 +270,7 @@ function ExportTech() {
 }
 
 function ExportView({ status, onClose }) {
-  const [jobs, setJobs] = useState(null), [err, setErr] = useState(null);
+  const [jobs, setJobs] = useState(null), [err, setErr] = useState(null), [tab, setTab] = useState('split');
   const timer = useRef(null);
   const load = async () => {
     clearTimeout(timer.current);
@@ -283,11 +283,14 @@ function ExportView({ status, onClose }) {
     <section data-export-view>
       <header className="head"><h1>Export</h1><Btn small onClick={onClose}>Schließen</Btn></header>
       <p className="txt-muted export-version" data-export-version>Seitenversion {build} · {status.env === 'live' ? 'LIVE' : 'TEST'}{status.workerPinned ? '' : ' · Worker für diese Umgebung noch nicht eingetragen'}</p>
+      <div className="row wrap export-tabs" role="tablist"><Tag on={tab === 'split'} onClick={() => setTab('split')}>Video zerlegen</Tag><Tag on={tab === 'carousel'} onClick={() => setTab('carousel')}>Carousel</Tag></div>
+      {tab === 'carousel' ? <CarouselView status={status} /> : <>
       <ExportSplit limits={status.limits} onCreated={load} />
       <div className="head"><h2>Aufträge</h2><Btn small onClick={load}>Aktualisieren</Btn></div>
       {err && <p className="txt-bad">{err}</p>}
       {jobs && !jobs.length && <p className="txt-muted">Noch keine Aufträge.</p>}
       {(jobs || []).map(j => <ExportJob key={j.id} j={j} refresh={load} />)}
+      </>}
       <ExportTech />
     </section>
   );

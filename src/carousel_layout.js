@@ -27,6 +27,8 @@ const CAROUSEL_LAYOUT = (() => {
     if (tail && out.length) { const last = out[out.length - 1]; if (measure(last, fs, ls) + tail > maxW && last.includes(' ')) { const i = last.lastIndexOf(' '); out[out.length - 1] = last.slice(0, i); out.push(last.slice(i + 1)); } }
     return out;
   }
+  // Zeichen, die Archivo nicht enthält (würden als Kästchen erscheinen)
+  function missingGlyphs(text) { return [...new Set([...String(text || '')].filter(ch => !/\s/.test(ch) && !WID.has(ch)))]; }
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const r = (n) => Math.round(n * 100) / 100;
 
@@ -124,6 +126,7 @@ const CAROUSEL_LAYOUT = (() => {
       if (textInfo.lines.length > (cover ? 4 : 3)) warnings.push(`Text hat ${textInfo.lines.length} Zeilen (empfohlen höchstens ${cover ? 4 : 3})`);
       if (textInfo.y < topY - 0.5 || textInfo.y + textInfo.h > bottomY + 0.5) warnings.push('Text ragt über den Textbereich hinaus');
       if (textInfo.overflow) warnings.push('Ein Wort ist breiter als die Textbox');
+      const miss = missingGlyphs(spec.text); if (miss.length) warnings.push('Zeichen nicht in der Schrift: ' + miss.join(' '));
       svg += textInfo.svg;
     }
     if (num) svg += num.svg;
@@ -143,6 +146,6 @@ const CAROUSEL_LAYOUT = (() => {
     const img = p && href ? `<rect width="${l.area.w}" height="${l.area.h}" fill="${p.bg}"/><svg x="0" y="0" width="${l.area.w}" height="${l.area.h}" overflow="hidden"><image href="${esc(href)}" x="${r(p.x)}" y="${r(p.y)}" width="${r(p.w)}" height="${r(p.h)}" preserveAspectRatio="none"/></svg>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${l.W} ${l.H}" width="100%">${l.opaque ? '' : `<rect width="${l.W}" height="${l.H}" fill="${C.dark}"/>`}${img}${l.overlay}</svg>`;
   }
-  return { FORMATS, SIZES, COLORS: C, measure, wrap, layout, overlaySvg, previewSvg, placeImage };
+  return { FORMATS, SIZES, COLORS: C, measure, wrap, layout, overlaySvg, previewSvg, placeImage, missingGlyphs };
 })();
 if (typeof module !== 'undefined') module.exports = CAROUSEL_LAYOUT;

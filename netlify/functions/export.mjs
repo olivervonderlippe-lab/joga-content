@@ -187,7 +187,16 @@ export function makeExportHandler(deps = {}) {
             if (j.state === 'starting') { j.state = 'running'; j.runningAt = iso(); j.machine.id = j.machine.id || body.machineId || null; j.machine.freeDisk = body.freeDisk || null; hist(j, 'running'); }
             manifestFor = j; return j;
           });
-          const j = manifestFor, n = j.params.segments.length, ttl = cfg.workerUrlTtlS;
+          const ttl = cfg.workerUrlTtlS;
+          if (manifestFor.kind === 'carousel.render') {
+            // Carousel: je Video-Slide Quelle, Text-Ebene und Ziel; dazu fertige Fotos und Caption für das ZIP
+            const j = manifestFor, p = j.params, get = (k) => r2().presign('GET', k, ttl), put = (k) => r2().presign('PUT', k, ttl);
+            return json({ kind: 'carousel', report: { url: await put(keys.report(j.id)) }, zip: { url: await put(`out/${j.id}/${p.zipName}`), name: p.zipName },
+              slides: await Promise.all(p.slides.map(async v => ({ n: v.n, name: v.name, input: { url: await get(v.sourceKey) }, overlay: { url: await get(v.overlayKey) }, output: { url: await put(v.outKey) }, trim: v.trim, place: v.place, area: v.area, W: v.W, H: v.H, bg: v.bg }))),
+              photos: await Promise.all(p.photos.map(async f => ({ n: f.n, name: f.name, url: await get(f.key) }))), caption: { name: p.caption.name, url: await get(p.caption.key) },
+              params: { ...cfg.encode, maxFps: p.maxFps ?? null } });
+          }
+          const j = manifestFor, n = j.params.segments.length;
           const outputs = []; for (let i = 1; i <= n; i++) outputs.push({ key: keys.out(j.id, i), url: await r2().presign('PUT', keys.out(j.id, i), ttl) });
           return json({ input: { url: await r2().presign('GET', keys.src(j.id), ttl) }, outputs: outputs.map(o => ({ url: o.url })), report: { url: await r2().presign('PUT', keys.report(j.id), ttl) }, ...(cfg.zip ? { zip: { url: await r2().presign('PUT', keys.zip(j.id), ttl) } } : {}), params: { ...cfg.encode, ...j.params, mode: undefined } });
         }
@@ -200,6 +209,14 @@ export function makeExportHandler(deps = {}) {
           if (type === 'progress') { j.progress = { clip: body.clip, of: body.of, at: iso() }; return j; }
           const rep = body.report || {};
           if (type === 'done' || type === 'failed') { j.costs = (j.costs || []).filter(c => c.attempt !== j.attempt).concat({ attempt: j.attempt, size: j.machine && j.machine.size, usd: attemptCost(j, rep), runtimeSeconds: rep.runtimeSeconds ?? null, reported: true }); j.costTotalUsd = spentOf(j); }
+          if (type === 'done' && j.kind === 'carousel.render') {
+            j.state = 'done'; j.finishedAt = iso(); after = 'terminal';
+            const byN = new Map((rep.clips || []).map(c => [c.n, c]));
+            const items = (j.items || []).map(it => it.type === 'video' ? { ...it, bytes: byN.get(it.n) ? byN.get(it.n).bytes : null } : it);
+            j.result = { items, zip: rep.zip ? { key: `out/${j.id}/${j.params.zipName}`, name: j.params.zipName, bytes: rep.zip.bytes } : null, caption: { key: j.params.caption.key, name: j.params.caption.name, text: j.captionText || '' }, report: keys.report(j.id), runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd,
+              summary: { output: rep.output, speedFactor: rep.speedFactor, resources: rep.resources, clips: rep.clips, zip: rep.zip || null, projection: rep.projection } };
+            hist(j, 'done'); return j;
+          }
           if (type === 'done') {
             j.state = 'done'; j.finishedAt = iso(); after = 'terminal';
             j.result = { outputs: (rep.clips || []).map(c => ({ key: keys.out(j.id, c.n), bytes: c.bytes })), zip: rep.zip ? { key: keys.zip(j.id), bytes: rep.zip.bytes } : null, report: keys.report(j.id), clips: (rep.clips || []).length, runtimeSeconds: rep.runtimeSeconds, costUsd: rep.costUsd, summary: { source: rep.source, output: rep.output, encoder: rep.encoder, speedFactor: rep.speedFactor, disk: rep.disk, resources: rep.resources, limits: rep.limits, projection: rep.projection, clips: rep.clips, zip: rep.zip || null } };
@@ -229,7 +246,7 @@ export function makeExportHandler(deps = {}) {
       if (req.method === 'GET' && path === '/status') return json({ enabled: true, env: cfg.envName, workerPinned: /@sha256:[a-f0-9]{64}$/.test(cfg.workerImage || ''), limits: limitsOut() });
       if (req.method === 'GET' && path === '/selftest') return json(await selftest());
       if (req.method === 'GET' && path === '/machines') { const list = await fly().list(); return json({ app: fly().appName, machines: list, active: fly().active(list).length, at: iso() }); }
-      if (req.method === 'GET' && path === '/jobs') return json({ env: cfg.envName, jobs: (await listJobs()).map(pub), limits: limitsOut() });
+      if (req.method === 'GET' && path === '/jobs') return json({ env: cfg.envName, jobs: (await listJobs()).filter(j => !j.kind || j.kind === 'video.split').map(pub), limits: limitsOut() });
       if (req.method === 'POST' && path === '/jobs') return json(await createJob(body), 201);
       if (req.method === 'POST' && path === '/cleanup') return json(await runCleanup(body));
       if (req.method === 'POST' && path === '/kick-now') return json(await kick(origin));
