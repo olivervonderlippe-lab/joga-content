@@ -153,7 +153,7 @@ function ExportSplit({ limits, onCreated }) {
       {mode === 'equal' && <Field label="Anzahl Teile (2–10)"><Num value={parts} onChange={setParts} /></Field>}
       {mode === 'interval' && <Field label="Länge je Teil in Sekunden (Rest wird letzter Teil)"><Num value={every} onChange={setEvery} /></Field>}
       {mode === 'marks' && <>
-        <Field label="Schnittmarken in Sekunden (z. B. 12,5 31 1:05)"><input type="text" inputMode="decimal" value={marksTxt} onChange={e => setMarksTxt(e.target.value)} data-export-marks /></Field>
+        <Field label="Schnittmarken in Sekunden (z. B. 12,5 31 1:05)"><input type="text" inputMode="text" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="done" value={marksTxt} onChange={e => setMarksTxt(e.target.value)} data-export-marks /></Field>
         <div className="btn-row"><Btn small onClick={addMark} disabled={!src}>Marke an Abspielposition setzen</Btn>{marksTxt && <Btn small onClick={() => setMarksTxt('')}>Marken löschen</Btn>}</div>
       </>}
       {plan && (plan.ok

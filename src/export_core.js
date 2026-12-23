@@ -2,6 +2,8 @@
 const EXPORT = (() => {
   const MIN_PART = 0.5, MAX_PARTS = 10, MAX_SECONDS = 300, MAX_BYTES = 4e9;
   const r3 = (n) => Math.round(n * 1000) / 1000;
+  // Videoende auf ganze Millisekunden ABrunden: ein aufgerundetes Ende läge hinter dem echten Videoende (Fehler „außerhalb des Videos“)
+  const end3 = (dur) => Math.floor(dur * 1000 + 1e-6) / 1000;
   const fail = (msg) => ({ ok: false, error: msg, segments: [] });
   const okSegs = (segments, note) => ({ ok: true, error: null, segments, note: note || null });
   // Gemeinsame Prüfung: Anzahl, Mindestlänge, Reihenfolge, Grenzen
@@ -25,17 +27,17 @@ const EXPORT = (() => {
   function equal(dur, n) {
     const e = validDuration(dur); if (e) return fail(e);
     n = Math.floor(Number(n)); if (!(n >= 2 && n <= MAX_PARTS)) return fail('Anzahl 2 bis 10');
-    const segs = []; for (let i = 0; i < n; i++) segs.push({ start: r3(dur * i / n), end: i === n - 1 ? r3(dur) : r3(dur * (i + 1) / n) });
+    const D = end3(dur), segs = []; for (let i = 0; i < n; i++) segs.push({ start: r3(D * i / n), end: i === n - 1 ? D : r3(D * (i + 1) / n) });
     return check(segs, dur) || okSegs(segs);
   }
   // Zeitintervall: alle x Sekunden, Rest als letzter Teil; ein Rest unter 0,5 s wird dem vorletzten Teil angehängt
   function interval(dur, sec) {
     const e = validDuration(dur); if (e) return fail(e);
     sec = Number(sec); if (!(sec >= 1)) return fail('Intervall mindestens 1 s');
-    const segs = []; for (let t = 0; t < dur - 1e-6; t += sec) segs.push({ start: r3(t), end: r3(Math.min(dur, t + sec)) });
+    const D = end3(dur), segs = []; for (let i = 0; i * sec < D - 1e-6; i++) segs.push({ start: r3(i * sec), end: Math.min(D, r3((i + 1) * sec)) });
     let note = null;
     const last = segs[segs.length - 1];
-    if (segs.length > 1 && last.end - last.start < MIN_PART) { segs.pop(); segs[segs.length - 1].end = r3(dur); note = 'Rest unter 0,5 s an den vorletzten Teil angehängt'; }
+    if (segs.length > 1 && last.end - last.start < MIN_PART) { segs.pop(); segs[segs.length - 1].end = D; note = 'Rest unter 0,5 s an den vorletzten Teil angehängt'; }
     else if (segs.length > 1 && Math.abs((last.end - last.start) - sec) > 1e-3) note = `Letzter Teil ${fmtDur(last.end - last.start)} (Rest)`;
     return check(segs, dur) || okSegs(segs, note);
   }
@@ -43,8 +45,8 @@ const EXPORT = (() => {
   function marks(dur, list) {
     const e = validDuration(dur); if (e) return fail(e);
     const pts = [...new Set((list || []).map(Number).filter(x => Number.isFinite(x)).map(r3))].sort((a, b) => a - b);
-    if (pts.some(x => x <= 0 || x >= dur)) return fail('Marken müssen zwischen Anfang und Ende liegen');
-    const cuts = [0, ...pts, r3(dur)], segs = [];
+    if (pts.some(x => x <= 0 || x >= end3(dur))) return fail('Marken müssen zwischen Anfang und Ende liegen');
+    const cuts = [0, ...pts, end3(dur)], segs = [];
     for (let i = 0; i < cuts.length - 1; i++) segs.push({ start: cuts[i], end: cuts[i + 1] });
     if (segs.length < 2) return fail('Mindestens eine Schnittmarke setzen');
     return check(segs, dur) || okSegs(segs);
