@@ -7,6 +7,7 @@ import { checkAuth } from '../lib/auth.mjs';
 import { storeFactory } from '../lib/backup.mjs';
 import { exportEnvOf, EXPORT_CONFIG, EXPORT_ENVS } from '../lib/export-config.mjs';
 import { r2FromEnv } from '../lib/export-r2.mjs';
+import { flyFromEnv } from '../lib/export-fly.mjs';
 import { renderSlide, FONT_PATH } from '../lib/carousel-render.mjs';
 import { CORE, ck, DRAFT_RE, MEDIA_RE, JOB_RE, hex, sha, hist, updateJson, signedHeaders, pubJob } from '../lib/carousel-jobs.mjs';
 
@@ -35,6 +36,15 @@ export function makeCarouselHandler(deps = {}) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-joga-data': envName || 'none' } });
   const r2 = deps.r2 || (() => { let c; return () => (c = c || r2FromEnv(envv)); })();
   const R = typeof r2 === 'function' ? r2 : () => r2;
+  let flyc = null; const fly = () => flyc || (flyc = deps.fly || flyFromEnv(envv));
+  // Technik-Auskunft: Ausführungsversuche (Maschinenstarts) getrennt von Kostenposten; Maschinenstatus live bei Fly abgefragt (nur lesend)
+  async function techOf(j) {
+    const m = j.machine || null; let status = 'nie gestartet';
+    if (m && m.id) { try { const g = await fly().get(m.id); status = g ? 'vorhanden (' + g.state + ')' : 'gelöscht'; } catch (e) { status = 'unbekannt (' + String(e.message).slice(0, 80) + ')'; } }
+    else if (m) status = 'angefordert, keine Maschine erstellt';
+    const costs = (j.costs || []).map(c => ({ source: c.size === 'netlify-1gb' ? 'netlify' : 'fly', attempt: c.attempt ?? null, size: c.size || null, usd: c.usd || 0, runtimeSeconds: c.runtimeSeconds ?? null, reported: c.reported !== false, note: c.note || null }));
+    return { attempts: { used: j.attempt || 0, max: j.maxAttempts || 0 }, machine: m ? { id: m.id || null, size: m.size || null, region: m.region || null, requestedAt: m.requestedAt || null, startedAt: m.startedAt || null, runningAt: j.runningAt || null, status } : { status }, costs, costTotalUsd: +costs.reduce((n, c) => n + c.usd, 0).toFixed(5), budgetUsd: j.budgetUsd ?? null, history: j.history || [] };
+  }
   const cfg = { ...EXPORT_CONFIG, ...(envName ? EXPORT_ENVS[envName] : {}), ...(deps.config || {}) };
   const iso = () => new Date().toISOString();
   const bad = (msg, code, http = 400) => Object.assign(new Error(msg), { code, http });
@@ -179,6 +189,7 @@ export function makeCarouselHandler(deps = {}) {
       if (req.method === 'GET' && (m = /^\/jobs\/([a-f0-9]{32})$/.exec(path))) {
         const g = await R().getJson(ck.job(m[1])); if (!g || g.data.kind !== 'carousel.render') throw bad('Auftrag nicht gefunden', 'missing', 404);
         const j = await settleStale(g.data), out = pubJob(j);
+        if (new URL(req.url).searchParams.get('tech') === '1') out.tech = await techOf(j);
         if (j.state === 'done' && j.result) {
           const dl = (key, name) => R().presign('GET', key, cfg.downloadTtlS, { 'response-content-disposition': `attachment; filename="${name}"` });
           out.downloads = await Promise.all(j.result.items.map(async it => ({ ...it, url: await dl(it.key, it.name) })));

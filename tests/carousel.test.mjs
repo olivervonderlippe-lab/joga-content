@@ -87,4 +87,23 @@ await t('Cover: abschließender Punkt wird durch den CI-Punkt ersetzt, kein Dopp
   assert.equal(L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: 'Nicht Yoga.', image: img })), L.overlaySvg(L.layout({ kind: 'cover', format: '4:5', text: 'Nicht Yoga', image: img })));
   const c = L.layout({ kind: 'content', format: '4:5', text: 'Inhalt.', number: { n: 2, of: 4 }, image: img }); assert.ok(L.overlaySvg(c).includes('Inhalt.'));
 });
+await t('Technik: Versuche getrennt von Kostenposten, Maschinenstatus von Fly (gelöscht/vorhanden/nie gestartet)', async () => {
+  const id = 'a'.repeat(32), now = new Date().toISOString();
+  const job = (over) => ({ id, kind: 'carousel.render', state: 'done', updatedAt: now, createdAt: now, attempt: 1, maxAttempts: 2, budgetUsd: 0.05, names: { items: [1, 2, 3, 4] }, videos: 1,
+    machine: { id: 'm123', size: 'performance-2x', region: 'fra', startedAt: now }, runningAt: now,
+    costs: [{ attempt: 0, size: 'netlify-1gb', usd: 0.0003, runtimeSeconds: 5.1, reported: true, note: 'Netlify-Rendering' }, { attempt: 1, size: 'performance-2x', usd: 0.0019, runtimeSeconds: 17.4, reported: true }],
+    history: [{ at: now, ev: 'queued' }, { at: now, ev: 'starting', attempt: 1 }, { at: now, ev: 'machine-created', machine: 'm123' }, { at: now, ev: 'done' }], ...over });
+  const get = async (j, flyGet) => {
+    const r2 = { getJson: async () => ({ data: j, etag: 'e' }), presign: async () => 'https://x' };
+    const h = makeCarouselHandler({ env: ENV, getStore: authStore(), r2, fly: { get: flyGet } });
+    const res = await h(new Request(`https://deploy-preview-58--joga-content.netlify.app/api/carousel/jobs/${id}?tech=1`, { headers: { 'x-joga-pin': '1234' } }), { deploy: { context: 'deploy-preview' } });
+    return (await res.json()).tech;
+  };
+  let x = await get(job({}), async () => null);
+  assert.deepEqual(x.attempts, { used: 1, max: 2 }); assert.equal(x.costs.length, 2); assert.deepEqual(x.costs.map(c => c.source), ['netlify', 'fly']);
+  assert.equal(x.machine.status, 'gelöscht'); assert.equal(x.costTotalUsd, 0.0022); assert.equal(x.history.length, 4);
+  x = await get(job({}), async () => ({ id: 'm123', state: 'stopped' })); assert.equal(x.machine.status, 'vorhanden (stopped)');
+  x = await get(job({ attempt: 0, machine: undefined, videos: 0, costs: [{ attempt: 0, size: 'netlify-1gb', usd: 0.0003, reported: true }] }), async () => { throw new Error('darf nicht aufgerufen werden'); });
+  assert.deepEqual(x.attempts, { used: 0, max: 2 }); assert.equal(x.machine.status, 'nie gestartet'); assert.equal(x.costs.length, 1);
+});
 console.log(`\n${pass} Tests bestanden (Carousel Phase 2)`);

@@ -213,7 +213,33 @@ function CarouselJobView({ job }) {
         <ul className="export-clips">{job.downloads.map(d => <li key={d.n}><span>{d.name}{d.bytes ? ' · ' + EXPORT.fmtBytes(d.bytes) : ''}</span><span className="btn-row"><Btn small onClick={() => share([d])}>Teilen / sichern</Btn><a className="btn btn-sm" href={d.url}>Laden</a></span></li>)}</ul>
       </>}
       {msg && <p className="txt-muted">{msg}</p>}
+      <CarouselTech jobId={job.id} state={job.state} />
     </div>
+  );
+}
+
+// Technik (nur Anzeige): Ausführungsversuche = Maschinenstarts; Kostenposten = Abrechnungen (Netlify-Rendering, je Fly-Versuch einer)
+const HIST_LABEL = { rendering: 'Rendering auf dem Server gestartet', queued: 'Wartet auf die Video-Maschine', starting: 'Maschinenstart angefordert', 'machine-created': 'Maschine erstellt', running: 'Maschine rechnet', requeued: 'Erneut eingereiht', finalizing: 'Wird abgeschlossen', done: 'Fertig', failed: 'Fehlgeschlagen', aborted: 'Abgebrochen' };
+function CarouselTech({ jobId, state }) {
+  const [open, setOpen] = useState(false), [t, setT] = useState(null), [err, setErr] = useState(null);
+  const load = async () => { setErr(null); try { const j = await carouselApi('GET', `/jobs/${jobId}?tech=1`); setT(j.tech); } catch (e) { setErr(e.message); } };
+  useEffect(() => { if (open) load(); }, [open, state]);
+  const tm = (x) => x ? new Date(x).toLocaleTimeString('de-DE') : '–', usd = (v) => (v || 0).toFixed(5).replace('.', ',') + ' $';
+  return (
+    <details className="card slim export-techbox" data-carousel-tech onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary><b>Technik</b> <span className="txt-muted">Verlauf, Kostenposten, Maschine</span></summary>
+      {err && <p className="txt-bad">{err}</p>}
+      {open && !t && !err && <p className="txt-muted">Lädt …</p>}
+      {t && <div className="export-detail">
+        <p><b>Ausführungsversuche (Maschinenstarts):</b> {t.attempts.used} von höchstens {t.attempts.max}{t.attempts.used === 0 ? ' – keine Video-Maschine nötig' : ''}</p>
+        <p><b>Maschine:</b> {t.machine.id ? `${t.machine.id} · ${t.machine.size || ''}${t.machine.region ? ' · ' + t.machine.region : ''} · erstellt ${tm(t.machine.startedAt)} · rechnet ab ${tm(t.machine.runningAt)} · ` : ''}Status jetzt: <b>{t.machine.status}</b></p>
+        <p><b>Kostenposten</b> ({t.costs.length}, Summe {usd(t.costTotalUsd)} von {usd(t.budgetUsd)}):</p>
+        <ul className="export-checks">{t.costs.map((c, i) => <li key={i}>{c.source === 'netlify' ? 'Netlify-Rendering (Fotos, End-Slide, Video-Ebenen)' : `Fly-Maschine, Versuch ${c.attempt} · ${c.size}`} · {usd(c.usd)}{c.runtimeSeconds != null ? ` · ${String(c.runtimeSeconds).replace('.', ',')} s` : ''}{c.reported ? '' : ' · vorläufig (Höchstwert)'}{c.note && c.source !== 'netlify' ? ' · ' + c.note : ''}</li>)}</ul>
+        <p><b>Verlauf</b></p>
+        <ul className="export-checks">{t.history.map((h, i) => <li key={i}>{tm(h.at)} · {HIST_LABEL[h.ev] || h.ev}{h.attempt ? ` (Versuch ${h.attempt})` : ''}{h.machine ? ' · ' + h.machine : ''}{h.code ? ' · ' + h.code : ''}{h.reason ? ' · ' + h.reason : ''}</li>)}</ul>
+        <Btn small onClick={load}>Aktualisieren</Btn>
+      </div>}
+    </details>
   );
 }
 
