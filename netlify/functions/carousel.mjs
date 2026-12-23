@@ -59,9 +59,11 @@ export function makeCarouselHandler(deps = {}) {
   async function removeDraft(id) { for (const o of await R().list(`drafts/${id}/`)) await R().del(o.key); }
   async function listDrafts() {
     const out = [];
+    // Entwürfe mit laufendem Auftrag nie löschen: die Video-Maschine liest ihre Medien noch
+    const busy = new Set((await listCarouselJobs()).filter(j => !['done', 'failed', 'aborted'].includes(j.state)).map(j => j.draftId));
     for (const o of (await R().list('drafts/', 1000)).filter(o => /^drafts\/[a-f0-9]{24}\/draft\.json$/.test(o.key))) {
       const g = await R().getJson(o.key); if (!g) continue; const d = g.data;
-      if (Date.now() - Date.parse(d.updatedAt) > CORE.DRAFT_DAYS * 864e5) { await removeDraft(d.id); continue; }
+      if (Date.now() - Date.parse(d.updatedAt) > CORE.DRAFT_DAYS * 864e5 && !busy.has(d.id)) { await removeDraft(d.id); continue; }
       out.push({ id: d.id, title: d.title, format: d.format, slides: d.slides.length, updatedAt: d.updatedAt, expiresAt: new Date(Date.parse(d.updatedAt) + CORE.DRAFT_DAYS * 864e5).toISOString(), thumb: null });
     }
     return out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));

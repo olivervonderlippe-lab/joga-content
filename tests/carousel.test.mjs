@@ -106,4 +106,18 @@ await t('Technik: Versuche getrennt von Kostenposten, Maschinenstatus von Fly (g
   x = await get(job({ attempt: 0, machine: undefined, videos: 0, costs: [{ attempt: 0, size: 'netlify-1gb', usd: 0.0003, reported: true }] }), async () => { throw new Error('darf nicht aufgerufen werden'); });
   assert.deepEqual(x.attempts, { used: 0, max: 2 }); assert.equal(x.machine.status, 'nie gestartet'); assert.equal(x.costs.length, 1);
 });
+await t('Entwurfsliste: abgelaufener Entwurf wird gelöscht, außer ein Auftrag daraus läuft noch', async () => {
+  const old = new Date(Date.now() - 8 * 864e5).toISOString(), now = new Date().toISOString();
+  const A = 'a'.repeat(24), B = 'b'.repeat(24), JB = '1'.repeat(32);
+  const objs = new Map([[`drafts/${A}/draft.json`, { id: A, title: 'alt', format: '4:5', slides: [], updatedAt: old }], [`drafts/${A}/m-${'c'.repeat(12)}.jpg`, null],
+    [`drafts/${B}/draft.json`, { id: B, title: 'alt, Auftrag läuft', format: '4:5', slides: [], updatedAt: old }], [`drafts/${B}/m-${'d'.repeat(12)}.mov`, null],
+    [`jobs/${JB}.json`, { id: JB, kind: 'carousel.render', state: 'running', draftId: B, updatedAt: now, createdAt: now }]]);
+  const r2 = { list: async (p) => [...objs.keys()].filter(k => k.startsWith(p)).map(key => ({ key })), getJson: async (k) => objs.has(k) && objs.get(k) ? { data: objs.get(k), etag: 'e' } : null, del: async (k) => { objs.delete(k); }, presign: async () => 'https://x' };
+  const h = makeCarouselHandler({ env: ENV, getStore: authStore(), r2, fly: { get: async () => null } });
+  const res = await h(new Request('https://deploy-preview-58--joga-content.netlify.app/api/carousel/drafts', { headers: { 'x-joga-pin': '1234' } }), { deploy: { context: 'deploy-preview' } });
+  const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body));
+  assert.ok(!objs.has(`drafts/${A}/draft.json`) && !objs.has(`drafts/${A}/m-${'c'.repeat(12)}.jpg`), 'abgelaufener Entwurf ohne Auftrag gelöscht');
+  assert.ok(objs.has(`drafts/${B}/draft.json`) && objs.has(`drafts/${B}/m-${'d'.repeat(12)}.mov`), 'Entwurf mit laufendem Auftrag bleibt samt Video');
+  assert.deepEqual(body.drafts.map(d => d.id), [B]);
+});
 console.log(`\n${pass} Tests bestanden (Carousel Phase 2)`);
