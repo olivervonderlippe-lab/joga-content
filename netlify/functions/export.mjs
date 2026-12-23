@@ -461,7 +461,13 @@ export function makeExportHandler(deps = {}) {
     if (cfg.cleanupUrl) { try { const h = await signedCall(cfg.cleanupUrl + '/health', '/health', '{}'); add('Aufräum-Worker erreichbar', h && h.ok, h && h.bucket ? h.bucket + ' · ' + h.app : null);
       const runs = (h && h.heartbeat) || []; const last = runs[0] ? Date.parse(runs[0].at) : 0;
       const gaps = runs.slice(0, -1).map((r, i) => Math.round((Date.parse(r.at) - Date.parse(runs[i + 1].at)) / 1000));
-      add('Zeitplan läuft (letzter Lauf < 3 min)', last && clock() - last < 180e3, runs.length ? `${runs.length} Läufe, letzter ${runs[0].at}, Abstände ${gaps.join('/')} s, Fehler ${runs.reduce((n, r) => n + ((r.errors || []).length), 0)}` : 'noch kein Lauf');
+      const ageMin = last ? Math.round((clock() - last) / 60e3) : null, beating = last && clock() - last < 180e3;
+      add('Zeitplan läuft (letzter Lauf < 3 min)', beating, !runs.length ? 'WARNUNG: noch kein Lauf – Aufräum-Worker prüfen' : beating ? `${runs.length} Läufe, letzter ${runs[0].at}, Abstände ${gaps.join('/')} s` : `WARNUNG: letzter Lauf vor ${ageMin} min – Aufräum-Worker ausgefallen? Bis zur Behebung wird nichts aufgeräumt.`);
+      // Warnungen aus den Aufräumläufen: Fehler (z. B. beschädigte Entwürfe) und unbekannte Dateien
+      const errs = [...new Set(runs.flatMap(r => r.errors || []))], drafts = errs.filter(e => /^Entwurf /.test(e));
+      add('Aufräumläufe ohne Fehler (letzte ' + runs.length + ')', errs.length === 0, errs.length === 0 ? 'keine' : `WARNUNG: ${errs.length} Fehler${drafts.length ? `, davon ${drafts.length} beschädigte Entwürfe (bleiben erhalten, nicht gelöscht)` : ''}: ${errs.slice(0, 3).join(' | ')}`);
+      const fr = runs[0] && runs[0].foreign;
+      if (fr != null) add('Keine unbekannten Dateien im Bucket', fr === 0, fr === 0 ? `0 · Entwürfe ${runs[0].drafts ?? '–'}` : `WARNUNG: ${fr} Dateien, die keinem Auftrag oder Entwurf zuzuordnen sind – werden nicht angefasst`);
     } catch (e) { add('Aufräum-Worker erreichbar', false, e.message); } }
     return { at: iso(), ok: checks.every(c => c.ok), checks };
   }

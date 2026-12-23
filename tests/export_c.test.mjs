@@ -54,7 +54,7 @@ function setup(o = {}) {
   let clock = o.clock || Date.parse('2026-12-21T10:00:00Z');
   const r2 = fakeR2(), fly = fakeFly();
   const fetchCalls = [];
-  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, allowWithoutClientKey: true, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
+  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, allowWithoutClientKey: true, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); if (o.fetchImpl) { const x = await o.fetchImpl(url, init); if (x) return x; } return new Response('{"ok":true}', { status: 200 }); } });
   const ctx = (prod) => ({ deploy: { context: prod ? 'production' : 'deploy-preview', published: !!prod }, ip: '10.0.0.' + Math.floor(Math.random() * 200) });
   const call = async (method, path, body, { pin = '1234', base = PREVIEW, prod = false, headers = {} } = {}) => {
     const res = await h(new Request(base + path, { method, headers: { 'content-type': 'application/json', ...(pin ? { 'x-joga-pin': pin } : {}), ...headers }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), ctx(prod));
@@ -218,6 +218,19 @@ await t('Selbsttest prüft bedingte Schreibvorgänge und gibt keine Geheimnisse 
   const txt = JSON.stringify(r.body);
   for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET]) assert.ok(!txt.includes(v));
   assert.equal([...s.r2.objs.keys()].filter(k => k.startsWith('selftest/')).length, 0, 'Prüfschlüssel wieder gelöscht');
+});
+await t('Selbsttest warnt bei Ausfall des Aufräum-Workers, beschädigten Entwürfen und unbekannten Dateien', async () => {
+  const at = (min) => new Date(Date.parse('2026-12-21T10:00:00Z') - min * 60e3).toISOString();
+  const health = (runs) => async (url) => url.endsWith('/health') ? new Response(JSON.stringify({ ok: true, bucket: 'joga-media-test', app: 'joga-media-worker-test', heartbeat: runs }), { status: 200 }) : null;
+  const get = async (runs) => { const s = setup({ config: { cleanupUrl: 'https://joga-media-cleanup-test.example.workers.dev' }, fetchImpl: health(runs) }); return Object.fromEntries((await s.call('GET', '/selftest')).body.checks.map(c => [c.name.replace(/ \(letzte \d+\)/, ''), c])); };
+  let c = await get([{ at: at(1), errors: [], foreign: 0, drafts: 3 }, { at: at(2), errors: [], foreign: 0, drafts: 3 }]);
+  assert.ok(c['Zeitplan läuft (letzter Lauf < 3 min)'].ok && c['Aufräumläufe ohne Fehler'].ok && c['Keine unbekannten Dateien im Bucket'].ok);
+  c = await get([{ at: at(42), errors: [], foreign: 0 }]);
+  assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok); assert.match(c['Zeitplan läuft (letzter Lauf < 3 min)'].detail, /WARNUNG: letzter Lauf vor 42 min/);
+  c = await get([]); assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok);
+  c = await get([{ at: at(1), errors: ['Entwurf ' + 'a'.repeat(24) + ': nicht lesbar (Unexpected token)'], foreign: 2 }]);
+  assert.ok(!c['Aufräumläufe ohne Fehler'].ok); assert.match(c['Aufräumläufe ohne Fehler'].detail, /1 beschädigte Entwürfe \(bleiben erhalten/);
+  assert.ok(!c['Keine unbekannten Dateien im Bucket'].ok); assert.match(c['Keine unbekannten Dateien im Bucket'].detail, /WARNUNG: 2 Dateien/);
 });
 await t('Antworten an den Browser enthalten keine Geheimnisse und keine Auftragsschlüssel', async () => {
   const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
