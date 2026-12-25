@@ -232,6 +232,14 @@ await t('Anstoß durch Aufräum-Worker nur mit gültiger Signatur', async () => 
   const old = String(Math.floor(s.clock / 1000) - 900);
   assert.equal((await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': old, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [old, nonce, '/kick', sha(raw)]) } })).status, 401);
 });
+await t('Probeanstoß des Aufräum-Workers: Signatur geprüft, nichts angestoßen, auch wenn ein Auftrag wartet', async () => {
+  const s = setup(); const a = await s.upload(); await s.call('POST', `/jobs/${a}/complete`, {}); const b = await s.upload(); await s.call('POST', `/jobs/${b}/complete`, {});
+  const startsBefore = s.fly.starts.length; s.fly.machines.forEach(m => { m.state = 'destroyed'; });
+  const raw = '{"probe":true}', ts = String(Math.floor(s.clock / 1000)), nonce = randomBytes(16).toString('hex');
+  const ok = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [ts, nonce, '/kick', sha(raw)]) } });
+  assert.equal(ok.status, 200); assert.deepEqual(ok.body, { ok: true, probe: true, env: 'test' }); assert.equal(s.fly.starts.length, startsBefore, 'keine Maschine gestartet');
+  const forged = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': randomBytes(16).toString('hex'), 'x-joga-sig': signBody(SECRET, [ts, nonce, '/kick', sha('{}')]) } }); assert.equal(forged.status, 401);
+});
 await t('ohne gepinntes Image startet nichts', async () => {
   const s = setup({ config: { workerImage: 'registry.fly.io/joga-media-worker-test:latest' } }); const id = await s.upload();
   const r = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r.body.next.reason, 'image-not-pinned'); assert.equal(s.fly.starts.length, 0);
@@ -246,10 +254,14 @@ await t('Selbsttest prüft bedingte Schreibvorgänge und gibt keine Geheimnisse 
 });
 await t('Selbsttest warnt bei Ausfall des Aufräum-Workers, beschädigten Entwürfen und unbekannten Dateien', async () => {
   const at = (min) => new Date(Date.parse('2026-12-21T10:00:00Z') - min * 60e3).toISOString();
-  const health = (runs) => async (url) => url.endsWith('/health') ? new Response(JSON.stringify({ ok: true, bucket: 'joga-media-test', app: 'joga-media-worker-test', heartbeat: runs }), { status: 200 }) : null;
+  let probe = { ok: true, status: 200, target: 'export-test--joga-content.netlify.app', body: { probe: true, env: 'test' } };
+  const health = (runs) => async (url) => url.endsWith('/health') ? new Response(JSON.stringify({ ok: true, bucket: 'joga-media-test', app: 'joga-media-worker-test', heartbeat: runs }), { status: 200 }) : url.endsWith('/kick-probe') ? new Response(JSON.stringify(probe), { status: 200 }) : null;
   const get = async (runs) => { const s = setup({ config: { cleanupUrl: 'https://joga-media-cleanup-test.example.workers.dev' }, fetchImpl: health(runs) }); return Object.fromEntries((await s.call('GET', '/selftest')).body.checks.map(c => [c.name.replace(/ \(letzte \d+\)/, ''), c])); };
   let c = await get([{ at: at(1), errors: [], foreign: 0, drafts: 3 }, { at: at(2), errors: [], foreign: 0, drafts: 3 }]);
   assert.ok(c['Zeitplan läuft (letzter Lauf < 3 min)'].ok && c['Aufräumläufe ohne Fehler'].ok && c['Keine unbekannten Dateien im Bucket'].ok);
+  assert.ok(c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].ok);
+  probe = { ok: false, status: 401, target: 'x', body: { code: 'sig' } }; c = await get([{ at: at(1), errors: [], foreign: 0 }]);
+  assert.ok(!c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].ok); assert.match(c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].detail, /WARNUNG: HTTP 401 sig/);
   c = await get([{ at: at(42), errors: [], foreign: 0 }]);
   assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok); assert.match(c['Zeitplan läuft (letzter Lauf < 3 min)'].detail, /WARNUNG: letzter Lauf vor 42 min/);
   c = await get([]); assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok);

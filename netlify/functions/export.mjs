@@ -240,6 +240,9 @@ export function makeExportHandler(deps = {}) {
       if (path === '/kick') {
         if (req.method !== 'POST') return json({ error: 'Methode nicht erlaubt' }, 405);
         if (!(await verifySecret(req, raw, '/kick'))) return json({ error: 'Signatur ungültig', code: 'sig' }, 401);
+        // Probeanstoß des Aufräum-Workers: Signatur ist geprüft, es wird nichts angestoßen (kein Auftrag, keine Maschine)
+        let kb = {}; try { kb = JSON.parse(raw || '{}'); } catch (e) {}
+        if (kb && kb.probe === true) return json({ ok: true, probe: true, env: cfg.envName });
         return json(await kick(origin));
       }
       // --- Browser (APP_PIN) ---
@@ -467,6 +470,10 @@ export function makeExportHandler(deps = {}) {
       // Warnungen aus den Aufräumläufen: Fehler (z. B. beschädigte Entwürfe) und unbekannte Dateien
       const errs = [...new Set(runs.flatMap(r => r.errors || []))], drafts = errs.filter(e => /^Entwurf /.test(e));
       add('Aufräumläufe ohne Fehler (letzte ' + runs.length + ')', errs.length === 0, errs.length === 0 ? 'keine' : `WARNUNG: ${errs.length} Fehler${drafts.length ? `, davon ${drafts.length} beschädigte Entwürfe (bleiben erhalten, nicht gelöscht)` : ''}: ${errs.slice(0, 3).join(' | ')}`);
+      // Signierter Anstoß Aufräum-Worker → App (Probe, startet nichts)
+      try { const p = await signedCall(cfg.cleanupUrl + '/kick-probe', '/kick-probe', '{}'); const ok = p && p.ok && p.status === 200 && p.body && p.body.probe === true;
+        add('Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)', ok, ok ? `${p.target} · HTTP 200` : `WARNUNG: ${p ? (p.error || ('HTTP ' + p.status + (p.body && p.body.code ? ' ' + p.body.code : ''))) : 'keine Antwort'} – Geheimnis oder Adresse prüfen`); }
+      catch (e) { add('Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)', false, 'WARNUNG: ' + e.message); }
       const fr = runs[0] && runs[0].foreign;
       if (fr != null) add('Keine unbekannten Dateien im Bucket', fr === 0, fr === 0 ? `0 · Entwürfe ${runs[0].drafts ?? '–'}` : `WARNUNG: ${fr} Dateien, die keinem Auftrag oder Entwurf zuzuordnen sind – werden nicht angefasst`);
     } catch (e) { add('Aufräum-Worker erreichbar', false, e.message); } }
