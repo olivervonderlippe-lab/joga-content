@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { makeExportHandler, jobToken, signBody, keys } from '../netlify/functions/export.mjs';
 import { unq } from '../netlify/lib/export-r2.mjs';
+import { EXPORT_ENVS } from '../netlify/lib/export-config.mjs';
 
 let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
 const PREVIEW = 'https://deploy-preview-99--joga-content.netlify.app/api/export', LIVE = 'https://joga-content.netlify.app/api/export';
@@ -93,6 +94,30 @@ await t('LIVE ohne eingetragenes Worker-Image startet keine Maschine', async () 
   const s = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: null } });
   const st = await s.call('GET', '/status', undefined, { base: LIVE, prod: true }); assert.equal(st.body.workerPinned, false);
   const r = await s.call('POST', '/kick-now', {}, { base: LIVE, prod: true }); assert.equal(r.body.started, false); assert.equal(r.body.reason, 'image-not-pinned'); assert.equal(s.fly.starts.length, 0);
+});
+await t('Eingetragene Umgebungen: LIVE-Image und LIVE-Aufräum-Worker nur LIVE, TEST nur TEST, je per Digest', () => {
+  const T = EXPORT_ENVS.test, L = EXPORT_ENVS.live;
+  assert.match(L.workerImage, /^registry\.fly\.io\/joga-media-worker-live@sha256:[a-f0-9]{64}$/);
+  assert.match(T.workerImage, /^registry\.fly\.io\/joga-media-worker-test@sha256:[a-f0-9]{64}$/);
+  assert.equal(L.cleanupUrl, 'https://joga-media-cleanup-live.stpauli20359.workers.dev');
+  assert.equal(T.cleanupUrl, 'https://joga-media-cleanup-test.stpauli20359.workers.dev');
+  assert.ok(!/test/.test(L.workerImage + L.cleanupUrl), 'kein TEST-Wert in LIVE'); assert.ok(!/live/.test(T.workerImage + T.cleanupUrl), 'kein LIVE-Wert in TEST');
+  assert.equal(L.dailyLimit, 30); assert.equal(T.dailyLimit, 20);
+});
+await t('LIVE-Deploy mit echtem LIVE-Eintrag: Selbsttest bestätigt Image aus der LIVE-Registry; Preview-Anfrage bleibt gesperrt', async () => {
+  const s = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: EXPORT_ENVS.live.workerImage } });
+  const st = await s.call('GET', '/status', undefined, { base: LIVE, prod: true }); assert.equal(st.body.env, 'live'); assert.equal(st.body.workerPinned, true);
+  const self = await s.call('GET', '/selftest', undefined, { base: LIVE, prod: true }); const c = Object.fromEntries(self.body.checks.map(x => [x.name, x]));
+  assert.ok(c['Worker-Image aus der Registry dieser Umgebung'].ok, JSON.stringify(c['Worker-Image aus der Registry dieser Umgebung']));
+  assert.equal((await s.call('GET', '/status', undefined, { base: PREVIEW })).body.code, 'env-mismatch');
+  const s2 = setup({ config: { workerImage: EXPORT_ENVS.live.workerImage } }); const self2 = await s2.call('GET', '/selftest');
+  assert.ok(!Object.fromEntries(self2.body.checks.map(x => [x.name, x]))['Worker-Image aus der Registry dieser Umgebung'].ok, 'TEST-Deploy lehnt LIVE-Image ab');
+});
+await t('Image der anderen Umgebung startet nie eine Maschine (TEST mit LIVE-Image, LIVE mit TEST-Image)', async () => {
+  const a = setup({ config: { workerImage: EXPORT_ENVS.live.workerImage } }); const id = await a.upload();
+  const r = await a.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r.body.next.reason, 'image-wrong-env'); assert.equal(a.fly.starts.length, 0);
+  const b = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: EXPORT_ENVS.test.workerImage } });
+  const k = await b.call('POST', '/kick-now', {}, { base: LIVE, prod: true }); assert.equal(k.body.started, false); assert.equal(b.fly.starts.length, 0);
 });
 await t('Uneinheitliche Konfiguration (TEST-Bucket + LIVE-App oder umgekehrt) → Sperre', async () => {
   for (const e of [{ R2_BUCKET: 'joga-media-live' }, { FLY_APP: 'joga-media-worker-live' }, { R2_BUCKET: 'joga-media' }]) { const s = setup({ env: e }); const r = await s.call('GET', '/jobs'); assert.equal(r.status, 500); assert.equal(r.body.code, 'config-guard'); }

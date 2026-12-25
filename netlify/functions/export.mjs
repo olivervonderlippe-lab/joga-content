@@ -87,6 +87,7 @@ export function makeExportHandler(deps = {}) {
   // ---------- Warteschlange: höchstens eine Maschine ----------
   async function kick(origin) {
     if (!cfg.workerImage || !/@sha256:[a-f0-9]{64}$/.test(cfg.workerImage)) return { started: false, reason: 'image-not-pinned' };
+    if (!String(cfg.workerImage).startsWith('registry.fly.io/joga-media-worker-' + cfg.envName + '@')) return { started: false, reason: 'image-wrong-env' };   // nie ein Image der anderen Umgebung starten
     let lk = await r2().getJson(keys.lock);
     if (lk && lk.data.jobId) {
       const j = await r2().getJson(keys.job(lk.data.jobId));

@@ -10,8 +10,9 @@ export const EXPORT_ENVS = {
     dailyLimit: 20,
   },
   live: {
-    workerImage: null,   // wird nach Olivers LIVE-Einrichtung eingetragen (Image in der Registry der LIVE-App, per Digest)
-    cleanupUrl: null,    // joga-media-cleanup-live, wird nach dem Ausrollen eingetragen
+    // joga-media-worker@f4b3f8c (Quellstand wie TEST 7221d88, gleiches Basis-Image), gebaut und getestet im Workflow „Worker-Image (LIVE)“ 25.12.
+    workerImage: 'registry.fly.io/joga-media-worker-live@sha256:d6b2d909858f19b8775c6bd4a4bb33178b5181f3497d27a752b12b053edb5c91',
+    cleanupUrl: 'https://joga-media-cleanup-live.stpauli20359.workers.dev',
     dailyLimit: 30,
   },
 };
