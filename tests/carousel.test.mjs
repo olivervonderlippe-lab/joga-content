@@ -120,4 +120,16 @@ await t('Entwurfsliste: abgelaufener Entwurf wird gelöscht, außer ein Auftrag 
   assert.ok(objs.has(`drafts/${B}/draft.json`) && objs.has(`drafts/${B}/m-${'d'.repeat(12)}.mov`), 'Entwurf mit laufendem Auftrag bleibt samt Video');
   assert.deepEqual(body.drafts.map(d => d.id), [B]);
 });
+await t('Export: Schätzung über den Grenzen wird vor jedem Start abgelehnt, nichts angelegt', async () => {
+  const D = 'e'.repeat(24), M = 'f'.repeat(12), now = new Date().toISOString();
+  const draft = { v: 1, id: D, title: 'lang', format: '4:5', maxFps: null, updatedAt: now, end: { on: false }, caption: { text: '', hashtags: '' },
+    media: { [M]: { id: M, type: 'video', ready: true, width: 3840, height: 2160, duration: 300, key: `drafts/${D}/m-${M}.mov` } },
+    slides: [{ id: 's1', mediaId: M, kind: 'cover', text: 'x', trim: { start: 0, end: 300 }, image: { mode: 'cover', focusX: 0.5, focusY: 0.5, zoom: 1, bg: 'dark' } }] };
+  const writes = [];
+  const r2 = { getJson: async (k) => k === `drafts/${D}/draft.json` ? { data: draft, etag: 'e' } : null, list: async () => [], putJson: async (k) => { writes.push(k); return { etag: 'n' }; }, putObject: async (k) => { writes.push(k); }, presign: async () => 'https://x' };
+  const h = makeCarouselHandler({ env: ENV, getStore: authStore(), r2, fly: { get: async () => null } });
+  const res = await h(new Request(`https://deploy-preview-58--joga-content.netlify.app/api/carousel/drafts/${D}/render`, { method: 'POST', headers: { 'x-joga-pin': '1234', 'content-type': 'application/json' }, body: JSON.stringify({ clientKey: 'a'.repeat(64), machineSize: 'performance-4x' }) }), { deploy: { context: 'deploy-preview' } });
+  const body = await res.json(); assert.equal(body.code, 'estimate', JSON.stringify(body)); assert.ok(res.status >= 400 && res.status < 500);
+  assert.equal(writes.length, 0, 'kein Auftrag angelegt');
+});
 console.log(`\n${pass} Tests bestanden (Carousel Phase 2)`);
