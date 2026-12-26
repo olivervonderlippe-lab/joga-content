@@ -5,3 +5,12 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+
+# Carousel-Rendering (Phase 2): native Module nicht bündeln, Schriftdatei mitliefern
+[functions.carousel]
+  external_node_modules = ["sharp", "@resvg/resvg-js"]
+  included_files = ["netlify/assets/**"]
+
+[functions."carousel-render-background"]
+  external_node_modules = ["sharp", "@resvg/resvg-js"]
+  included_files = ["netlify/assets/**"]

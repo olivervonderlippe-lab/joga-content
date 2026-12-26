@@ -46,6 +46,18 @@ export function makeR2({ accountId, accessKeyId, secretAccessKey, bucket, jurisd
       if (!r.ok) return fail('PUT', r);
       return { ok: true, etag: unq(r.headers.get('etag')) };
     },
+    async putObject(key, body, contentType = 'application/octet-stream') {
+      const r = await call('PUT', key, { headers: { 'content-type': contentType }, body });
+      if (!r.ok) return fail('PUT', r);
+      return { ok: true, etag: unq(r.headers.get('etag')) };
+    },
+    async getBuffer(key) {
+      const r = await call('GET', key, { headers: { 'accept-encoding': 'identity' } });
+      if (r.status === 404) return null;
+      if (!r.ok) return fail('GET', r);
+      return Buffer.from(await r.arrayBuffer());
+    },
+    async head(key) { const r = await call('HEAD', key); if (r.status === 404) return null; if (!r.ok) return fail('HEAD', r); return { size: +r.headers.get('content-length'), contentType: r.headers.get('content-type') }; },
     async del(key) { const r = await call('DELETE', key); if (!r.ok && r.status !== 404) return fail('DELETE', r); return true; },
     async list(prefix, max = 1000) {
       const out = []; let token = '';

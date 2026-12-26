@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { makeExportHandler, jobToken, signBody, keys } from '../netlify/functions/export.mjs';
 import { unq } from '../netlify/lib/export-r2.mjs';
+import { EXPORT_ENVS } from '../netlify/lib/export-config.mjs';
 
 let pass = 0; const t = async (n, f) => { try { await f(); pass++; console.log('ok ', n); } catch (e) { console.error('FEHLER ', n); throw e; } };
 const PREVIEW = 'https://deploy-preview-99--joga-content.netlify.app/api/export', LIVE = 'https://joga-content.netlify.app/api/export';
@@ -54,7 +55,7 @@ function setup(o = {}) {
   let clock = o.clock || Date.parse('2026-12-21T10:00:00Z');
   const r2 = fakeR2(), fly = fakeFly();
   const fetchCalls = [];
-  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, allowWithoutClientKey: true, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); } });
+  const h = makeExportHandler({ r2, fly, env: { ...ENV, ...(o.env || {}) }, getStore: authStore(), now: () => new Date(clock), config: { workerImage: IMG, cleanupUrl: '', partSize: 16 * 1024 * 1024, allowWithoutClientKey: true, ...(o.config || {}) }, fetchImpl: async (url, init) => { fetchCalls.push({ url, init }); if (o.fetchImpl) { const x = await o.fetchImpl(url, init); if (x) return x; } return new Response('{"ok":true}', { status: 200 }); } });
   const ctx = (prod) => ({ deploy: { context: prod ? 'production' : 'deploy-preview', published: !!prod }, ip: '10.0.0.' + Math.floor(Math.random() * 200) });
   const call = async (method, path, body, { pin = '1234', base = PREVIEW, prod = false, headers = {} } = {}) => {
     const res = await h(new Request(base + path, { method, headers: { 'content-type': 'application/json', ...(pin ? { 'x-joga-pin': pin } : {}), ...headers }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), ctx(prod));
@@ -93,6 +94,30 @@ await t('LIVE ohne eingetragenes Worker-Image startet keine Maschine', async () 
   const s = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: null } });
   const st = await s.call('GET', '/status', undefined, { base: LIVE, prod: true }); assert.equal(st.body.workerPinned, false);
   const r = await s.call('POST', '/kick-now', {}, { base: LIVE, prod: true }); assert.equal(r.body.started, false); assert.equal(r.body.reason, 'image-not-pinned'); assert.equal(s.fly.starts.length, 0);
+});
+await t('Eingetragene Umgebungen: LIVE-Image und LIVE-Aufräum-Worker nur LIVE, TEST nur TEST, je per Digest', () => {
+  const T = EXPORT_ENVS.test, L = EXPORT_ENVS.live;
+  assert.match(L.workerImage, /^registry\.fly\.io\/joga-media-worker-live@sha256:[a-f0-9]{64}$/);
+  assert.match(T.workerImage, /^registry\.fly\.io\/joga-media-worker-test@sha256:[a-f0-9]{64}$/);
+  assert.equal(L.cleanupUrl, 'https://joga-media-cleanup-live.stpauli20359.workers.dev');
+  assert.equal(T.cleanupUrl, 'https://joga-media-cleanup-test.stpauli20359.workers.dev');
+  assert.ok(!/test/.test(L.workerImage + L.cleanupUrl), 'kein TEST-Wert in LIVE'); assert.ok(!/live/.test(T.workerImage + T.cleanupUrl), 'kein LIVE-Wert in TEST');
+  assert.equal(L.dailyLimit, 30); assert.equal(T.dailyLimit, 20);
+});
+await t('LIVE-Deploy mit echtem LIVE-Eintrag: Selbsttest bestätigt Image aus der LIVE-Registry; Preview-Anfrage bleibt gesperrt', async () => {
+  const s = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: EXPORT_ENVS.live.workerImage } });
+  const st = await s.call('GET', '/status', undefined, { base: LIVE, prod: true }); assert.equal(st.body.env, 'live'); assert.equal(st.body.workerPinned, true);
+  const self = await s.call('GET', '/selftest', undefined, { base: LIVE, prod: true }); const c = Object.fromEntries(self.body.checks.map(x => [x.name, x]));
+  assert.ok(c['Worker-Image aus der Registry dieser Umgebung'].ok, JSON.stringify(c['Worker-Image aus der Registry dieser Umgebung']));
+  assert.equal((await s.call('GET', '/status', undefined, { base: PREVIEW })).body.code, 'env-mismatch');
+  const s2 = setup({ config: { workerImage: EXPORT_ENVS.live.workerImage } }); const self2 = await s2.call('GET', '/selftest');
+  assert.ok(!Object.fromEntries(self2.body.checks.map(x => [x.name, x]))['Worker-Image aus der Registry dieser Umgebung'].ok, 'TEST-Deploy lehnt LIVE-Image ab');
+});
+await t('Image der anderen Umgebung startet nie eine Maschine (TEST mit LIVE-Image, LIVE mit TEST-Image)', async () => {
+  const a = setup({ config: { workerImage: EXPORT_ENVS.live.workerImage } }); const id = await a.upload();
+  const r = await a.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r.body.next.reason, 'image-wrong-env'); assert.equal(a.fly.starts.length, 0);
+  const b = setup({ env: { R2_BUCKET: 'joga-media-live', FLY_APP: 'joga-media-worker-live' }, config: { workerImage: EXPORT_ENVS.test.workerImage } });
+  const k = await b.call('POST', '/kick-now', {}, { base: LIVE, prod: true }); assert.equal(k.body.started, false); assert.equal(b.fly.starts.length, 0);
 });
 await t('Uneinheitliche Konfiguration (TEST-Bucket + LIVE-App oder umgekehrt) → Sperre', async () => {
   for (const e of [{ R2_BUCKET: 'joga-media-live' }, { FLY_APP: 'joga-media-worker-live' }, { R2_BUCKET: 'joga-media' }]) { const s = setup({ env: e }); const r = await s.call('GET', '/jobs'); assert.equal(r.status, 500); assert.equal(r.body.code, 'config-guard'); }
@@ -207,6 +232,14 @@ await t('Anstoß durch Aufräum-Worker nur mit gültiger Signatur', async () => 
   const old = String(Math.floor(s.clock / 1000) - 900);
   assert.equal((await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': old, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [old, nonce, '/kick', sha(raw)]) } })).status, 401);
 });
+await t('Probeanstoß des Aufräum-Workers: Signatur geprüft, nichts angestoßen, auch wenn ein Auftrag wartet', async () => {
+  const s = setup(); const a = await s.upload(); await s.call('POST', `/jobs/${a}/complete`, {}); const b = await s.upload(); await s.call('POST', `/jobs/${b}/complete`, {});
+  const startsBefore = s.fly.starts.length; s.fly.machines.forEach(m => { m.state = 'destroyed'; });
+  const raw = '{"probe":true}', ts = String(Math.floor(s.clock / 1000)), nonce = randomBytes(16).toString('hex');
+  const ok = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': nonce, 'x-joga-sig': signBody(SECRET, [ts, nonce, '/kick', sha(raw)]) } });
+  assert.equal(ok.status, 200); assert.deepEqual(ok.body, { ok: true, probe: true, env: 'test' }); assert.equal(s.fly.starts.length, startsBefore, 'keine Maschine gestartet');
+  const forged = await s.call('POST', '/kick', raw, { pin: '', headers: { 'x-joga-ts': ts, 'x-joga-nonce': randomBytes(16).toString('hex'), 'x-joga-sig': signBody(SECRET, [ts, nonce, '/kick', sha('{}')]) } }); assert.equal(forged.status, 401);
+});
 await t('ohne gepinntes Image startet nichts', async () => {
   const s = setup({ config: { workerImage: 'registry.fly.io/joga-media-worker-test:latest' } }); const id = await s.upload();
   const r = await s.call('POST', `/jobs/${id}/complete`, {}); assert.equal(r.body.next.reason, 'image-not-pinned'); assert.equal(s.fly.starts.length, 0);
@@ -218,6 +251,23 @@ await t('Selbsttest prüft bedingte Schreibvorgänge und gibt keine Geheimnisse 
   const txt = JSON.stringify(r.body);
   for (const v of [ENV.R2_ACCESS_KEY_ID, ENV.R2_SECRET_ACCESS_KEY, ENV.FLY_API_TOKEN, SECRET]) assert.ok(!txt.includes(v));
   assert.equal([...s.r2.objs.keys()].filter(k => k.startsWith('selftest/')).length, 0, 'Prüfschlüssel wieder gelöscht');
+});
+await t('Selbsttest warnt bei Ausfall des Aufräum-Workers, beschädigten Entwürfen und unbekannten Dateien', async () => {
+  const at = (min) => new Date(Date.parse('2026-12-21T10:00:00Z') - min * 60e3).toISOString();
+  let probe = { ok: true, status: 200, target: 'export-test--joga-content.netlify.app', body: { probe: true, env: 'test' } };
+  const health = (runs) => async (url) => url.endsWith('/health') ? new Response(JSON.stringify({ ok: true, bucket: 'joga-media-test', app: 'joga-media-worker-test', heartbeat: runs }), { status: 200 }) : url.endsWith('/kick-probe') ? new Response(JSON.stringify(probe), { status: 200 }) : null;
+  const get = async (runs) => { const s = setup({ config: { cleanupUrl: 'https://joga-media-cleanup-test.example.workers.dev' }, fetchImpl: health(runs) }); return Object.fromEntries((await s.call('GET', '/selftest')).body.checks.map(c => [c.name.replace(/ \(letzte \d+\)/, ''), c])); };
+  let c = await get([{ at: at(1), errors: [], foreign: 0, drafts: 3 }, { at: at(2), errors: [], foreign: 0, drafts: 3 }]);
+  assert.ok(c['Zeitplan läuft (letzter Lauf < 3 min)'].ok && c['Aufräumläufe ohne Fehler'].ok && c['Keine unbekannten Dateien im Bucket'].ok);
+  assert.ok(c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].ok);
+  probe = { ok: false, status: 401, target: 'x', body: { code: 'sig' } }; c = await get([{ at: at(1), errors: [], foreign: 0 }]);
+  assert.ok(!c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].ok); assert.match(c['Anstoß vom Aufräum-Worker kommt signiert an (Probe, startet nichts)'].detail, /WARNUNG: HTTP 401 sig/);
+  c = await get([{ at: at(42), errors: [], foreign: 0 }]);
+  assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok); assert.match(c['Zeitplan läuft (letzter Lauf < 3 min)'].detail, /WARNUNG: letzter Lauf vor 42 min/);
+  c = await get([]); assert.ok(!c['Zeitplan läuft (letzter Lauf < 3 min)'].ok);
+  c = await get([{ at: at(1), errors: ['Entwurf ' + 'a'.repeat(24) + ': nicht lesbar (Unexpected token)'], foreign: 2 }]);
+  assert.ok(!c['Aufräumläufe ohne Fehler'].ok); assert.match(c['Aufräumläufe ohne Fehler'].detail, /1 beschädigte Entwürfe \(bleiben erhalten/);
+  assert.ok(!c['Keine unbekannten Dateien im Bucket'].ok); assert.match(c['Keine unbekannten Dateien im Bucket'].detail, /WARNUNG: 2 Dateien/);
 });
 await t('Antworten an den Browser enthalten keine Geheimnisse und keine Auftragsschlüssel', async () => {
   const s = setup(); const id = await s.upload(); await s.call('POST', `/jobs/${id}/complete`, {});
