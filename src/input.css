@@ -281,3 +281,42 @@ details.sheet summary { cursor: pointer; color: var(--muted); font-size: 14px; f
 .dm-steps { list-style: none; padding: 0; margin: 4px 0; }
 .dm-steps li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .dm-caption { white-space: pre-wrap; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 14px; margin: 4px 0; }
+
+/* ---- Export (Phase 1) ---- */
+main.w-export { max-width: 760px; }
+.export-card { cursor: default; margin: 0 0 16px; }
+.export-card h2 { margin: 0 0 8px; }
+.export-video { width: 100%; max-height: 50vh; background: #000; border-radius: var(--r); margin: 6px 0; }
+.export-meta, .export-hint, .export-version { font-size: var(--fs-label); margin: 4px 0; }
+.export-plan { margin: 8px 0; }
+.export-plan ol { margin: 4px 0 0; padding-left: 22px; font-variant-numeric: tabular-nums; }
+.export-bar { height: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+.export-bar > div { height: 100%; background: var(--primary); transition: width .3s ease; }
+@media (prefers-reduced-motion: reduce) { .export-bar > div { transition: none; } }
+.export-up p { margin: 4px 0; }
+.export-job { cursor: default; margin: 8px 0; }
+.export-detail { margin-top: 8px; }
+.export-clips { list-style: none; padding: 0; margin: 8px 0; }
+.export-clips li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.export-clips li .btn-row { margin: 0; }
+.export-tech td:first-child { white-space: nowrap; color: var(--muted); padding-right: 10px; vertical-align: top; }
+.export-pre { white-space: pre-wrap; font-size: 12px; margin: 4px 0; }
+.export-techbox { cursor: default; margin: 16px 0; }
+.export-checks { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.export-proof { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.export-proof figure { margin: 0; }
+.export-proof img { width: 100%; display: block; border: 1px solid var(--line); }
+.export-proof figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* ---- Carousel-Builder (Phase 2) ---- */
+.export-tabs { margin: 0 0 12px; }
+.cs-frame { position: relative; width: 100%; overflow: hidden; background: #242424; }
+.cs-frame > svg, .cs-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cs-overlay { pointer-events: none; }
+.cs-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 10px; }
+.cs-thumb { flex: 0 0 92px; padding: 0; border: 2px solid transparent; background: none; cursor: pointer; border-radius: 4px; }
+.cs-thumb.on { border-color: var(--primary); }
+.cs-edit { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.cs-big { flex: 1 1 300px; min-width: 0; max-width: 460px; }
+.cs-controls { flex: 999 1 300px; min-width: 0; }
+.cs-controls .row { margin: 6px 0; }
+.linkbtn { background: none; border: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
