@@ -5174,6 +5174,25 @@ const loadStill = (n) => stillCache[n] || (stillCache[n] = new Promise((res, rej
   im.onerror = () => { delete stillCache[n]; rej(new Error('Foto nicht gefunden (stills/still-' + stillNo(n) + '.jpg)')); };
   im.src = 'stills/still-' + stillNo(n) + '.jpg';
 }));
+const tileReady = () => JogaTile.ready(typeof CAROUSEL_ASSETS !== 'undefined' ? CAROUSEL_ASSETS.wordmark : null);
+// Eigene Fotos vom Gerät (Kachel und Spruch): nur im Arbeitsspeicher, nicht im App-Zustand; gelten bis die App geschlossen wird
+const ownPhotos = {};
+async function loadOwnPhoto(file) {
+  const { blob } = await carouselPreparePhoto(file), url = URL.createObjectURL(blob);
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Foto nicht lesbar')); im.src = url; });
+}
+function OwnPhoto({ id, own, bump }) {
+  const [msg, setMsg] = useState('');
+  const pick = async (f) => { if (!f) return; setMsg('Foto wird vorbereitet …'); try { ownPhotos[id] = await loadOwnPhoto(f); setMsg(''); bump(); } catch (e) { setMsg(e.message || 'Foto nicht lesbar'); } };
+  return (
+    <div data-own-photo style={{ margin: '8px 0' }}>
+      <Field label="Eigenes Foto vom Gerät"><input type="file" accept="image/*" data-own-photo-input onChange={e => { pick(e.target.files[0]); e.target.value = ''; }} /></Field>
+      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gilt nur, solange die App offen ist, und wird nicht gespeichert. Lade die fertigen Bilder direkt herunter.</div>
+      {own && <div className="row" style={{ marginTop: 6 }}><Btn small onClick={() => { delete ownPhotos[id]; bump(); }}>Eigenes Foto entfernen</Btn></div>}
+      {msg && <div className="warn" data-own-photo-msg>{msg}</div>}
+    </div>
+  );
+}
 function resolveTile(p) {
   const d = TILE_DATA[(p.title || '').trim().toLowerCase()] || {}, o = p.tile || {};
   const t = { hook: p.hook || p.title || '', kern: '', theme: 'dunkel', head2: '', mode: 'facts', facts: [], rows: [], sub: '', ...d, ...o };
@@ -5183,19 +5202,21 @@ function resolveTile(p) {
 function TileStudio({ p, set }) {
   const t = resolveTile(p);
   const still = t.still || 1;
-  const off = t.off != null ? t.off : (STILLS[still - 1] || {}).off;
+  const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
+  const off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off;
+  const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
   const c1 = useRef(null), c2 = useRef(null);
   const [info, setInfo] = useState({ o1: false, o2: false });
   const [err, setErr] = useState('');
   const ev = JogaTile.parseEvidence(p.evidence);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
-  const sig = JSON.stringify([t, still, off, ev]);
+  const sig = JSON.stringify([t, still, off, ev, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        await JogaTile.ready();
-        const img = await loadStill(still);
+        await tileReady();
+        const img = own || await loadStill(still);
         if (dead) return;
         const r1 = JogaTile.render(c1.current, 1, t, img, off, ev);
         const r2 = JogaTile.render(c2.current, 2, t, img, off, ev);
@@ -5218,17 +5239,18 @@ function TileStudio({ p, set }) {
   return (
     <div data-tile-studio className="sheet" style={{ background: 'var(--panel2)', marginBottom: 12 }}>
       <h2 style={{ marginBottom: 4 }}>Kachel erzeugen</h2>
-      <div className="hint">Zwei Folien, 1080 × 1350: Folie 1 mit deinem Foto und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
+      <div className="hint">Zwei Folien, 1080 × 1350: Folie 1 mit deinem Foto, dem Hook in Textboxen und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => pickStill(i + 1)} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 && !own ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 52, height: 92, objectFit: 'cover', borderRadius: 4 }} />
             {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
-      <div className="meta" style={{ marginTop: 4 }}>{(STILLS[still - 1] || {}).label}{(STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
+      <OwnPhoto id={p.id} own={own} bump={bump} />
+      <div className="meta" style={{ marginTop: 4 }}>{own ? 'Eigenes Foto' : (STILLS[still - 1] || {}).label}{!own && (STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       <div style={lblStyle}>Folie 2</div>
       <div className="row wrap">{[['dunkel', 'Dunkel'], ['hell', 'Hell']].map(([v, l]) => <Tag key={v} on={t.theme === v} onClick={() => upd({ theme: v })}>{l}</Tag>)}</div>
@@ -5269,24 +5291,26 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 const TOEPFE = ['Bewegung', 'Alltag', 'Humor', 'Ich', 'Aufgabe'];
 function SpruchCard({ p, set, edit }) {
   const t = p.tile || {};
-  const still = spruchStill(p), off = t.off != null ? t.off : (STILLS[still - 1] || {}).off, pos = t.pos || (STILLS[still - 1] || {}).pos || 'unten';
+  const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
+  const still = spruchStill(p), off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off, pos = t.pos || (STILLS[still - 1] || {}).pos || 'unten';
   const text = p.title || p.hook || '';
   const [fmt, setFmt] = useState('feed');
   const cv = useRef(null);
   const [err, setErr] = useState(''), [over, setOver] = useState(false);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
-  const sig = JSON.stringify([text, still, off, pos, fmt]);
+  const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
+  const sig = JSON.stringify([text, still, off, pos, fmt, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        await JogaTile.ready(); const img = await loadStill(still); if (dead) return;
+        await tileReady(); const img = own || await loadStill(still); if (dead) return;
         const r = JogaTile.render(cv.current, 'spruch', { text, pos }, img, off, null, fmt); setOver(r.overflow); setErr('');
       } catch (e) { if (!dead) setErr(e.message || 'Fehler beim Zeichnen'); }
     })();
     return () => { dead = true; };
   }, [sig]);
-  const blobOf = async (f) => { const c = document.createElement('canvas'); await JogaTile.ready(); const img = await loadStill(still); JogaTile.render(c, 'spruch', { text, pos }, img, off, null, f); return JogaTile.toBlob(c); };
+  const blobOf = async (f) => { const c = document.createElement('canvas'); await tileReady(); const img = own || await loadStill(still); JogaTile.render(c, 'spruch', { text, pos }, img, off, null, f); return JogaTile.toBlob(c); };
   const name = (f) => 'joga-spruch-' + (p.id || 'x') + '-' + f + '.png';
   const share = async (formats) => {
     const files = []; for (const f of formats) files.push(new File([await blobOf(f)], name(f), { type: 'image/png' }));
@@ -5303,12 +5327,13 @@ function SpruchCard({ p, set, edit }) {
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => pickStill(i + 1)} title={s.label} style={{ padding: 0, border: still === i + 1 && !own ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 44, height: 78, objectFit: 'cover', borderRadius: 4 }} />
             {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
+      <OwnPhoto id={p.id} own={own} bump={bump} />
       <div className="row wrap" style={{ marginTop: 8 }}>
         {[['feed', 'Feed 4:5'], ['story', 'Story 9:16']].map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFmt(v)}>{l}</Tag>)}
         <span className="meta">Text</span>
