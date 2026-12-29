@@ -1,11 +1,14 @@
-/* Kachel-Renderer: zeichnet Folie 1 (Foto + Hook + Kernsatz) und Folie 2 (Fakten, Einordnung, Quelle) auf ein Canvas 1080 x 1350. */
+/* Kachel- und Spruch-Renderer im JOGA-Corporate-Design (Archivo ExtraBold, Anthrazit, Offwhite, Orange nur als Punkt/Quadrat).
+   Folie 1: Foto mit Textboxen und Markenleiste. Folie 2: Fakten auf Anthrazit oder Offwhite. Spruch: Foto mit Textboxen. Canvas 1080 x 1350 (Story 1080 x 1920). */
 (function () {
-  var W = 1080, H = 1350, PAD = 60, OR = '#ff6a00';
-  var AN = function (s) { return s + 'px JTAnton'; };
-  var OS = function (s, w) { return (w || 400) + ' ' + s + 'px JTOswald'; };
+  var STORY_TOP = 250, STORY_BOTTOM = 340, W = 1080, H = 1350, PAD = 60, DK = '#242424', LT = '#F2F0EB', OR = '#FF681F', BAR = 120;
+  var CONTENT = 1.088, ASC = 0.878; // Archivo: Ascender + Descender (wie in der Carousel-Layout-Engine)
+  var AR = function (s, w) { return (w || 800) + ' ' + s + 'px Archivo'; };
 
   // Versalien, aber µ bleibt µ (Großbuchstabe wäre griechisches My und fehlt in der Schrift)
   function up(s) { return String(s || '').split('').map(function (c) { return c === 'µ' ? c : c.toUpperCase(); }).join(''); }
+  // Abschließender Punkt wird zum Orange-Quadrat (keine Doppelung); Auslassungspunkte bleiben
+  function dotOf(s) { s = String(s || '').replace(/\s+$/, ''); return /[^.]\.$/.test(s) ? { text: s.slice(0, -1), dot: true } : { text: s, dot: false }; }
 
   function wrap(ctx, text, maxW) {
     var words = String(text).split(/\s+/).filter(Boolean), lines = [], cur = '';
@@ -26,6 +29,7 @@
     var r = wrap(ctx, text, hi + 0.5); return r.length === n ? r : base;
   }
   function maxLineW(ctx, lines) { var m = 0; lines.forEach(function (l) { m = Math.max(m, ctx.measureText(l).width); }); return m; }
+  function range(a, b, step) { var o = []; for (var v = a; v >= b; v -= step) o.push(v); return o; }
 
   // Größte Schriftgröße finden, bei der der Text in maxLines Zeilen und maxH Höhe passt.
   function fit(ctx, text, fontFn, sizes, maxW, maxLines, maxH, lh) {
@@ -38,69 +42,127 @@
     }
     last.over = true; return last;
   }
-  function range(a, b, step) { var o = []; for (var v = a; v >= b; v -= step) o.push(v); return o; }
 
   function drawLines(ctx, lines, x, y, size, lh, color, align) {
     ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic';
     lines.forEach(function (l, i) { ctx.fillText(l, x, y + size * 0.86 + i * size * lh); });
   }
+  function square(ctx, x, y, s) { ctx.fillStyle = OR; ctx.fillRect(Math.round(x), Math.round(y), Math.round(s), Math.round(s)); }
 
-  function lumOf(ctx, x, y, w, h) {
-    try {
-      var d = ctx.getImageData(x, y, w, h).data, s = 0, n = 0;
-      for (var i = 0; i < d.length; i += 32) { s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
-      return n ? s / n / 255 : 0.8;
-    } catch (e) { return 0.8; }
+  // Textbox: Fläche, Zeilen mit Grundlinie wie in der Carousel-Layout-Engine, optional Orange-Quadrat am Ende der letzten Zeile
+  function boxPad(fs) { return { px: Math.round(fs * 0.3), pt: Math.round(fs * 0.14), pb: Math.round(fs * 0.14) }; }
+  function boxHeight(fs, n, lh) { var p = boxPad(fs); return p.pt + p.pb + n * lh * fs; }
+  function drawBox(ctx, lines, x, y, fs, lh, bg, fg, dot, right, wt) {
+    var p = boxPad(fs); ctx.font = AR(fs, wt);
+    var tail = dot ? 0.28 * fs : 0, widths = lines.map(function (l, i) { return ctx.measureText(l).width + (i === lines.length - 1 ? tail : 0); });
+    var w = Math.max.apply(null, widths) + 2 * p.px, h = boxHeight(fs, lines.length, lh);
+    if (right) x = W - PAD - w;
+    ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+    var base0 = y + p.pt + (lh - CONTENT) / 2 * fs + ASC * fs;
+    ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    lines.forEach(function (l, i) { ctx.fillText(l, x + p.px, base0 + i * lh * fs); });
+    if (dot && lines.length) {
+      var s = 0.2 * fs, last = lines.length - 1;
+      square(ctx, x + p.px + ctx.measureText(lines[last]).width + 0.08 * fs, base0 + last * lh * fs - s, s);
+    }
+    return { w: w, h: h };
+  }
+  // Text in Box einpassen: größte Schrift, bei der Zeilen- und Höhenlimit eingehalten sind
+  function fitBox(ctx, text, sizes, maxLines, maxH, lh, boxW, dot, wt) {
+    var last = null;
+    for (var i = 0; i < sizes.length; i++) {
+      var s = sizes[i], p = boxPad(s), maxTextW = boxW - 2 * p.px - (dot ? 0.28 * s : 0);
+      ctx.font = AR(s, wt);
+      var lines = balWrap(ctx, text, maxTextW), h = boxHeight(s, lines.length, lh);
+      last = { size: s, lines: lines, h: h, over: false };
+      if (lines.length <= maxLines && h <= maxH && maxLineW(ctx, lines) <= maxTextW + 0.5) return last;
+    }
+    last.over = true; return last;
   }
 
-  function footer(ctx, ink, withNext, fy) {
-    fy = fy || 1296;
-    ctx.font = AN(36); ctx.fillStyle = OR; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('JOGA', PAD, fy);
+  /* ---------- Wortmarke (aus dem Carousel-Asset, als Bild) ---------- */
+  var wm = null; // { dark: Image, light: Image, ratio }
+  function loadWordmark(a) {
+    if (wm || !a) return Promise.resolve();
+    var vb = String(a.viewBox).split(/\s+/).map(Number), ratio = vb[2] / vb[3];
+    function img(inner) {
+      return new Promise(function (res) {
+        var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); };
+        im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + a.viewBox + '" width="' + Math.round(ratio * 200) + '" height="200">' + inner + '</svg>');
+      });
+    }
+    return Promise.all([img(a.onDark), img(a.onLight)]).then(function (r) { wm = { dark: r[0], light: r[1], ratio: ratio }; });
+  }
+  function drawWordmark(ctx, x, y, h, onDark) {
+    var im = wm && (onDark ? wm.dark : wm.light);
+    if (im) { ctx.drawImage(im, x, y, h * wm.ratio, h); return; }
+    ctx.font = AR(Math.round(h * 0.9)); ctx.fillStyle = onDark ? LT : DK; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('JOGA', x, y + h * 0.85);
+  }
+  // Markenleiste unten: Anthrazit, Wortmarke links, optional „WEITER →“ rechts
+  function brandBar(ctx, y, withNext, toBottom) {
+    ctx.fillStyle = DK; ctx.fillRect(0, y, W, toBottom || BAR);
+    drawWordmark(ctx, PAD, y + (BAR - 44) / 2, 44, true);
     if (withNext) {
-      ctx.font = OS(34, 600); ctx.fillStyle = ink; ctx.textAlign = 'right'; ctx.fillText('WEITER', W - PAD - 70, 1294);
-      ctx.strokeStyle = ink; ctx.lineWidth = 5; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(W - PAD - 55, 1283); ctx.lineTo(W - PAD, 1283); ctx.moveTo(W - PAD - 18, 1268); ctx.lineTo(W - PAD, 1283); ctx.lineTo(W - PAD - 18, 1298); ctx.stroke();
+      ctx.font = AR(30, 800); ctx.fillStyle = LT; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillText('WEITER', W - PAD - 70, y + BAR / 2 + 11);
+      ctx.strokeStyle = LT; ctx.lineWidth = 5; ctx.lineCap = 'butt'; ctx.beginPath();
+      ctx.moveTo(W - PAD - 55, y + BAR / 2); ctx.lineTo(W - PAD, y + BAR / 2); ctx.moveTo(W - PAD - 18, y + BAR / 2 - 15); ctx.lineTo(W - PAD, y + BAR / 2); ctx.lineTo(W - PAD - 18, y + BAR / 2 + 15); ctx.stroke();
     }
   }
 
   /* ---------- Folie 1 ---------- */
+  // Textgröße in den Kästen: Faktor 0,5 bis 1 auf die größte erlaubte Schrift (Standard 0,8)
+  // Gestaltungsoptionen: vpos 0 = oben, 1 = unten; side links/rechts; order 'lt' = Offwhite zuerst; bw = Schwarz-Weiß-Foto
+  function opts(t, defV) {
+    t = t || {};
+    var v = t.vpos != null ? +t.vpos : defV;
+    return { k: ksc(t), v: Math.max(0, Math.min(1, isNaN(v) ? defV : v)), right: t.side === 'rechts', c: t.order === 'lt' ? [LT, DK] : [DK, LT], bw: !!t.bw };
+  }
+  function gray(ctx, w, h) {
+    var d = ctx.getImageData(0, 0, w, h), a = d.data;
+    for (var i = 0; i < a.length; i += 4) { var l = Math.round(0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]); a[i] = a[i + 1] = a[i + 2] = l; }
+    ctx.putImageData(d, 0, 0);
+  }
+  function ksc(t) { var k = t && t.tscale != null ? +t.tscale : 0.8; return Math.max(0.5, Math.min(1, k || 0.8)); }
+  function sizeK(t, key) { var v = t && t[key] != null ? +t[key] : (t && t.tscale != null ? +t.tscale : 0.8); return Math.max(0.5, Math.min(1, v || 0.8)); }
+  function srange(max, min, step, k) { var m = Math.round(max * k); return range(m, Math.min(min, m), step); }
   function cover(ctx, t, img, off) {
-    var res = { overflow: false, dark: false };
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    var o = opts(t, 1), res = { overflow: false };
+    // Hook und Kernsatz haben eigene Größenregler (Rückfall: gemeinsame tscale, sonst 0,8)
+    var kH = sizeK(t, 'hscale'), kK = sizeK(t, 'kscale'), joined = t.link === 'gemeinsam';
+    ctx.fillStyle = DK; ctx.fillRect(0, 0, W, H);
     if (img && img.naturalWidth) {
       var ih = img.naturalHeight * (W / img.naturalWidth);
       var y = -(ih - H) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
       ctx.drawImage(img, 0, y, W, ih);
+      if (o.bw) gray(ctx, W, H);
     }
-    var lum = lumOf(ctx, 0, 0, W, 380); res.dark = lum < 0.42;
-    var topInk = res.dark ? '#fff' : '#000';
-    var parts = String(t.hook || '').split('|'), ink = up(parts[0] || ''), acc = up(parts.slice(1).join(' ') || '');
-    var maxW = W - 2 * PAD, chosen = null;
-    var sizes = range(150, 64, 4);
+    var parts = String(t.hook || '').split('|'), p1 = up(parts[0] || '').replace(/\s+$/, ''), p2 = up(parts.slice(1).join(' ') || '').replace(/\s+$/, '');
+    var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, kH);
     for (var i = 0; i < sizes.length; i++) {
-      var s = sizes[i]; ctx.font = AN(s);
-      var a = balWrap(ctx, ink, maxW), c = acc ? balWrap(ctx, acc, maxW) : [];
-      var n = a.length + c.length, h = n * s * 1.0;
-      chosen = { s: s, a: a, c: c, h: h };
-      if (n <= 4 && h <= 470 && maxLineW(ctx, a.concat(c)) <= maxW + .5) { chosen.over = false; break; }
-      chosen.over = true;
+      var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px; ctx.font = AR(s);
+      var a = balWrap(ctx, p1, mw), c = p2 ? balWrap(ctx, p2, mw) : [], n = a.length + c.length;
+      var h = boxHeight(s, a.length, 1.1) + (c.length ? boxHeight(s, c.length, 1.1) : 0);
+      chosen = { s: s, a: a, c: c, h: h, over: !(n <= 4 && h <= 560 && maxLineW(ctx, a.concat(c)) <= mw + .5) };
+      if (!chosen.over) break;
     }
     if (chosen.over) res.overflow = true;
-    var hb = 44 + chosen.h;
-    var gh = hb + 150, g = ctx.createLinearGradient(0, 0, 0, gh), c0 = res.dark ? '0,0,0' : '255,255,255';
-    g.addColorStop(0, 'rgba(' + c0 + ',.9)'); g.addColorStop(Math.min(0.92, hb / gh), 'rgba(' + c0 + ',.8)'); g.addColorStop(1, 'rgba(' + c0 + ',0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, gh);
-    var b = ctx.createLinearGradient(0, 860, 0, H);
-    b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(0.55, 'rgba(0,0,0,.72)'); b.addColorStop(1, 'rgba(0,0,0,.94)');
-    ctx.fillStyle = b; ctx.fillRect(0, 860, W, H - 860);
-    ctx.font = AN(chosen.s);
-    drawLines(ctx, chosen.a, PAD, 44, chosen.s, 1.0, topInk);
-    drawLines(ctx, chosen.c, PAD, 44 + chosen.a.length * chosen.s, chosen.s, 1.0, OR);
-
-    var k = fit(ctx, up(t.kern || ''), AN, range(58, 38, 2), maxW, 3, 260, 1.16);
-    if (k.over) res.overflow = true;
-    ctx.font = AN(k.size);
-    drawLines(ctx, k.lines, PAD, 1218 - k.h, k.size, 1.16, '#fff');
-    footer(ctx, '#fff', true);
+    // Kernsatz: deutlich kleiner und leichter als der Hook (Hierarchie), Orange-Quadrat statt Schlusspunkt
+    var kd = dotOf(t.kern || ''), kf = fitBox(ctx, kd.text, srange(44, 28, 2, kK), 4, 300, 1.2, boxW, kd.dot, 500);
+    if (kf.over) res.overflow = true;
+    var limit = H - BAR - 36, b1, b2 = { h: 0 };
+    function at(h, v) { var hi = limit - h; if (hi < PAD) { res.overflow = true; hi = PAD; } return Math.round(PAD + (hi - PAD) * v); }
+    var hookTop, kernTop, GAP = 22;
+    if (joined) { // gemeinsam: eine Gruppe, eine Position
+      var gh = chosen.h + (kd.text ? GAP + kf.h : 0); hookTop = at(gh, o.v); kernTop = hookTop + chosen.h + GAP;
+    } else { // getrennt (Standard): Hook oben, Kernsatz unten, beide frei verschiebbar
+      var hv = t.hvpos != null ? +t.hvpos : 0, kv = t.kvpos != null ? +t.kvpos : 1;
+      hookTop = at(chosen.h, Math.max(0, Math.min(1, hv))); kernTop = at(kf.h, Math.max(0, Math.min(1, kv)));
+      if (kd.text && kernTop < hookTop + chosen.h + 8 && hookTop < kernTop + kf.h + 8) res.overflow = true; // Kästen überlappen
+    }
+    b1 = drawBox(ctx, chosen.a, PAD, hookTop, chosen.s, 1.1, o.c[0], o.c[1], false, o.right);
+    if (chosen.c.length) b2 = drawBox(ctx, chosen.c, PAD, hookTop + b1.h, chosen.s, 1.1, o.c[1], o.c[0], false, o.right);
+    if (kd.text) drawBox(ctx, kf.lines, PAD, kernTop, kf.size, 1.2, o.c[0], o.c[1], kd.dot, o.right, 500);
+    brandBar(ctx, H - BAR, true);
     return res;
   }
 
@@ -108,26 +170,25 @@
   function facts(ctx, t, ev) {
     var res = { overflow: false };
     var hell = t.theme === 'hell';
-    var bg = hell ? '#ffffff' : '#000000', ink = hell ? '#000000' : '#ffffff', muted = hell ? '#6b6b6b' : '#a8a8a8', rule = hell ? '#cfcfcf' : '#4a4a4a';
+    var bg = hell ? LT : DK, ink = hell ? DK : LT, muted = hell ? '#6d6b66' : '#a9a69f', rule = hell ? '#c9c6bd' : '#4a4a48';
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
     var maxW = W - 2 * PAD;
 
-    // Titel
-    var hp = String(t.head2 || '').split('|'), htxt = up(hp.join(' '));
-    var hd = fit(ctx, htxt, AN, range(104, 56, 4), maxW, 2, 250, 1.06); if (hd.over) res.overflow = true;
-    ctx.font = AN(hd.size);
-    hd.lines.forEach(function (l, i) {
-      var col = ink;
-      if (hp.length > 1) { /* Trennstrich im Titel: Teil nach | orange */ col = (i >= hd.lines.length - wrap(ctx, up(hp.slice(1).join(' ')), maxW).length) ? OR : ink; }
-      else if (hd.lines.length > 1 && i === hd.lines.length - 1) col = OR;
-      drawLines(ctx, [l], PAD, 56 + i * hd.size * hd.lh, hd.size, 1, col);
-    });
-    var yTop = 56 + hd.h + 30;
+    // Titel in Versalien, abschließender Punkt als Orange-Quadrat
+    var hd0 = dotOf(up(String(t.head2 || '').split('|').join(' '))), htxt = hd0.text;
+    var hd = fit(ctx, htxt, function (s) { return AR(s); }, range(88, 44, 4), maxW, 3, 330, 1.06); if (hd.over) res.overflow = true;
+    ctx.font = AR(hd.size);
+    drawLines(ctx, hd.lines, PAD, 56, hd.size, hd.lh, ink);
+    if (hd.lines.length) {
+      var sq = 0.2 * hd.size, lb = 56 + hd.size * 0.86 + (hd.lines.length - 1) * hd.size * hd.lh;
+      square(ctx, PAD + ctx.measureText(hd.lines[hd.lines.length - 1]).width + 0.08 * hd.size, lb - sq, sq);
+    }
+    var yTop = 56 + hd.h + 34;
 
     // Untertitel
     if (t.sub) {
-      var sb = fit(ctx, t.sub, function (s) { return OS(s); }, range(34, 26, 2), maxW, 2, 100, 1.25);
-      ctx.font = OS(sb.size); drawLines(ctx, sb.lines, PAD, yTop - 6, sb.size, 1.25, muted); yTop += sb.h + 8;
+      var sb = fit(ctx, t.sub, function (s) { return AR(s, 500); }, range(34, 26, 2), maxW, 2, 100, 1.25);
+      ctx.font = AR(sb.size, 500); drawLines(ctx, sb.lines, PAD, yTop - 6, sb.size, 1.25, muted); yTop += sb.h + 8;
     }
 
     // Einordnung + Quelle unten (autoskaliert)
@@ -135,60 +196,62 @@
     if (ein || qu) {
       var scales = [1, 0.92, 0.85, 0.78, 0.72];
       for (var i = 0; i < scales.length; i++) {
-        var sc = scales[i], eS = Math.round(40 * sc), qS = Math.round(30 * sc), lS = Math.round(44 * sc);
-        ctx.font = OS(eS); var el = ein ? wrap(ctx, ein, maxW) : [];
-        ctx.font = OS(qS); var ql = qu ? wrap(ctx, 'Quelle: ' + qu, maxW) : [];
-        var hh = (ein ? lS * 1.25 + el.length * eS * 1.3 + 18 : 0) + (qu ? ql.length * qS * 1.32 : 0);
+        var sc = scales[i], eS = Math.round(36 * sc), qS = Math.round(27 * sc), lS = Math.round(34 * sc);
+        ctx.font = AR(eS, 500); var el = ein ? wrap(ctx, ein, maxW) : [];
+        ctx.font = AR(qS, 400); var ql = qu ? wrap(ctx, 'Quelle: ' + qu, maxW) : [];
+        var hh = (ein ? lS * 1.3 + el.length * eS * 1.32 + 18 : 0) + (qu ? ql.length * qS * 1.34 : 0);
         blk = { h: hh, eS: eS, qS: qS, lS: lS, el: el, ql: ql };
-        if (hh <= 430) break;
+        if (hh <= 420) break;
         if (i === scales.length - 1) res.overflow = true;
       }
     }
-    var blockTop = 1238 - blk.h;
-    var areaTop = yTop, areaBot = (ein || qu) ? blockTop - 44 : 1220;
+    var blockTop = 1226 - blk.h;
+    var areaTop = yTop, areaBot = (ein || qu) ? blockTop - 44 : 1210;
 
     // Körper
     var rows = t.rows || [], fa = (t.facts || []).filter(Boolean), n;
     if (t.mode === 'bars' && rows.length) {
       n = rows.length; var rowH = Math.min(100, (areaBot - areaTop) / n);
       if (rowH < 70) res.overflow = true;
-      var ls = 38; ctx.font = OS(ls); var lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); });
-      while (lw > 400 && ls > 28) { ls -= 2; ctx.font = OS(ls); lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); }); }
+      var ls = 36; ctx.font = AR(ls, 700); var lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); });
+      while (lw > 400 && ls > 26) { ls -= 2; ctx.font = AR(ls, 700); lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); }); }
       var bx = PAD + lw + 28, maxV = 0; rows.forEach(function (r) { maxV = Math.max(maxV, r[1]); });
-      var barMax = W - PAD - 190 - bx;
+      var vs = Math.min(52, Math.round(rowH * 0.54)); ctx.font = AR(vs);
+      var vw = 0; rows.forEach(function (r) { vw = Math.max(vw, ctx.measureText(up(r[2] || String(r[1]))).width); });
+      var barMax = W - PAD - vw - 16 - bx;
       rows.forEach(function (r, i) {
         var y = areaTop + i * rowH, bh = Math.round(rowH * 0.6);
-        ctx.font = OS(ls); drawLines(ctx, [up(r[0])], PAD, y + (rowH - ls) / 2 - 4, ls, 1, ink);
+        ctx.font = AR(ls, 700); drawLines(ctx, [up(r[0])], PAD, y + (rowH - ls) / 2 - 4, ls, 1, ink);
         var bw = Math.max(8, Math.round(barMax * r[1] / maxV));
-        ctx.fillStyle = OR; ctx.fillRect(bx, y + (rowH - bh) / 2, bw, bh);
-        ctx.font = AN(Math.min(60, Math.round(rowH * 0.6))); drawLines(ctx, [up(r[2] || String(r[1]))], bx + bw + 16, y + (rowH - Math.min(60, rowH * 0.6)) / 2 - 2, Math.min(60, Math.round(rowH * 0.6)), 1, ink);
+        ctx.fillStyle = ink; ctx.fillRect(bx, y + (rowH - bh) / 2, bw, bh);
+        ctx.font = AR(vs); drawLines(ctx, [up(r[2] || String(r[1]))], bx + bw + 16, y + (rowH - vs) / 2 - 2, vs, 1, ink);
       });
     } else if (t.mode === 'items' && rows.length) {
       n = rows.length; var rH = Math.min(200, (areaBot - areaTop) / n);
-      var bigS = Math.min(78, Math.round(rH * 0.42)), smS = Math.min(44, Math.round(rH * 0.26));
+      var bigS = Math.min(64, Math.round(rH * 0.38)), smS = Math.min(38, Math.round(rH * 0.23));
       if (rH < 90) res.overflow = true;
       rows.forEach(function (r, i) {
         var y = areaTop + i * rH;
-        ctx.font = AN(bigS); drawLines(ctx, [up(r[0])], PAD, y + 6, bigS, 1, OR);
-        ctx.font = OS(smS); var sl = wrap(ctx, r[1], maxW); drawLines(ctx, sl.slice(0, 1), PAD, y + 6 + bigS * 1.08, smS, 1.2, ink);
+        ctx.font = AR(bigS); drawLines(ctx, [up(r[0])], PAD, y + 6, bigS, 1, ink);
+        ctx.font = AR(smS, 500); var sl = wrap(ctx, r[1], maxW); drawLines(ctx, sl.slice(0, 1), PAD, y + 6 + bigS * 1.1, smS, 1.2, muted);
         if (sl.length > 1) res.overflow = true;
         if (i < n - 1) { ctx.fillStyle = rule; ctx.fillRect(PAD, y + rH - 8, maxW, 2); }
       });
     } else if (fa.length) {
-      var best = null, sizes = range(54, 28, 2);
+      var best = null, sizes = range(48, 26, 2);
       for (var q = 0; q < sizes.length; q++) {
-        var s = sizes[q]; ctx.font = OS(s); var tot = 0, ls2 = [];
-        fa.forEach(function (f) { var l = wrap(ctx, f, maxW - 46); ls2.push(l); tot += l.length * s * 1.28; });
+        var s = sizes[q]; ctx.font = AR(s, 500); var tot = 0, ls2 = [];
+        fa.forEach(function (f) { var l = wrap(ctx, f, maxW - 46); ls2.push(l); tot += l.length * s * 1.3; });
         tot += (fa.length - 1) * s * 0.6;
         best = { s: s, ls: ls2, tot: tot };
         if (tot <= areaBot - areaTop) break;
         if (q === sizes.length - 1) res.overflow = true;
       }
       var yy = areaTop;
-      best.ls.forEach(function (l, i) {
-        ctx.fillStyle = OR; ctx.fillRect(PAD, yy + best.s * 0.42, 20, 20);
-        ctx.font = OS(best.s); drawLines(ctx, l, PAD + 46, yy, best.s, 1.28, ink);
-        yy += l.length * best.s * 1.28 + best.s * 0.6;
+      best.ls.forEach(function (l) {
+        square(ctx, PAD, yy + best.s * 0.42, 20);
+        ctx.font = AR(best.s, 500); drawLines(ctx, l, PAD + 46, yy, best.s, 1.3, ink);
+        yy += l.length * best.s * 1.3 + best.s * 0.6;
       });
     }
 
@@ -197,56 +260,64 @@
       ctx.fillStyle = rule; ctx.fillRect(PAD, blockTop - 26, maxW, 2);
       var y2 = blockTop;
       if (ein) {
-        ctx.font = AN(blk.lS); drawLines(ctx, ['EINORDNUNG'], PAD, y2, blk.lS, 1, OR); y2 += blk.lS * 1.25;
-        ctx.font = OS(blk.eS); drawLines(ctx, blk.el, PAD, y2, blk.eS, 1.3, ink); y2 += blk.el.length * blk.eS * 1.3 + 18;
+        square(ctx, PAD, y2 + blk.lS * 0.22, Math.round(blk.lS * 0.5));
+        ctx.font = AR(blk.lS); drawLines(ctx, ['EINORDNUNG'], PAD + Math.round(blk.lS * 0.5) + 14, y2, blk.lS, 1, ink); y2 += blk.lS * 1.3;
+        ctx.font = AR(blk.eS, 500); drawLines(ctx, blk.el, PAD, y2, blk.eS, 1.32, ink); y2 += blk.el.length * blk.eS * 1.32 + 18;
       }
-      if (qu) { ctx.font = OS(blk.qS); drawLines(ctx, blk.ql, PAD, y2, blk.qS, 1.32, muted); }
+      if (qu) { ctx.font = AR(blk.qS, 400); drawLines(ctx, blk.ql, PAD, y2, blk.qS, 1.34, muted); }
     }
-    footer(ctx, ink, false);
+    drawWordmark(ctx, PAD, 1262, 40, !hell);
     return res;
   }
 
-
   /* ---------- Spruch-Bild (Feed 1080 x 1350 oder Story 1080 x 1920) ---------- */
   function spruch(ctx, t, img, off, fmt) {
-    var story = fmt === 'story', HH = story ? 1920 : 1350, res = { overflow: false, dark: false };
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, HH);
+    var o = opts(t, t && t.pos === 'oben' ? 0 : 1), k = o.k, story = fmt === 'story', HH = story ? 1920 : H, res = { overflow: false };
+    ctx.fillStyle = DK; ctx.fillRect(0, 0, W, HH);
     if (img && img.naturalWidth) {
       var sc = Math.max(W / img.naturalWidth, HH / img.naturalHeight), iw = img.naturalWidth * sc, ih = img.naturalHeight * sc;
       var x = -(iw - W) / 2, y = -(ih - HH) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
       ctx.drawImage(img, x, y, iw, ih);
+      if (o.bw) gray(ctx, W, HH);
     }
-    var maxW = W - 2 * PAD, pos = t.pos === 'oben' ? 'oben' : 'unten';
-    var safeTop = story ? 260 : 60, safeBot = story ? 360 : 130;
-    var text = up(t.text || t.hook || '');
+    var boxW = W - 2 * PAD;
+    // Story: Foto vollflächig, kompakte Leiste innerhalb der unteren Safe Zone (340 px frei), das Foto läuft darunter weiter
+    var barY = story ? HH - STORY_BOTTOM - BAR : HH - BAR, safeTop = story ? STORY_TOP : PAD;
+    var d = dotOf(up(t.text || t.hook || '')), text = d.text;
     var sent = text.split(/(?<=[.!?])\s+/).filter(Boolean), ink = sent.length > 1 ? sent.slice(0, -1).join(' ') : text, acc = sent.length > 1 ? sent[sent.length - 1] : '';
-    var maxH = story ? 760 : 640, chosen = null, sizes = range(128, 54, 4);
+    var maxH = story ? 900 : 640, chosen = null, sizes = srange(96, 44, 4, k);
     for (var i = 0; i < sizes.length; i++) {
-      var s = sizes[i]; ctx.font = AN(s);
-      var a = balWrap(ctx, ink, maxW), c = acc ? balWrap(ctx, acc, maxW) : [];
-      var n = a.length + c.length, h = n * s * 1.04;
-      chosen = { s: s, a: a, c: c, h: h, over: !(n <= 7 && h <= maxH && maxLineW(ctx, a.concat(c)) <= maxW + .5) };
+      var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px - (acc ? 0 : (d.dot ? 0.28 * s : 0)); ctx.font = AR(s);
+      var a = balWrap(ctx, ink, mw), c = acc ? balWrap(ctx, acc, boxW - 2 * pp.px - (d.dot ? 0.28 * s : 0)) : [], n = a.length + c.length;
+      var h = boxHeight(s, a.length, 1.1) + (c.length ? boxHeight(s, c.length, 1.1) : 0);
+      chosen = { s: s, a: a, c: c, h: h, over: !(n <= 8 && h <= maxH && maxLineW(ctx, a) <= mw + .5) };
       if (!chosen.over) break;
     }
     if (chosen.over) res.overflow = true;
-    var top, inkCol = '#fff';
-    if (pos === 'oben') {
-      var lum = lumOf(ctx, 0, safeTop, W, Math.min(500, HH / 3)); res.dark = lum < 0.42; inkCol = res.dark ? '#fff' : '#000';
-      top = safeTop;
-      var gh = top + chosen.h + 160, g = ctx.createLinearGradient(0, 0, 0, gh), c0 = res.dark ? '0,0,0' : '255,255,255';
-      g.addColorStop(0, 'rgba(' + c0 + ',.9)'); g.addColorStop(Math.min(0.92, (top + chosen.h) / gh), 'rgba(' + c0 + ',.8)'); g.addColorStop(1, 'rgba(' + c0 + ',0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, gh);
-    } else {
-      top = HH - safeBot - chosen.h - 60;
-      var g0 = Math.max(0, top - 260), g2 = ctx.createLinearGradient(0, g0, 0, HH);
-      g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(0.5, 'rgba(0,0,0,.72)'); g2.addColorStop(1, 'rgba(0,0,0,.94)');
-      ctx.fillStyle = g2; ctx.fillRect(0, g0, W, HH - g0);
-    }
-    ctx.font = AN(chosen.s);
-    drawLines(ctx, chosen.a, PAD, top, chosen.s, 1.04, inkCol);
-    drawLines(ctx, chosen.c, PAD, top + chosen.a.length * chosen.s * 1.04, chosen.s, 1.04, OR);
-    footer(ctx, '#fff', false, story ? HH - 300 : 1296);
+    var lo = safeTop, hi = barY - 36 - chosen.h;
+    if (hi < lo) { res.overflow = true; hi = lo; }
+    var top = Math.round(lo + (hi - lo) * o.v);
+    var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, o.c[0], o.c[1], !acc && d.dot, o.right);
+    if (chosen.c.length) drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, o.c[1], o.c[0], d.dot, o.right);
+    brandBar(ctx, barY, false, 0);
     return res;
+  }
+
+  // Prüfung vor dem Export: Platzhalter blockieren, fehlende oder unvollständige Quelle melden
+  var PLATZ = /\[[^\]]*\]|\b(tbd|todo|xxx+|platzhalter|lorem|quelle folgt|hier fehlt)\b/i; // Auslassungspunkte und ?? sind erlaubte Stilmittel
+  var PLATZ_QUELLE = /beispiel|muster|dummy|platzhalter|test(studie|quelle)/i;
+  function check(t, ev) {
+    var block = [], warn = [], hasFacts2 = t && ((t.facts || []).filter(Boolean).length || (t.rows || []).length);
+    var fields = { 'Hook': t.hook, 'Kernsatz': t.kern, 'Titel Folie 2': t.head2, 'Untertitel': t.sub, 'Einordnung': ev && ev.einordnung, 'Quelle': ev && ev.quelle };
+    Object.keys(fields).forEach(function (n) { if (fields[n] && PLATZ.test(fields[n])) block.push(n + ' enthält einen Platzhalter'); });
+    (t.facts || []).forEach(function (f, i) { if (f && PLATZ.test(f)) block.push('Fakt ' + (i + 1) + ' enthält einen Platzhalter'); });
+    if (ev && ev.quelle && PLATZ_QUELLE.test(ev.quelle)) block.push('Quelle ist ein Platzhalter (' + ev.quelle + ')');
+    if (hasFacts2) {
+      if (!ev || !ev.quelle) block.push('Folie 2 hat keine Quelle');
+      else if (!/(19|20)\d\d/.test(ev.quelle)) warn.push('Quelle ohne Jahr: ' + ev.quelle);
+      if (!ev || !ev.einordnung) warn.push('Folie 2 hat keine Einordnung');
+    }
+    return { block: block, warn: warn };
   }
 
   function parseEvidence(s) {
@@ -259,16 +330,16 @@
   }
 
   var fontPromise = null;
-  function ready() {
+  function ready(wordmark) {
     if (!fontPromise) {
       var d = document.fonts; if (!d || !d.load) { fontPromise = Promise.resolve(); }
-      else fontPromise = Promise.all([d.load('100px JTAnton', 'AÄ0'), d.load('40px JTOswald', 'aä0'), d.load('600 40px JTOswald', 'aä0')]).then(function () { return d.ready; });
+      else fontPromise = Promise.all([d.load('800 100px Archivo', 'AÄ0'), d.load('500 40px Archivo', 'aä0'), d.load('700 40px Archivo', 'aä0'), d.load('400 40px Archivo', 'aä0')]).then(function () { return d.ready; });
     }
-    return fontPromise;
+    return Promise.all([fontPromise, loadWordmark(wordmark)]);
   }
 
   window.JogaTile = {
-    W: W, H: H, up: up, parseEvidence: parseEvidence, ready: ready,
+    W: W, H: H, up: up, check: check, parseEvidence: parseEvidence, ready: ready,
     render: function (canvas, slide, tile, img, off, ev, fmt) {
       var ch = slide === 'spruch' && fmt === 'story' ? 1920 : H;
       canvas.width = W; canvas.height = ch; var ctx = canvas.getContext('2d');

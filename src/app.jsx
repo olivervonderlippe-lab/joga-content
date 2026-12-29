@@ -5174,6 +5174,58 @@ const loadStill = (n) => stillCache[n] || (stillCache[n] = new Promise((res, rej
   im.onerror = () => { delete stillCache[n]; rej(new Error('Foto nicht gefunden (stills/still-' + stillNo(n) + '.jpg)')); };
   im.src = 'stills/still-' + stillNo(n) + '.jpg';
 }));
+const tileReady = () => JogaTile.ready(typeof CAROUSEL_ASSETS !== 'undefined' ? CAROUSEL_ASSETS.wordmark : null);
+// Eigene Fotos vom Gerät (Kachel und Spruch): nur im Arbeitsspeicher, nicht im App-Zustand; gelten bis die App geschlossen wird
+const ownPhotos = {};
+async function loadOwnPhoto(file) {
+  const { blob } = await carouselPreparePhoto(file), url = URL.createObjectURL(blob);
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Foto nicht lesbar')); im.src = url; });
+}
+function OwnPhoto({ id, own, bump }) {
+  const [msg, setMsg] = useState('');
+  const pick = async (f) => { if (!f) return; setMsg('Foto wird vorbereitet …'); try { ownPhotos[id] = await loadOwnPhoto(f); setMsg(''); bump(); } catch (e) { setMsg(e.message || 'Foto nicht lesbar'); } };
+  return (
+    <div data-own-photo style={{ margin: '8px 0' }}>
+      <Field label="Eigenes Foto vom Gerät"><input type="file" accept="image/*" data-own-photo-input onChange={e => { pick(e.target.files[0]); e.target.value = ''; }} /></Field>
+      <div className="meta" style={{ textTransform: 'none', letterSpacing: 0 }}>Gilt nur, solange die App offen ist, und wird nicht gespeichert. Lade die fertigen Bilder direkt herunter.</div>
+      {own && <div className="row" style={{ marginTop: 6 }}><Btn small onClick={() => { delete ownPhotos[id]; bump(); }}>Eigenes Foto entfernen</Btn></div>}
+      {msg && <div className="warn" data-own-photo-msg>{msg}</div>}
+    </div>
+  );
+}
+// Gestaltungsregler für Kachel (Folie 1) und Spruch des Tages; alles wird pro Stück in p.tile gespeichert
+function DesignControls({ t, upd, defV, split }) {
+  const ts = t.tscale != null ? t.tscale : 0.8, v = t.vpos != null ? t.vpos : defV;
+  const sl = (key, label, val, attr, min = 0, max = 1, step = 0.01) => <Field label={label}><input type="range" min={min} max={max} step={step} {...{ [attr]: true }} value={val} onChange={e => upd({ [key]: parseFloat(e.target.value) })} /></Field>;
+  const pct = (x) => ' · ' + Math.round(x * 100) + ' %';
+  const hs = t.hscale != null ? t.hscale : ts, ks = t.kscale != null ? t.kscale : ts, joined = t.link === 'gemeinsam';
+  return (
+    <div data-design>
+      {split ? <>
+        <div className="row wrap" style={{ margin: '6px 0' }}>
+          <span className="meta">Position</span>
+          {[['getrennt', 'Getrennt'], ['gemeinsam', 'Gemeinsam']].map(([k, l]) => <Tag key={k} on={(t.link || 'getrennt') === k} onClick={() => upd({ link: k })}>{l}</Tag>)}
+        </div>
+        {sl('hscale', 'Textgröße Hook' + pct(hs), hs, 'data-hscale', 0.5, 1, 0.05)}
+        {sl('kscale', 'Textgröße Kernsatz' + pct(ks), ks, 'data-kscale', 0.5, 1, 0.05)}
+        {joined
+          ? sl('vpos', 'Position Hook und Kernsatz (oben / unten)', v, 'data-vpos')
+          : <>{sl('hvpos', 'Position Hook (oben / unten)', t.hvpos != null ? t.hvpos : 0, 'data-hvpos')}{sl('kvpos', 'Position Kernsatz (oben / unten)', t.kvpos != null ? t.kvpos : 1, 'data-kvpos')}</>}
+      </> : <>
+        {sl('tscale', 'Textgröße in den Kästen' + pct(ts), ts, 'data-tscale', 0.5, 1, 0.05)}
+        {sl('vpos', 'Position der Textkästen (oben / unten)', v, 'data-vpos')}
+      </>}
+      <div className="row wrap" style={{ margin: '6px 0' }}>
+        <span className="meta">Seite</span>
+        {[['links', 'Links'], ['rechts', 'Rechts']].map(([k, l]) => <Tag key={k} on={(t.side || 'links') === k} onClick={() => upd({ side: k })}>{l}</Tag>)}
+        <span className="meta">Kästen</span>
+        {[['dk', 'Anthrazit / Offwhite'], ['lt', 'Offwhite / Anthrazit']].map(([k, l]) => <Tag key={k} on={(t.order || 'dk') === k} onClick={() => upd({ order: k })}>{l}</Tag>)}
+        <span className="meta">Foto</span>
+        {[[false, 'Original'], [true, 'Schwarz-Weiß']].map(([k, l]) => <Tag key={l} on={!!t.bw === k} onClick={() => upd({ bw: k })}>{l}</Tag>)}
+      </div>
+    </div>
+  );
+}
 function resolveTile(p) {
   const d = TILE_DATA[(p.title || '').trim().toLowerCase()] || {}, o = p.tile || {};
   const t = { hook: p.hook || p.title || '', kern: '', theme: 'dunkel', head2: '', mode: 'facts', facts: [], rows: [], sub: '', ...d, ...o };
@@ -5183,19 +5235,21 @@ function resolveTile(p) {
 function TileStudio({ p, set }) {
   const t = resolveTile(p);
   const still = t.still || 1;
-  const off = t.off != null ? t.off : (STILLS[still - 1] || {}).off;
+  const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
+  const off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off;
+  const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
   const c1 = useRef(null), c2 = useRef(null);
   const [info, setInfo] = useState({ o1: false, o2: false });
   const [err, setErr] = useState('');
   const ev = JogaTile.parseEvidence(p.evidence);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
-  const sig = JSON.stringify([t, still, off, ev]);
+  const sig = JSON.stringify([t, still, off, ev, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        await JogaTile.ready();
-        const img = await loadStill(still);
+        await tileReady();
+        const img = own || await loadStill(still);
         if (dead) return;
         const r1 = JogaTile.render(c1.current, 1, t, img, off, ev);
         const r2 = JogaTile.render(c2.current, 2, t, img, off, ev);
@@ -5207,8 +5261,10 @@ function TileStudio({ p, set }) {
   const base = 'joga-kachel-' + ((p.title || 'kachel').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'kachel');
   const blobs = async () => [await JogaTile.toBlob(c1.current), await JogaTile.toBlob(c2.current)];
   const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
-  const saveOne = async (i) => { const b = (await blobs())[i]; download(b, base + '-' + (i + 1) + '.png'); };
+  const saveOne = async (i) => { if (blocked) return; const b = (await blobs())[i]; download(b, base + '-' + (i + 1) + '.png'); };
+  const chk = JogaTile.check(t, ev), blocked = chk.block.length > 0;
   const shareBoth = async () => {
+    if (blocked) return;
     const [b1, b2] = await blobs();
     const files = [new File([b1], base + '-1.png', { type: 'image/png' }), new File([b2], base + '-2.png', { type: 'image/png' })];
     if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
@@ -5218,27 +5274,31 @@ function TileStudio({ p, set }) {
   return (
     <div data-tile-studio className="sheet" style={{ background: 'var(--panel2)', marginBottom: 12 }}>
       <h2 style={{ marginBottom: 4 }}>Kachel erzeugen</h2>
-      <div className="hint">Zwei Folien, 1080 × 1350: Folie 1 mit deinem Foto und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
+      <div className="hint">Zwei Folien, 1080 × 1350: Folie 1 mit deinem Foto, dem Hook in Textboxen und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => pickStill(i + 1)} title={s.label + (s.warn ? ' (Text wird unruhig)' : '')} style={{ padding: 0, border: still === i + 1 && !own ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 52, height: 92, objectFit: 'cover', borderRadius: 4 }} />
             {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
-      <div className="meta" style={{ marginTop: 4 }}>{(STILLS[still - 1] || {}).label}{(STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
+      <OwnPhoto id={p.id} own={own} bump={bump} />
+      <div className="meta" style={{ marginTop: 4 }}>{own ? 'Eigenes Foto' : (STILLS[still - 1] || {}).label}{!own && (STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
+      <DesignControls t={t} upd={upd} defV={1} split />
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       <div style={lblStyle}>Folie 2</div>
       <div className="row wrap">{[['dunkel', 'Dunkel'], ['hell', 'Hell']].map(([v, l]) => <Tag key={v} on={t.theme === v} onClick={() => upd({ theme: v })}>{l}</Tag>)}</div>
-      <Field label="Hook auf Folie 1 (| trennt schwarzen und orangen Teil)"><input value={t.hook || ''} onChange={e => upd({ hook: e.target.value })} /></Field>
+      <Field label="Hook auf Folie 1 (| trennt dunklen und hellen Kasten)"><input value={t.hook || ''} onChange={e => upd({ hook: e.target.value })} /></Field>
       <Field label="Kernsatz auf Folie 1 (unten, die Aussage)"><textarea rows={2} value={t.kern || ''} onChange={e => upd({ kern: e.target.value })} placeholder="Ein Satz mit der Kernaussage oder Zahl" /></Field>
       <Field label="Titel Folie 2"><input value={t.head2 || ''} onChange={e => upd({ head2: e.target.value })} /></Field>
       {t.mode === 'facts' && <Field label="Fakten auf Folie 2 (eine Zeile pro Punkt)"><textarea rows={5} value={(t.facts || []).join('\n')} onChange={e => upd({ facts: e.target.value.split('\n') })} /></Field>}
       {(t.mode === 'bars' || t.mode === 'items') && <div className="hint">Folie 2 zeigt {t.mode === 'bars' ? 'Balken' : 'Zahlenblöcke'} aus der Vorbelegung. Zum Ändern: Format im JSON anpassen.</div>}
       <div className="hint">Einordnung und Quelle kommen aus dem Feld „Sicherheit / Quelle“ (Zeilen „Einordnung: …“ und „Quelle: …“).{!ev.einordnung && !ev.quelle ? ' Dort steht noch nichts, Folie 2 hat dann keinen Fußblock.' : ''}</div>
       {err && <div className="warn" data-tile-err>{err}</div>}
+      {chk.block.length > 0 && <div className="warn" data-tile-block>Export gesperrt: {chk.block.join('; ')}.</div>}
+      {chk.warn.length > 0 && <div className="warn" data-tile-warn>Bitte prüfen: {chk.warn.join('; ')}.</div>}
       {(info.o1 || info.o2) && <div className="warn" data-tile-over>Zu viel Text auf {info.o1 ? 'Folie 1' : ''}{info.o1 && info.o2 ? ' und ' : ''}{info.o2 ? 'Folie 2' : ''}. Kürzen oder anderes Foto wählen.</div>}
       {!t.kern && <div className="warn" data-tile-kern>Der Kernsatz fehlt. Folie 1 trägt sonst keine Aussage.</div>}
       {!t.checked && <div className="warn" data-tile-check>Zahlen noch nicht am Original geprüft. Vor dem Posten Quelle öffnen und Werte vergleichen.</div>}
@@ -5253,9 +5313,9 @@ function TileStudio({ p, set }) {
         <div><div className="meta" style={{ marginBottom: 4 }}>Folie 2</div><canvas ref={c2} style={cv} /></div>
       </div>
       <div className="row wrap" style={{ marginTop: 10 }}>
-        <Btn kind="primary" onClick={shareBoth}>Beide Folien teilen / speichern</Btn>
-        <Btn small onClick={() => saveOne(0)}>Folie 1 (PNG)</Btn>
-        <Btn small onClick={() => saveOne(1)}>Folie 2 (PNG)</Btn>
+        <Btn kind="primary" disabled={blocked} onClick={shareBoth}>Beide Folien teilen / speichern</Btn>
+        <Btn small disabled={blocked} onClick={() => saveOne(0)}>Folie 1 (PNG)</Btn>
+        <Btn small disabled={blocked} onClick={() => saveOne(1)}>Folie 2 (PNG)</Btn>
       </div>
     </div>
   );
@@ -5269,24 +5329,26 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 const TOEPFE = ['Bewegung', 'Alltag', 'Humor', 'Ich', 'Aufgabe'];
 function SpruchCard({ p, set, edit }) {
   const t = p.tile || {};
-  const still = spruchStill(p), off = t.off != null ? t.off : (STILLS[still - 1] || {}).off, pos = t.pos || (STILLS[still - 1] || {}).pos || 'unten';
+  const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
+  const still = spruchStill(p), off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off, pos = t.pos || (STILLS[still - 1] || {}).pos || 'unten';
   const text = p.title || p.hook || '';
   const [fmt, setFmt] = useState('feed');
   const cv = useRef(null);
   const [err, setErr] = useState(''), [over, setOver] = useState(false);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
-  const sig = JSON.stringify([text, still, off, pos, fmt]);
+  const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
+  const sig = JSON.stringify([text, still, off, pos, fmt, t.tscale, t.vpos, t.side, t.order, t.bw, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        await JogaTile.ready(); const img = await loadStill(still); if (dead) return;
-        const r = JogaTile.render(cv.current, 'spruch', { text, pos }, img, off, null, fmt); setOver(r.overflow); setErr('');
+        await tileReady(); const img = own || await loadStill(still); if (dead) return;
+        const r = JogaTile.render(cv.current, 'spruch', { text, pos, tscale: t.tscale, vpos: t.vpos, side: t.side, order: t.order, bw: t.bw }, img, off, null, fmt); setOver(r.overflow); setErr('');
       } catch (e) { if (!dead) setErr(e.message || 'Fehler beim Zeichnen'); }
     })();
     return () => { dead = true; };
   }, [sig]);
-  const blobOf = async (f) => { const c = document.createElement('canvas'); await JogaTile.ready(); const img = await loadStill(still); JogaTile.render(c, 'spruch', { text, pos }, img, off, null, f); return JogaTile.toBlob(c); };
+  const blobOf = async (f) => { const c = document.createElement('canvas'); await tileReady(); const img = own || await loadStill(still); JogaTile.render(c, 'spruch', { text, pos, tscale: t.tscale, vpos: t.vpos, side: t.side, order: t.order, bw: t.bw }, img, off, null, f); return JogaTile.toBlob(c); };
   const name = (f) => 'joga-spruch-' + (p.id || 'x') + '-' + f + '.png';
   const share = async (formats) => {
     const files = []; for (const f of formats) files.push(new File([await blobOf(f)], name(f), { type: 'image/png' }));
@@ -5303,17 +5365,17 @@ function SpruchCard({ p, set, edit }) {
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
-          <button key={i} onClick={() => upd({ still: i + 1, off: undefined })} title={s.label} style={{ padding: 0, border: still === i + 1 ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
+          <button key={i} onClick={() => pickStill(i + 1)} title={s.label} style={{ padding: 0, border: still === i + 1 && !own ? '2px solid var(--accent)' : '2px solid transparent', borderRadius: 4, background: 'none', position: 'relative', lineHeight: 0 }}>
             <img src={'stills/thumb-' + stillNo(i + 1) + '.jpg'} alt={s.label} style={{ width: 44, height: 78, objectFit: 'cover', borderRadius: 4 }} />
             {s.warn && <span style={{ position: 'absolute', right: 2, top: 2, fontSize: 11, fontWeight: 800, background: 'var(--accent)', color: 'var(--on-primary)', borderRadius: 4, padding: '0 4px', lineHeight: '16px' }}>!</span>}
           </button>
         ))}
       </div>
+      <OwnPhoto id={p.id} own={own} bump={bump} />
       <div className="row wrap" style={{ marginTop: 8 }}>
         {[['feed', 'Feed 4:5'], ['story', 'Story 9:16']].map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFmt(v)}>{l}</Tag>)}
-        <span className="meta">Text</span>
-        {[['unten', 'unten'], ['oben', 'oben']].map(([v, l]) => <Tag key={v} on={pos === v} onClick={() => upd({ pos: v })}>{l}</Tag>)}
       </div>
+      <DesignControls t={t} upd={upd} defV={pos === 'oben' ? 0 : 1} />
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       {err && <div className="warn" data-spruch-err>{err}</div>}
       {over && <div className="warn" data-spruch-over>Der Spruch ist für dieses Bild zu lang. Kürzen.</div>}
