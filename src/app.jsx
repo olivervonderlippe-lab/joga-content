@@ -5202,6 +5202,7 @@ function resolveTile(p) {
 function TileStudio({ p, set }) {
   const t = resolveTile(p);
   const still = t.still || 1;
+  const tscale = t.tscale != null ? t.tscale : 0.8;
   const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
   const off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off;
   const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
@@ -5251,6 +5252,7 @@ function TileStudio({ p, set }) {
       </div>
       <OwnPhoto id={p.id} own={own} bump={bump} />
       <div className="meta" style={{ marginTop: 4 }}>{own ? 'Eigenes Foto' : (STILLS[still - 1] || {}).label}{!own && (STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
+      <Field label="Textgröße in den Kästen"><input type="range" min="0.5" max="1" step="0.05" data-tscale value={tscale} onChange={e => upd({ tscale: parseFloat(e.target.value) })} /></Field>
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       <div style={lblStyle}>Folie 2</div>
       <div className="row wrap">{[['dunkel', 'Dunkel'], ['hell', 'Hell']].map(([v, l]) => <Tag key={v} on={t.theme === v} onClick={() => upd({ theme: v })}>{l}</Tag>)}</div>
@@ -5294,23 +5296,24 @@ function SpruchCard({ p, set, edit }) {
   const [ver, setVer] = useState(0), own = ownPhotos[p.id], bump = () => setVer(v => v + 1);
   const still = spruchStill(p), off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off, pos = t.pos || (STILLS[still - 1] || {}).pos || 'unten';
   const text = p.title || p.hook || '';
+  const tscale = t.tscale != null ? t.tscale : 0.8;
   const [fmt, setFmt] = useState('feed');
   const cv = useRef(null);
   const [err, setErr] = useState(''), [over, setOver] = useState(false);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
   const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
-  const sig = JSON.stringify([text, still, off, pos, fmt, own ? ver : 0]);
+  const sig = JSON.stringify([text, still, off, pos, fmt, tscale, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
         await tileReady(); const img = own || await loadStill(still); if (dead) return;
-        const r = JogaTile.render(cv.current, 'spruch', { text, pos }, img, off, null, fmt); setOver(r.overflow); setErr('');
+        const r = JogaTile.render(cv.current, 'spruch', { text, pos, tscale }, img, off, null, fmt); setOver(r.overflow); setErr('');
       } catch (e) { if (!dead) setErr(e.message || 'Fehler beim Zeichnen'); }
     })();
     return () => { dead = true; };
   }, [sig]);
-  const blobOf = async (f) => { const c = document.createElement('canvas'); await tileReady(); const img = own || await loadStill(still); JogaTile.render(c, 'spruch', { text, pos }, img, off, null, f); return JogaTile.toBlob(c); };
+  const blobOf = async (f) => { const c = document.createElement('canvas'); await tileReady(); const img = own || await loadStill(still); JogaTile.render(c, 'spruch', { text, pos, tscale }, img, off, null, f); return JogaTile.toBlob(c); };
   const name = (f) => 'joga-spruch-' + (p.id || 'x') + '-' + f + '.png';
   const share = async (formats) => {
     const files = []; for (const f of formats) files.push(new File([await blobOf(f)], name(f), { type: 'image/png' }));
@@ -5339,6 +5342,7 @@ function SpruchCard({ p, set, edit }) {
         <span className="meta">Text</span>
         {[['unten', 'unten'], ['oben', 'oben']].map(([v, l]) => <Tag key={v} on={pos === v} onClick={() => upd({ pos: v })}>{l}</Tag>)}
       </div>
+      <Field label="Textgröße in den Kästen"><input type="range" min="0.5" max="1" step="0.05" data-tscale value={tscale} onChange={e => upd({ tscale: parseFloat(e.target.value) })} /></Field>
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       {err && <div className="warn" data-spruch-err>{err}</div>}
       {over && <div className="warn" data-spruch-over>Der Spruch ist für dieses Bild zu lang. Kürzen.</div>}

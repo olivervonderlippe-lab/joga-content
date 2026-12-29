@@ -109,8 +109,11 @@
   }
 
   /* ---------- Folie 1 ---------- */
+  // Textgröße in den Kästen: Faktor 0,5 bis 1 auf die größte erlaubte Schrift (Standard 0,8)
+  function ksc(t) { var k = t && t.tscale != null ? +t.tscale : 0.8; return Math.max(0.5, Math.min(1, k || 0.8)); }
+  function srange(max, min, step, k) { var m = Math.round(max * k); return range(m, Math.min(min, m), step); }
   function cover(ctx, t, img, off) {
-    var res = { overflow: false };
+    var k = ksc(t), res = { overflow: false };
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, H);
     if (img && img.naturalWidth) {
       var ih = img.naturalHeight * (W / img.naturalWidth);
@@ -118,7 +121,7 @@
       ctx.drawImage(img, 0, y, W, ih);
     }
     var parts = String(t.hook || '').split('|'), p1 = up(parts[0] || '').replace(/\s+$/, ''), p2 = up(parts.slice(1).join(' ') || '').replace(/\s+$/, '');
-    var boxW = W - 2 * PAD, chosen = null, sizes = range(104, 48, 4);
+    var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, k);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px; ctx.font = AR(s);
       var a = balWrap(ctx, p1, mw), c = p2 ? balWrap(ctx, p2, mw) : [], n = a.length + c.length;
@@ -130,7 +133,7 @@
     var b1 = drawBox(ctx, chosen.a, PAD, PAD, chosen.s, 1.1, DK, LT, false);
     if (chosen.c.length) drawBox(ctx, chosen.c, PAD, PAD + b1.h, chosen.s, 1.1, LT, DK, false);
 
-    var k = dotOf(t.kern || ''), kf = fitBox(ctx, k.text, range(58, 34, 2), 4, 330, 1.18, boxW, k.dot);
+    var k = dotOf(t.kern || ''), kf = fitBox(ctx, k.text, srange(58, 34, 2, k), 4, 330, 1.18, boxW, k.dot);
     if (kf.over) res.overflow = true;
     if (k.text) drawBox(ctx, kf.lines, PAD, H - BAR - 36 - kf.h, kf.size, 1.18, DK, LT, k.dot);
     brandBar(ctx, H - BAR, true);
@@ -243,7 +246,7 @@
 
   /* ---------- Spruch-Bild (Feed 1080 x 1350 oder Story 1080 x 1920) ---------- */
   function spruch(ctx, t, img, off, fmt) {
-    var story = fmt === 'story', HH = story ? 1920 : 1350, res = { overflow: false };
+    var k = ksc(t), story = fmt === 'story', HH = story ? 1920 : 1350, res = { overflow: false };
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, HH);
     if (img && img.naturalWidth) {
       var sc = Math.max(W / img.naturalWidth, HH / img.naturalHeight), iw = img.naturalWidth * sc, ih = img.naturalHeight * sc;
@@ -254,7 +257,7 @@
     var barY = story ? HH - 360 : HH - BAR, safeTop = story ? 260 : PAD;
     var d = dotOf(up(t.text || t.hook || '')), text = d.text;
     var sent = text.split(/(?<=[.!?])\s+/).filter(Boolean), ink = sent.length > 1 ? sent.slice(0, -1).join(' ') : text, acc = sent.length > 1 ? sent[sent.length - 1] : '';
-    var maxH = story ? 800 : 640, chosen = null, sizes = range(96, 44, 4);
+    var maxH = story ? 800 : 640, chosen = null, sizes = srange(96, 44, 4, k);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px - (acc ? 0 : (d.dot ? 0.28 * s : 0)); ctx.font = AR(s);
       var a = balWrap(ctx, ink, mw), c = acc ? balWrap(ctx, acc, boxW - 2 * pp.px - (d.dot ? 0.28 * s : 0)) : [], n = a.length + c.length;
