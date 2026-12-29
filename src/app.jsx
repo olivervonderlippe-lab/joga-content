@@ -5239,11 +5239,12 @@ function TileStudio({ p, set }) {
   const off = t.off != null ? t.off : own ? 0.5 : (STILLS[still - 1] || {}).off;
   const pickStill = (n) => { delete ownPhotos[p.id]; bump(); upd({ still: n, off: undefined }); };
   const c1 = useRef(null), c2 = useRef(null);
+  const [fmt, setFmt] = useState('feed');
   const [info, setInfo] = useState({ o1: false, o2: false });
   const [err, setErr] = useState('');
   const ev = JogaTile.parseEvidence(p.evidence);
   const upd = (patch) => set({ tile: { ...(p.tile || {}), ...patch } });
-  const sig = JSON.stringify([t, still, off, ev, own ? ver : 0]);
+  const sig = JSON.stringify([t, still, off, ev, fmt, own ? ver : 0]);
   useEffect(() => {
     let dead = false;
     (async () => {
@@ -5251,14 +5252,14 @@ function TileStudio({ p, set }) {
         await tileReady();
         const img = own || await loadStill(still);
         if (dead) return;
-        const r1 = JogaTile.render(c1.current, 1, t, img, off, ev);
-        const r2 = JogaTile.render(c2.current, 2, t, img, off, ev);
+        const r1 = JogaTile.render(c1.current, 1, t, img, off, ev, fmt);
+        const r2 = JogaTile.render(c2.current, 2, t, img, off, ev, fmt);
         setInfo({ o1: r1.overflow, o2: r2.overflow }); setErr('');
       } catch (e) { if (!dead) setErr(e.message || 'Fehler beim Zeichnen'); }
     })();
     return () => { dead = true; };
   }, [sig]);
-  const base = 'joga-kachel-' + ((p.title || 'kachel').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'kachel');
+  const base = 'joga-kachel-' + ((p.title || 'kachel').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'kachel') + (fmt === 'yt' ? '-yt' : '');
   const blobs = async () => [await JogaTile.toBlob(c1.current), await JogaTile.toBlob(c2.current)];
   const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
   const saveOne = async (i) => { if (blocked) return; const b = (await blobs())[i]; download(b, base + '-' + (i + 1) + '.png'); };
@@ -5274,7 +5275,10 @@ function TileStudio({ p, set }) {
   return (
     <div data-tile-studio className="sheet" style={{ background: 'var(--panel2)', marginBottom: 12 }}>
       <h2 style={{ marginBottom: 4 }}>Kachel erzeugen</h2>
-      <div className="hint">Zwei Folien, 1080 × 1350: Folie 1 mit deinem Foto, dem Hook in Textboxen und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
+      <div className="hint">Zwei Folien, {fmt === 'yt' ? '1080 × 1920' : '1080 × 1350'}: Folie 1 mit deinem Foto, dem Hook in Textboxen und dem Kernsatz, Folie 2 mit Fakten, Einordnung und Quelle. Hook und Titel erscheinen in Versalien.</div>
+      <div style={lblStyle}>Format</div>
+      <div className="row wrap" data-tile-format>{[['feed', 'Feed 4:5'], ['yt', 'YouTube 9:16']].map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFmt(v)}>{l}</Tag>)}</div>
+      {fmt === 'yt' && <div className="hint" data-tile-yt-hint>YouTube Shorts: Text und Markenleiste bleiben im Bereich ohne Oberfläche (oben 288, unten 672, links 48, rechts 192 px frei). Dafür ist weniger Platz, lange Texte zeigen „Zu viel Text“.</div>}
       <div style={lblStyle}>Foto</div>
       <div className="row wrap" style={{ gap: 6 }}>
         {STILLS.map((s, i) => (
@@ -5373,15 +5377,15 @@ function SpruchCard({ p, set, edit }) {
       </div>
       <OwnPhoto id={p.id} own={own} bump={bump} />
       <div className="row wrap" style={{ marginTop: 8 }}>
-        {[['feed', 'Feed 4:5'], ['story', 'Story 9:16']].map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFmt(v)}>{l}</Tag>)}
+        {[['feed', 'Feed 4:5'], ['story', 'Story 9:16'], ['yt', 'YouTube 9:16']].map(([v, l]) => <Tag key={v} on={fmt === v} onClick={() => setFmt(v)}>{l}</Tag>)}
       </div>
       <DesignControls t={t} upd={upd} defV={pos === 'oben' ? 0 : 1} />
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       {err && <div className="warn" data-spruch-err>{err}</div>}
       {over && <div className="warn" data-spruch-over>Der Spruch ist für dieses Bild zu lang. Kürzen.</div>}
-      <canvas ref={cv} style={{ width: '100%', maxWidth: fmt === 'story' ? 260 : 340, display: 'block', margin: '8px auto', borderRadius: 4, border: '1px solid var(--line)', background: 'var(--sunk)' }} />
+      <canvas ref={cv} style={{ width: '100%', maxWidth: fmt !== 'feed' ? 260 : 340, display: 'block', margin: '8px auto', borderRadius: 4, border: '1px solid var(--line)', background: 'var(--sunk)' }} />
       <div className="row wrap">
-        <Btn kind="primary" onClick={() => share([fmt])}>{fmt === 'story' ? 'Story teilen / speichern' : 'Feed teilen / speichern'}</Btn>
+        <Btn kind="primary" onClick={() => share([fmt])}>{fmt === 'story' ? 'Story teilen / speichern' : fmt === 'yt' ? 'YouTube teilen / speichern' : 'Feed teilen / speichern'}</Btn>
         <Btn small onClick={() => share(['feed', 'story'])}>Beide Größen</Btn>
       </div>
     </div>

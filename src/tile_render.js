@@ -2,6 +2,9 @@
    Folie 1: Foto mit Textboxen und Markenleiste. Folie 2: Fakten auf Anthrazit oder Offwhite. Spruch: Foto mit Textboxen. Canvas 1080 x 1350 (Story 1080 x 1920). */
 (function () {
   var STORY_TOP = 250, STORY_BOTTOM = 340, W = 1080, H = 1350, PAD = 60, DK = '#242424', LT = '#F2F0EB', OR = '#FF681F', BAR = 120;
+  // YouTube Shorts 9:16 (1080 x 1920): Sicherheitsabstände nach Googles Vorgabe für vertikale Videos
+  var YT = { H: 1920, top: 288, bottom: 672, left: 48, right: 192 };
+  var RX = W - PAD; // rechte Textkante, im YouTube-Format 888
   var CONTENT = 1.088, ASC = 0.878; // Archivo: Ascender + Descender (wie in der Carousel-Layout-Engine)
   var AR = function (s, w) { return (w || 800) + ' ' + s + 'px Archivo'; };
 
@@ -56,7 +59,7 @@
     var p = boxPad(fs); ctx.font = AR(fs, wt);
     var tail = dot ? 0.28 * fs : 0, widths = lines.map(function (l, i) { return ctx.measureText(l).width + (i === lines.length - 1 ? tail : 0); });
     var w = Math.max.apply(null, widths) + 2 * p.px, h = boxHeight(fs, lines.length, lh);
-    if (right) x = W - PAD - w;
+    if (right) x = RX - w;
     ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
     var base0 = y + p.pt + (lh - CONTENT) / 2 * fs + ASC * fs;
     ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -125,19 +128,20 @@
   function ksc(t) { var k = t && t.tscale != null ? +t.tscale : 0.8; return Math.max(0.5, Math.min(1, k || 0.8)); }
   function sizeK(t, key) { var v = t && t[key] != null ? +t[key] : (t && t.tscale != null ? +t.tscale : 0.8); return Math.max(0.5, Math.min(1, v || 0.8)); }
   function srange(max, min, step, k) { var m = Math.round(max * k); return range(m, Math.min(min, m), step); }
-  function cover(ctx, t, img, off) {
-    var o = opts(t, 1), res = { overflow: false };
+  function cover(ctx, t, img, off, yt) {
+    var o = opts(t, 1), res = { overflow: false }, HH = yt ? YT.H : H;
     // Hook und Kernsatz haben eigene Größenregler (Rückfall: gemeinsame tscale, sonst 0,8)
     var kH = sizeK(t, 'hscale'), kK = sizeK(t, 'kscale'), joined = t.link === 'gemeinsam';
-    ctx.fillStyle = DK; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = DK; ctx.fillRect(0, 0, W, HH);
     if (img && img.naturalWidth) {
-      var ih = img.naturalHeight * (W / img.naturalWidth);
-      var y = -(ih - H) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
-      ctx.drawImage(img, 0, y, W, ih);
-      if (o.bw) gray(ctx, W, H);
+      var ih = img.naturalHeight * (W / img.naturalWidth), iw = W, ix = 0;
+      if (yt) { var sc = Math.max(W / img.naturalWidth, HH / img.naturalHeight); iw = img.naturalWidth * sc; ih = img.naturalHeight * sc; ix = -(iw - W) / 2; }
+      var y = -(ih - HH) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
+      ctx.drawImage(img, ix, y, iw, ih);
+      if (o.bw) gray(ctx, W, HH);
     }
     var parts = String(t.hook || '').split('|'), p1 = up(parts[0] || '').replace(/\s+$/, ''), p2 = up(parts.slice(1).join(' ') || '').replace(/\s+$/, '');
-    var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, kH);
+    var boxW = RX - PAD, chosen = null, sizes = srange(104, 48, 4, kH);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px; ctx.font = AR(s);
       var a = balWrap(ctx, p1, mw), c = p2 ? balWrap(ctx, p2, mw) : [], n = a.length + c.length;
@@ -149,8 +153,8 @@
     // Kernsatz: deutlich kleiner und leichter als der Hook (Hierarchie), Orange-Quadrat statt Schlusspunkt
     var kd = dotOf(t.kern || ''), kf = fitBox(ctx, kd.text, srange(44, 28, 2, kK), 4, 300, 1.2, boxW, kd.dot, 500);
     if (kf.over) res.overflow = true;
-    var limit = H - BAR - 36, b1, b2 = { h: 0 };
-    function at(h, v) { var hi = limit - h; if (hi < PAD) { res.overflow = true; hi = PAD; } return Math.round(PAD + (hi - PAD) * v); }
+    var barY = yt ? HH - YT.bottom - BAR : H - BAR, topY = yt ? YT.top : PAD, limit = barY - 36, b1, b2 = { h: 0 };
+    function at(h, v) { var hi = limit - h; if (hi < topY) { res.overflow = true; hi = topY; } return Math.round(topY + (hi - topY) * v); }
     var hookTop, kernTop, GAP = 22;
     if (joined) { // gemeinsam: eine Gruppe, eine Position
       var gh = chosen.h + (kd.text ? GAP + kf.h : 0); hookTop = at(gh, o.v); kernTop = hookTop + chosen.h + GAP;
@@ -162,28 +166,28 @@
     b1 = drawBox(ctx, chosen.a, PAD, hookTop, chosen.s, 1.1, o.c[0], o.c[1], false, o.right);
     if (chosen.c.length) b2 = drawBox(ctx, chosen.c, PAD, hookTop + b1.h, chosen.s, 1.1, o.c[1], o.c[0], false, o.right);
     if (kd.text) drawBox(ctx, kf.lines, PAD, kernTop, kf.size, 1.2, o.c[0], o.c[1], kd.dot, o.right, 500);
-    brandBar(ctx, H - BAR, true);
+    brandBar(ctx, barY, !yt);
     return res;
   }
 
   /* ---------- Folie 2 ---------- */
-  function facts(ctx, t, ev) {
-    var res = { overflow: false };
+  function facts(ctx, t, ev, yt) {
+    var res = { overflow: false }, HH = yt ? YT.H : H, T0 = yt ? YT.top : 56, DY = yt ? YT.H - YT.bottom - 40 - 1262 : 0;
     var hell = t.theme === 'hell';
     var bg = hell ? LT : DK, ink = hell ? DK : LT, muted = hell ? '#6d6b66' : '#a9a69f', rule = hell ? '#c9c6bd' : '#4a4a48';
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    var maxW = W - 2 * PAD;
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, HH);
+    var maxW = RX - PAD;
 
     // Titel in Versalien, abschließender Punkt als Orange-Quadrat
     var hd0 = dotOf(up(String(t.head2 || '').split('|').join(' '))), htxt = hd0.text;
     var hd = fit(ctx, htxt, function (s) { return AR(s); }, range(88, 44, 4), maxW, 3, 330, 1.06); if (hd.over) res.overflow = true;
     ctx.font = AR(hd.size);
-    drawLines(ctx, hd.lines, PAD, 56, hd.size, hd.lh, ink);
+    drawLines(ctx, hd.lines, PAD, T0, hd.size, hd.lh, ink);
     if (hd.lines.length) {
-      var sq = 0.2 * hd.size, lb = 56 + hd.size * 0.86 + (hd.lines.length - 1) * hd.size * hd.lh;
+      var sq = 0.2 * hd.size, lb = T0 + hd.size * 0.86 + (hd.lines.length - 1) * hd.size * hd.lh;
       square(ctx, PAD + ctx.measureText(hd.lines[hd.lines.length - 1]).width + 0.08 * hd.size, lb - sq, sq);
     }
-    var yTop = 56 + hd.h + 34;
+    var yTop = T0 + hd.h + 34;
 
     // Untertitel
     if (t.sub) {
@@ -201,24 +205,24 @@
         ctx.font = AR(qS, 400); var ql = qu ? wrap(ctx, 'Quelle: ' + qu, maxW) : [];
         var hh = (ein ? lS * 1.3 + el.length * eS * 1.32 + 18 : 0) + (qu ? ql.length * qS * 1.34 : 0);
         blk = { h: hh, eS: eS, qS: qS, lS: lS, el: el, ql: ql };
-        if (hh <= 420) break;
+        if (hh <= (yt ? 380 : 420)) break;
         if (i === scales.length - 1) res.overflow = true;
       }
     }
-    var blockTop = 1226 - blk.h;
-    var areaTop = yTop, areaBot = (ein || qu) ? blockTop - 44 : 1210;
+    var blockTop = 1226 + DY - blk.h;
+    var areaTop = yTop, areaBot = (ein || qu) ? blockTop - 44 : 1210 + DY;
 
     // Körper
     var rows = t.rows || [], fa = (t.facts || []).filter(Boolean), n;
     if (t.mode === 'bars' && rows.length) {
       n = rows.length; var rowH = Math.min(100, (areaBot - areaTop) / n);
-      if (rowH < 70) res.overflow = true;
+      if (rowH < (yt ? 48 : 70)) res.overflow = true;
       var ls = 36; ctx.font = AR(ls, 700); var lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); });
       while (lw > 400 && ls > 26) { ls -= 2; ctx.font = AR(ls, 700); lw = 0; rows.forEach(function (r) { lw = Math.max(lw, ctx.measureText(up(r[0])).width); }); }
       var bx = PAD + lw + 28, maxV = 0; rows.forEach(function (r) { maxV = Math.max(maxV, r[1]); });
       var vs = Math.min(52, Math.round(rowH * 0.54)); ctx.font = AR(vs);
       var vw = 0; rows.forEach(function (r) { vw = Math.max(vw, ctx.measureText(up(r[2] || String(r[1]))).width); });
-      var barMax = W - PAD - vw - 16 - bx;
+      var barMax = RX - vw - 16 - bx;
       rows.forEach(function (r, i) {
         var y = areaTop + i * rowH, bh = Math.round(rowH * 0.6);
         ctx.font = AR(ls, 700); drawLines(ctx, [up(r[0])], PAD, y + (rowH - ls) / 2 - 4, ls, 1, ink);
@@ -229,7 +233,7 @@
     } else if (t.mode === 'items' && rows.length) {
       n = rows.length; var rH = Math.min(200, (areaBot - areaTop) / n);
       var bigS = Math.min(64, Math.round(rH * 0.38)), smS = Math.min(38, Math.round(rH * 0.23));
-      if (rH < 90) res.overflow = true;
+      if (rH < (yt ? 72 : 90)) res.overflow = true;
       rows.forEach(function (r, i) {
         var y = areaTop + i * rH;
         ctx.font = AR(bigS); drawLines(ctx, [up(r[0])], PAD, y + 6, bigS, 1, ink);
@@ -266,13 +270,13 @@
       }
       if (qu) { ctx.font = AR(blk.qS, 400); drawLines(ctx, blk.ql, PAD, y2, blk.qS, 1.34, muted); }
     }
-    drawWordmark(ctx, PAD, 1262, 40, !hell);
+    drawWordmark(ctx, PAD, 1262 + DY, 40, !hell);
     return res;
   }
 
   /* ---------- Spruch-Bild (Feed 1080 x 1350 oder Story 1080 x 1920) ---------- */
   function spruch(ctx, t, img, off, fmt) {
-    var o = opts(t, t && t.pos === 'oben' ? 0 : 1), k = o.k, story = fmt === 'story', HH = story ? 1920 : H, res = { overflow: false };
+    var o = opts(t, t && t.pos === 'oben' ? 0 : 1), k = o.k, story = fmt === 'story' || fmt === 'yt', yt = fmt === 'yt', HH = story ? 1920 : H, res = { overflow: false };
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, HH);
     if (img && img.naturalWidth) {
       var sc = Math.max(W / img.naturalWidth, HH / img.naturalHeight), iw = img.naturalWidth * sc, ih = img.naturalHeight * sc;
@@ -280,12 +284,12 @@
       ctx.drawImage(img, x, y, iw, ih);
       if (o.bw) gray(ctx, W, HH);
     }
-    var boxW = W - 2 * PAD;
+    var boxW = RX - PAD;
     // Story: Foto vollflächig, kompakte Leiste innerhalb der unteren Safe Zone (340 px frei), das Foto läuft darunter weiter
-    var barY = story ? HH - STORY_BOTTOM - BAR : HH - BAR, safeTop = story ? STORY_TOP : PAD;
+    var barY = yt ? HH - YT.bottom - BAR : story ? HH - STORY_BOTTOM - BAR : HH - BAR, safeTop = yt ? YT.top : story ? STORY_TOP : PAD;
     var d = dotOf(up(t.text || t.hook || '')), text = d.text;
     var sent = text.split(/(?<=[.!?])\s+/).filter(Boolean), ink = sent.length > 1 ? sent.slice(0, -1).join(' ') : text, acc = sent.length > 1 ? sent[sent.length - 1] : '';
-    var maxH = story ? 900 : 640, chosen = null, sizes = srange(96, 44, 4, k);
+    var maxH = yt ? 780 : story ? 900 : 640, chosen = null, sizes = srange(96, 44, 4, k);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px - (acc ? 0 : (d.dot ? 0.28 * s : 0)); ctx.font = AR(s);
       var a = balWrap(ctx, ink, mw), c = acc ? balWrap(ctx, acc, boxW - 2 * pp.px - (d.dot ? 0.28 * s : 0)) : [], n = a.length + c.length;
@@ -339,12 +343,13 @@
   }
 
   window.JogaTile = {
-    W: W, H: H, up: up, check: check, parseEvidence: parseEvidence, ready: ready,
+    W: W, H: H, YT: YT, up: up, check: check, parseEvidence: parseEvidence, ready: ready,
     render: function (canvas, slide, tile, img, off, ev, fmt) {
-      var ch = slide === 'spruch' && fmt === 'story' ? 1920 : H;
+      var yt = fmt === 'yt', ch = yt || (slide === 'spruch' && fmt === 'story') ? 1920 : H;
       canvas.width = W; canvas.height = ch; var ctx = canvas.getContext('2d');
+      RX = yt ? W - YT.right : W - PAD;
       if (slide === 'spruch') return spruch(ctx, tile, img, off, fmt);
-      return slide === 1 ? cover(ctx, tile, img, off) : facts(ctx, tile, ev);
+      return slide === 1 ? cover(ctx, tile, img, off, yt) : facts(ctx, tile, ev, yt);
     },
     toBlob: function (canvas) { return new Promise(function (res) { canvas.toBlob(res, 'image/png'); }); }
   };
