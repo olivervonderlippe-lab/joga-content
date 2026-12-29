@@ -39,8 +39,9 @@
 
 ## Produktion
 - Das ausgelieferte Bundle der Production enthält die neuen Texte („Textgröße Hook“, „Eigenes Foto vom Gerät“, `data-hvpos`).
-- **Production-Deploy-ID: nicht ermittelt.** Netlify meldet für `main`-Commits keinen Status, und ohne Zugang zum Netlify-Konto ist die ID nicht abrufbar. Sie steht in Netlify unter Deploys → Production deploys beim Eintrag zu `7a4f782`: `____________________` (von Oliver einzutragen).
-- Die Preview-Deploy-ID von PR #60 war `6b338e688471fcfc91d38b26`. Das ist nicht die ID der Production.
+- Production-Deploy-ID: `6b3391e2974d0edcf20577f7` (von Oliver direkt in Netlify ermittelt), Status Ready.
+- Produktionsabnahme durch Oliver: bestanden (29.12.2026).
+- Zur Unterscheidung: Die Preview-Deploy-ID von PR #60 war `6b338e688471fcfc91d38b26`, das ist nicht die ID der Production.
 
 ## Rückweg zum vorherigen Stand (`bd31ade`)
 1. Schnell, ohne Code: In Netlify unter Deploys → Production deploys den Deploy zu `bd31ade` öffnen und „Publish deploy“ wählen. `main` bleibt dabei unverändert; der nächste Push auf `main` baut wieder den neuen Stand.
@@ -65,7 +66,8 @@
 
 ## Produktion
 - Das ausgelieferte Bundle der Production enthält `FormatDailyMoves` und `data-format-daily-toggle`. Die Bibliotheks-Navigation hat nur noch die Punkte Hooks und Moves. Geprüft am 29.12.2026 nach dem Merge.
-- **Production-Deploy-ID: nicht ermittelt** (wie bei PR #60). Netlify meldet für `main`-Commits keinen Status, und ohne Zugang zum Netlify-Konto ist die ID nicht abrufbar. Sie steht in Netlify unter Deploys → Production deploys beim Eintrag zu `ed4417d`: `____________________` (von Oliver einzutragen).
+- Production-Deploy-ID: `6b339d3a69b1bd3d6dad7e34` (von Oliver direkt in Netlify ermittelt), Status Ready, zum Zeitpunkt der Abnahme der veröffentlichte Produktionsstand.
+- Produktionsabnahme durch Oliver: bestanden (29.12.2026).
 
 ## Rückweg
 1. Nur diese Änderung zurücknehmen, Stand von PR #60 bleibt: In Netlify unter Deploys → Production deploys den Deploy zu `7a4f782` öffnen und „Publish deploy“ wählen. Sauber in Git: `git revert -m 1 ed4417d`, als eigenen PR über „Create a merge commit“ einspielen.
