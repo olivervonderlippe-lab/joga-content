@@ -1,4 +1,4 @@
-// DAILY MOVES (Bibliothek): Datenintegrität der 50 Routinen, Status im Zustand, Erweiterbarkeit, Einbindung in Build und App
+// DAILY MOVES (Content → Formate): Datenintegrität der 50 Routinen, Status im Zustand, Erweiterbarkeit, Einbindung in Build und App
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const ctx = {}; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('src/daily_moves.js', 'utf8') + ';this.DM=DM;', ctx);
@@ -147,7 +147,9 @@ t('App: Status läuft über den bestehenden Zustand (migrateState, Speicherberei
   const a = fs.readFileSync('src/app.jsx', 'utf8'), b = fs.readFileSync('build.js', 'utf8');
   assert.ok(a.includes('out.dailyMoves = DM.normalizeState(out.dailyMoves)'));
   assert.ok(a.includes("dailyMoves: 'DAILY MOVES: Produktionsstatus'"));
-  assert.ok(a.includes("setSub('daily')") && a.includes('<DailyMoves state={state} update={update} />'));
+  assert.ok(a.includes('<DailyMoves state={state} update={update} />') && a.includes('function FormatDailyMoves') && a.includes('<FormatDailyMoves state={state} update={update} />'));
+  assert.strictEqual((a.match(/<DailyMoves /g) || []).length, 1, 'DailyMoves nur einmal eingebunden (keine Kopie)');
+  assert.ok(!a.includes("setSub('daily')") && !a.includes("sub === 'daily'"), 'kein eigener Bibliotheks-Punkt mehr');
   assert.ok(!/Mini-Routinen/.test(a));
   ['src/daily_moves.js', 'src/daily_view.jsx'].forEach(f => assert.ok(b.indexOf("'" + f + "'") > -1 && b.indexOf("'" + f + "'") < b.indexOf("'src/app.jsx'"), f));
   const V = require('../scripts/versions.js');

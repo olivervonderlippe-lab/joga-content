@@ -6368,7 +6368,7 @@ function ContentView({ state, update, gotoContent }) {
         {CYCLE.serie.hooks.map(([p, h]) => <div key={p} className="card slim" style={{ marginTop: 6 }}><div className="meta">{p}</div><div>{h}</div></div>)}
         <div className="hint">{CYCLE.serie.hinweis}</div>
       </div>}
-      {sec === 'formate' && <div>{CYCLE.formate.map(([f, t]) => <div key={f} className="card slim" style={{ marginTop: 6 }}><div className="hook">{f}</div><div className="meta">{t}</div></div>)}</div>}
+      {sec === 'formate' && <div><FormatDailyMoves state={state} update={update} />{CYCLE.formate.map(([f, t]) => <div key={f} className="card slim" style={{ marginTop: 6 }}><div className="hook">{f}</div><div className="meta">{t}</div></div>)}</div>}
     </section>
   );
 }
@@ -6618,13 +6618,30 @@ function AnalyseView({ state, update, ui, setUi, gotoContent }) {
   );
 }
 
-/* ---- Bibliothek (Utility, kein Haupttab): Hooks, Moves und DAILY MOVES ---- */
+/* ---- DAILY MOVES als Format unter Content → Formate (gleiche Komponente wie zuvor in der Bibliothek, keine Kopie) ---- */
+function FormatDailyMoves({ state, update }) {
+  const [open, setOpen] = useState(false);
+  const c = DM.counts(DM.normalizeState(state.dailyMoves));
+  const n = c.Offen + c.Gedreht + c.Veröffentlicht;
+  return (
+    <div data-format-daily>
+      <div className="card slim" style={{ marginTop: 6 }}>
+        <button type="button" data-format-daily-toggle aria-expanded={open} onClick={() => setOpen(!open)} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }}>
+          <div className="hook">DAILY MOVES {open ? '▾' : '▸'}</div>
+          {!open && <div className="meta">Dauerhafte Serie: {n} Routinen, je 5 Bewegungen à 60 Sek., mit Drehskript. Offen {c.Offen} · Gedreht {c.Gedreht} · Veröffentlicht {c.Veröffentlicht}.</div>}
+        </button>
+      </div>
+      {open && <DailyMoves state={state} update={update} />}
+    </div>
+  );
+}
+/* ---- Bibliothek (Utility, kein Haupttab): Hooks und Moves ---- */
 function BibliothekView({ state, update, sub, setSub, hookCtx, setHookCtx, onClose }) {
   return (
     <section>
       <header className="head"><h1>Bibliothek</h1><Btn small onClick={onClose}>Schließen</Btn></header>
-      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag><Tag on={sub === 'daily'} onClick={() => setSub('daily')}>DAILY MOVES</Tag></div>
-      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : sub === 'daily' ? <DailyMoves state={state} update={update} /> : <Library state={state} update={update} />}
+      <div className="row wrap" data-lib-nav><Tag on={sub === 'hooks'} onClick={() => setSub('hooks')}>Hooks</Tag><Tag on={sub === 'moves'} onClick={() => setSub('moves')}>Moves</Tag></div>
+      {sub === 'hooks' ? <Hooks state={state} update={update} ctx={hookCtx} setCtx={setHookCtx} /> : <Library state={state} update={update} />}
     </section>
   );
 }
@@ -7057,7 +7074,7 @@ function PinGate({ onDone }) {
 function App() {
   const [tab, setTabRaw] = useState('heute');
   const [openContent, setOpenContent] = useState(null);
-  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves' | 'daily'
+  const [lib, setLib] = useState(null); // null | 'hooks' | 'moves'
   const [lab, setLab] = useState(false); // JOGA LAB als eigene Ansicht: false | 'surprise' | 'ce-surprise' | 'gen' | 'pruefen'
   const [exp, setExp] = useState(false); // Export (eigener Bereich), nur sichtbar, wenn der Server ihn freigibt
   const [expStatus, setExpStatus] = useState(null);
