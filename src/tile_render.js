@@ -1,7 +1,7 @@
 /* Kachel- und Spruch-Renderer im JOGA-Corporate-Design (Archivo ExtraBold, Anthrazit, Offwhite, Orange nur als Punkt/Quadrat).
    Folie 1: Foto mit Textboxen und Markenleiste. Folie 2: Fakten auf Anthrazit oder Offwhite. Spruch: Foto mit Textboxen. Canvas 1080 x 1350 (Story 1080 x 1920). */
 (function () {
-  var W = 1080, H = 1350, PAD = 60, DK = '#242424', LT = '#F2F0EB', OR = '#FF681F', BAR = 120;
+  var STORY_TOP = 250, STORY_BOTTOM = 340, W = 1080, H = 1350, PAD = 60, DK = '#242424', LT = '#F2F0EB', OR = '#FF681F', BAR = 120;
   var CONTENT = 1.088, ASC = 0.878; // Archivo: Ascender + Descender (wie in der Carousel-Layout-Engine)
   var AR = function (s, w) { return (w || 800) + ' ' + s + 'px Archivo'; };
 
@@ -52,10 +52,11 @@
   // Textbox: Fläche, Zeilen mit Grundlinie wie in der Carousel-Layout-Engine, optional Orange-Quadrat am Ende der letzten Zeile
   function boxPad(fs) { return { px: Math.round(fs * 0.3), pt: Math.round(fs * 0.14), pb: Math.round(fs * 0.14) }; }
   function boxHeight(fs, n, lh) { var p = boxPad(fs); return p.pt + p.pb + n * lh * fs; }
-  function drawBox(ctx, lines, x, y, fs, lh, bg, fg, dot) {
-    var p = boxPad(fs); ctx.font = AR(fs);
+  function drawBox(ctx, lines, x, y, fs, lh, bg, fg, dot, right, wt) {
+    var p = boxPad(fs); ctx.font = AR(fs, wt);
     var tail = dot ? 0.28 * fs : 0, widths = lines.map(function (l, i) { return ctx.measureText(l).width + (i === lines.length - 1 ? tail : 0); });
     var w = Math.max.apply(null, widths) + 2 * p.px, h = boxHeight(fs, lines.length, lh);
+    if (right) x = W - PAD - w;
     ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
     var base0 = y + p.pt + (lh - CONTENT) / 2 * fs + ASC * fs;
     ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -67,11 +68,11 @@
     return { w: w, h: h };
   }
   // Text in Box einpassen: größte Schrift, bei der Zeilen- und Höhenlimit eingehalten sind
-  function fitBox(ctx, text, sizes, maxLines, maxH, lh, boxW, dot) {
+  function fitBox(ctx, text, sizes, maxLines, maxH, lh, boxW, dot, wt) {
     var last = null;
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], p = boxPad(s), maxTextW = boxW - 2 * p.px - (dot ? 0.28 * s : 0);
-      ctx.font = AR(s);
+      ctx.font = AR(s, wt);
       var lines = balWrap(ctx, text, maxTextW), h = boxHeight(s, lines.length, lh);
       last = { size: s, lines: lines, h: h, over: false };
       if (lines.length <= maxLines && h <= maxH && maxLineW(ctx, lines) <= maxTextW + 0.5) return last;
@@ -110,15 +111,27 @@
 
   /* ---------- Folie 1 ---------- */
   // Textgröße in den Kästen: Faktor 0,5 bis 1 auf die größte erlaubte Schrift (Standard 0,8)
+  // Gestaltungsoptionen: vpos 0 = oben, 1 = unten; side links/rechts; order 'lt' = Offwhite zuerst; bw = Schwarz-Weiß-Foto
+  function opts(t, defV) {
+    t = t || {};
+    var v = t.vpos != null ? +t.vpos : defV;
+    return { k: ksc(t), v: Math.max(0, Math.min(1, isNaN(v) ? defV : v)), right: t.side === 'rechts', c: t.order === 'lt' ? [LT, DK] : [DK, LT], bw: !!t.bw };
+  }
+  function gray(ctx, w, h) {
+    var d = ctx.getImageData(0, 0, w, h), a = d.data;
+    for (var i = 0; i < a.length; i += 4) { var l = Math.round(0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]); a[i] = a[i + 1] = a[i + 2] = l; }
+    ctx.putImageData(d, 0, 0);
+  }
   function ksc(t) { var k = t && t.tscale != null ? +t.tscale : 0.8; return Math.max(0.5, Math.min(1, k || 0.8)); }
   function srange(max, min, step, k) { var m = Math.round(max * k); return range(m, Math.min(min, m), step); }
   function cover(ctx, t, img, off) {
-    var k = ksc(t), res = { overflow: false };
+    var o = opts(t, 1), k = o.k, res = { overflow: false };
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, H);
     if (img && img.naturalWidth) {
       var ih = img.naturalHeight * (W / img.naturalWidth);
       var y = -(ih - H) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
       ctx.drawImage(img, 0, y, W, ih);
+      if (o.bw) gray(ctx, W, H);
     }
     var parts = String(t.hook || '').split('|'), p1 = up(parts[0] || '').replace(/\s+$/, ''), p2 = up(parts.slice(1).join(' ') || '').replace(/\s+$/, '');
     var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, k);
@@ -126,16 +139,19 @@
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px; ctx.font = AR(s);
       var a = balWrap(ctx, p1, mw), c = p2 ? balWrap(ctx, p2, mw) : [], n = a.length + c.length;
       var h = boxHeight(s, a.length, 1.1) + (c.length ? boxHeight(s, c.length, 1.1) : 0);
-      chosen = { s: s, a: a, c: c, over: !(n <= 4 && h <= 560 && maxLineW(ctx, a.concat(c)) <= mw + .5) };
+      chosen = { s: s, a: a, c: c, h: h, over: !(n <= 4 && h <= 560 && maxLineW(ctx, a.concat(c)) <= mw + .5) };
       if (!chosen.over) break;
     }
     if (chosen.over) res.overflow = true;
-    var b1 = drawBox(ctx, chosen.a, PAD, PAD, chosen.s, 1.1, DK, LT, false);
-    if (chosen.c.length) drawBox(ctx, chosen.c, PAD, PAD + b1.h, chosen.s, 1.1, LT, DK, false);
-
-    var k = dotOf(t.kern || ''), kf = fitBox(ctx, k.text, srange(58, 34, 2, k), 4, 330, 1.18, boxW, k.dot);
+    // Kernsatz: deutlich kleiner und leichter als der Hook (Hierarchie), Orange-Quadrat statt Schlusspunkt
+    var kd = dotOf(t.kern || ''), kf = fitBox(ctx, kd.text, srange(44, 28, 2, k), 4, 300, 1.2, boxW, kd.dot, 500);
     if (kf.over) res.overflow = true;
-    if (k.text) drawBox(ctx, kf.lines, PAD, H - BAR - 36 - kf.h, kf.size, 1.18, DK, LT, k.dot);
+    var GAP = 22, gh = chosen.h + (kd.text ? GAP + kf.h : 0), lo = PAD, hi = H - BAR - 36 - gh;
+    if (hi < lo) { res.overflow = true; hi = lo; }
+    var top = Math.round(lo + (hi - lo) * o.v);
+    var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, o.c[0], o.c[1], false, o.right);
+    var b2 = chosen.c.length ? drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, o.c[1], o.c[0], false, o.right) : { h: 0 };
+    if (kd.text) drawBox(ctx, kf.lines, PAD, top + b1.h + b2.h + GAP, kf.size, 1.2, o.c[0], o.c[1], kd.dot, o.right, 500);
     brandBar(ctx, H - BAR, true);
     return res;
   }
@@ -246,18 +262,20 @@
 
   /* ---------- Spruch-Bild (Feed 1080 x 1350 oder Story 1080 x 1920) ---------- */
   function spruch(ctx, t, img, off, fmt) {
-    var k = ksc(t), story = fmt === 'story', HH = story ? 1920 : 1350, res = { overflow: false };
+    var o = opts(t, t && t.pos === 'oben' ? 0 : 1), k = o.k, story = fmt === 'story', HH = story ? 1920 : H, res = { overflow: false };
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, HH);
     if (img && img.naturalWidth) {
       var sc = Math.max(W / img.naturalWidth, HH / img.naturalHeight), iw = img.naturalWidth * sc, ih = img.naturalHeight * sc;
       var x = -(iw - W) / 2, y = -(ih - HH) * Math.max(0, Math.min(1, off == null ? 0.2 : off));
       ctx.drawImage(img, x, y, iw, ih);
+      if (o.bw) gray(ctx, W, HH);
     }
-    var boxW = W - 2 * PAD, pos = t.pos === 'oben' ? 'oben' : 'unten';
-    var barY = story ? HH - 360 : HH - BAR, safeTop = story ? 260 : PAD;
+    var boxW = W - 2 * PAD;
+    // Story: Text und Wortmarke liegen in der Safe Zone (oben 250, unten 340 frei), die Leiste läuft als Fläche bis zum Bildrand
+    var barY = story ? HH - STORY_BOTTOM - BAR : HH - BAR, safeTop = story ? STORY_TOP : PAD;
     var d = dotOf(up(t.text || t.hook || '')), text = d.text;
     var sent = text.split(/(?<=[.!?])\s+/).filter(Boolean), ink = sent.length > 1 ? sent.slice(0, -1).join(' ') : text, acc = sent.length > 1 ? sent[sent.length - 1] : '';
-    var maxH = story ? 800 : 640, chosen = null, sizes = srange(96, 44, 4, k);
+    var maxH = story ? 900 : 640, chosen = null, sizes = srange(96, 44, 4, k);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px - (acc ? 0 : (d.dot ? 0.28 * s : 0)); ctx.font = AR(s);
       var a = balWrap(ctx, ink, mw), c = acc ? balWrap(ctx, acc, boxW - 2 * pp.px - (d.dot ? 0.28 * s : 0)) : [], n = a.length + c.length;
@@ -266,11 +284,28 @@
       if (!chosen.over) break;
     }
     if (chosen.over) res.overflow = true;
-    var top = pos === 'oben' ? safeTop : barY - 36 - chosen.h;
-    var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, DK, LT, !acc && d.dot);
-    if (chosen.c.length) drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, LT, DK, d.dot);
+    var lo = safeTop, hi = barY - 36 - chosen.h;
+    if (hi < lo) { res.overflow = true; hi = lo; }
+    var top = Math.round(lo + (hi - lo) * o.v);
+    var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, o.c[0], o.c[1], !acc && d.dot, o.right);
+    if (chosen.c.length) drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, o.c[1], o.c[0], d.dot, o.right);
     brandBar(ctx, barY, false, story ? HH - barY : 0);
     return res;
+  }
+
+  // Prüfung vor dem Export: Platzhalter blockieren, fehlende oder unvollständige Quelle melden
+  var PLATZ = /\[[^\]]*\]|\b(tbd|todo|xxx+|platzhalter|lorem|quelle folgt|hier fehlt)\b|\?\?|\u2026|\.\.\./i;
+  function check(t, ev) {
+    var block = [], warn = [], hasFacts2 = t && ((t.facts || []).filter(Boolean).length || (t.rows || []).length);
+    var fields = { 'Hook': t.hook, 'Kernsatz': t.kern, 'Titel Folie 2': t.head2, 'Untertitel': t.sub, 'Einordnung': ev && ev.einordnung, 'Quelle': ev && ev.quelle };
+    Object.keys(fields).forEach(function (n) { if (fields[n] && PLATZ.test(fields[n])) block.push(n + ' enthält einen Platzhalter'); });
+    (t.facts || []).forEach(function (f, i) { if (f && PLATZ.test(f)) block.push('Fakt ' + (i + 1) + ' enthält einen Platzhalter'); });
+    if (hasFacts2) {
+      if (!ev || !ev.quelle) warn.push('Folie 2 hat keine Quelle');
+      else if (!/(19|20)\d\d/.test(ev.quelle)) warn.push('Quelle ohne Jahr: ' + ev.quelle);
+      if (!ev || !ev.einordnung) warn.push('Folie 2 hat keine Einordnung');
+    }
+    return { block: block, warn: warn };
   }
 
   function parseEvidence(s) {
@@ -292,7 +327,7 @@
   }
 
   window.JogaTile = {
-    W: W, H: H, up: up, parseEvidence: parseEvidence, ready: ready,
+    W: W, H: H, up: up, check: check, parseEvidence: parseEvidence, ready: ready,
     render: function (canvas, slide, tile, img, off, ev, fmt) {
       var ch = slide === 'spruch' && fmt === 'story' ? 1920 : H;
       canvas.width = W; canvas.height = ch; var ctx = canvas.getContext('2d');
