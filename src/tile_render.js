@@ -123,9 +123,12 @@
     ctx.putImageData(d, 0, 0);
   }
   function ksc(t) { var k = t && t.tscale != null ? +t.tscale : 0.8; return Math.max(0.5, Math.min(1, k || 0.8)); }
+  function sizeK(t, key) { var v = t && t[key] != null ? +t[key] : (t && t.tscale != null ? +t.tscale : 0.8); return Math.max(0.5, Math.min(1, v || 0.8)); }
   function srange(max, min, step, k) { var m = Math.round(max * k); return range(m, Math.min(min, m), step); }
   function cover(ctx, t, img, off) {
-    var o = opts(t, 1), k = o.k, res = { overflow: false };
+    var o = opts(t, 1), res = { overflow: false };
+    // Hook und Kernsatz haben eigene Größenregler (Rückfall: gemeinsame tscale, sonst 0,8)
+    var kH = sizeK(t, 'hscale'), kK = sizeK(t, 'kscale'), joined = t.link === 'gemeinsam';
     ctx.fillStyle = DK; ctx.fillRect(0, 0, W, H);
     if (img && img.naturalWidth) {
       var ih = img.naturalHeight * (W / img.naturalWidth);
@@ -134,7 +137,7 @@
       if (o.bw) gray(ctx, W, H);
     }
     var parts = String(t.hook || '').split('|'), p1 = up(parts[0] || '').replace(/\s+$/, ''), p2 = up(parts.slice(1).join(' ') || '').replace(/\s+$/, '');
-    var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, k);
+    var boxW = W - 2 * PAD, chosen = null, sizes = srange(104, 48, 4, kH);
     for (var i = 0; i < sizes.length; i++) {
       var s = sizes[i], pp = boxPad(s), mw = boxW - 2 * pp.px; ctx.font = AR(s);
       var a = balWrap(ctx, p1, mw), c = p2 ? balWrap(ctx, p2, mw) : [], n = a.length + c.length;
@@ -144,14 +147,21 @@
     }
     if (chosen.over) res.overflow = true;
     // Kernsatz: deutlich kleiner und leichter als der Hook (Hierarchie), Orange-Quadrat statt Schlusspunkt
-    var kd = dotOf(t.kern || ''), kf = fitBox(ctx, kd.text, srange(44, 28, 2, k), 4, 300, 1.2, boxW, kd.dot, 500);
+    var kd = dotOf(t.kern || ''), kf = fitBox(ctx, kd.text, srange(44, 28, 2, kK), 4, 300, 1.2, boxW, kd.dot, 500);
     if (kf.over) res.overflow = true;
-    var GAP = 22, gh = chosen.h + (kd.text ? GAP + kf.h : 0), lo = PAD, hi = H - BAR - 36 - gh;
-    if (hi < lo) { res.overflow = true; hi = lo; }
-    var top = Math.round(lo + (hi - lo) * o.v);
-    var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, o.c[0], o.c[1], false, o.right);
-    var b2 = chosen.c.length ? drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, o.c[1], o.c[0], false, o.right) : { h: 0 };
-    if (kd.text) drawBox(ctx, kf.lines, PAD, top + b1.h + b2.h + GAP, kf.size, 1.2, o.c[0], o.c[1], kd.dot, o.right, 500);
+    var limit = H - BAR - 36, b1, b2 = { h: 0 };
+    function at(h, v) { var hi = limit - h; if (hi < PAD) { res.overflow = true; hi = PAD; } return Math.round(PAD + (hi - PAD) * v); }
+    var hookTop, kernTop, GAP = 22;
+    if (joined) { // gemeinsam: eine Gruppe, eine Position
+      var gh = chosen.h + (kd.text ? GAP + kf.h : 0); hookTop = at(gh, o.v); kernTop = hookTop + chosen.h + GAP;
+    } else { // getrennt (Standard): Hook oben, Kernsatz unten, beide frei verschiebbar
+      var hv = t.hvpos != null ? +t.hvpos : 0, kv = t.kvpos != null ? +t.kvpos : 1;
+      hookTop = at(chosen.h, Math.max(0, Math.min(1, hv))); kernTop = at(kf.h, Math.max(0, Math.min(1, kv)));
+      if (kd.text && kernTop < hookTop + chosen.h + 8 && hookTop < kernTop + kf.h + 8) res.overflow = true; // Kästen überlappen
+    }
+    b1 = drawBox(ctx, chosen.a, PAD, hookTop, chosen.s, 1.1, o.c[0], o.c[1], false, o.right);
+    if (chosen.c.length) b2 = drawBox(ctx, chosen.c, PAD, hookTop + b1.h, chosen.s, 1.1, o.c[1], o.c[0], false, o.right);
+    if (kd.text) drawBox(ctx, kf.lines, PAD, kernTop, kf.size, 1.2, o.c[0], o.c[1], kd.dot, o.right, 500);
     brandBar(ctx, H - BAR, true);
     return res;
   }
@@ -271,7 +281,7 @@
       if (o.bw) gray(ctx, W, HH);
     }
     var boxW = W - 2 * PAD;
-    // Story: Text und Wortmarke liegen in der Safe Zone (oben 250, unten 340 frei), die Leiste läuft als Fläche bis zum Bildrand
+    // Story: Foto vollflächig, kompakte Leiste innerhalb der unteren Safe Zone (340 px frei), das Foto läuft darunter weiter
     var barY = story ? HH - STORY_BOTTOM - BAR : HH - BAR, safeTop = story ? STORY_TOP : PAD;
     var d = dotOf(up(t.text || t.hook || '')), text = d.text;
     var sent = text.split(/(?<=[.!?])\s+/).filter(Boolean), ink = sent.length > 1 ? sent.slice(0, -1).join(' ') : text, acc = sent.length > 1 ? sent[sent.length - 1] : '';
@@ -289,19 +299,21 @@
     var top = Math.round(lo + (hi - lo) * o.v);
     var b1 = drawBox(ctx, chosen.a, PAD, top, chosen.s, 1.1, o.c[0], o.c[1], !acc && d.dot, o.right);
     if (chosen.c.length) drawBox(ctx, chosen.c, PAD, top + b1.h, chosen.s, 1.1, o.c[1], o.c[0], d.dot, o.right);
-    brandBar(ctx, barY, false, story ? HH - barY : 0);
+    brandBar(ctx, barY, false, 0);
     return res;
   }
 
   // Prüfung vor dem Export: Platzhalter blockieren, fehlende oder unvollständige Quelle melden
-  var PLATZ = /\[[^\]]*\]|\b(tbd|todo|xxx+|platzhalter|lorem|quelle folgt|hier fehlt)\b|\?\?|\u2026|\.\.\./i;
+  var PLATZ = /\[[^\]]*\]|\b(tbd|todo|xxx+|platzhalter|lorem|quelle folgt|hier fehlt)\b/i; // Auslassungspunkte und ?? sind erlaubte Stilmittel
+  var PLATZ_QUELLE = /beispiel|muster|dummy|platzhalter|test(studie|quelle)/i;
   function check(t, ev) {
     var block = [], warn = [], hasFacts2 = t && ((t.facts || []).filter(Boolean).length || (t.rows || []).length);
     var fields = { 'Hook': t.hook, 'Kernsatz': t.kern, 'Titel Folie 2': t.head2, 'Untertitel': t.sub, 'Einordnung': ev && ev.einordnung, 'Quelle': ev && ev.quelle };
     Object.keys(fields).forEach(function (n) { if (fields[n] && PLATZ.test(fields[n])) block.push(n + ' enthält einen Platzhalter'); });
     (t.facts || []).forEach(function (f, i) { if (f && PLATZ.test(f)) block.push('Fakt ' + (i + 1) + ' enthält einen Platzhalter'); });
+    if (ev && ev.quelle && PLATZ_QUELLE.test(ev.quelle)) block.push('Quelle ist ein Platzhalter (' + ev.quelle + ')');
     if (hasFacts2) {
-      if (!ev || !ev.quelle) warn.push('Folie 2 hat keine Quelle');
+      if (!ev || !ev.quelle) block.push('Folie 2 hat keine Quelle');
       else if (!/(19|20)\d\d/.test(ev.quelle)) warn.push('Quelle ohne Jahr: ' + ev.quelle);
       if (!ev || !ev.einordnung) warn.push('Folie 2 hat keine Einordnung');
     }

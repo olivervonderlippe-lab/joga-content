@@ -51,6 +51,11 @@ async def main():
         await card.get_by_role('button',name='Original',exact=True).click(); await pg.wait_for_timeout(900)
         chk=await pg.evaluate("[JogaTile.check({hook:'[HIER FEHLT]'},{}).block.length, JogaTile.check({facts:['a']},{einordnung:'x',quelle:'Studie'}).warn.length]")
         ok('Platzhalter blockiert, Quelle ohne Jahr gemeldet', chk[0]==1 and chk[1]==1, chk)
+        c2=await pg.evaluate("[JogaTile.check({hook:'Und dann...',kern:'Wirklich??',facts:['x']},{einordnung:'e',quelle:'PURE-Studie, Lancet 2017'}), JogaTile.check({hook:'a',facts:['x']},{einordnung:'e',quelle:'Beispielstudie 2024'}), JogaTile.check({hook:'a',facts:['x']},{})].map(r=>r.block.length)")
+        ok('Auslassungspunkte und ?? erlaubt, Platzhalter-Quelle und fehlende Quelle gesperrt', c2==[0,1,1], c2)
+        px=await pg.evaluate("""async()=>{await JogaTile.ready(CAROUSEL_ASSETS.wordmark);const c=document.createElement('canvas');const im=document.createElement('canvas');im.width=100;im.height=200;const x=im.getContext('2d');x.fillStyle='#d33';x.fillRect(0,0,100,200);const i=new Image();i.src=im.toDataURL();await new Promise(r=>i.onload=r);
+          JogaTile.render(c,'spruch',{text:'Test.'},i,0.5,null,'story');const g=c.getContext('2d');const a=g.getImageData(540,1700,1,1).data;const bar=g.getImageData(540,1500,1,1).data;return [c.height,[a[0],a[1],a[2]],[bar[0],bar[1],bar[2]]]}""")
+        ok('Story: 1920 hoch, Foto läuft unter der Leiste weiter', px[0]==1920 and px[1][0]>150 and px[2][0]<60, px)
         await card.get_by_text('Eigenes Foto entfernen').click(); await pg.wait_for_timeout(1000)
         ok('Entfernen stellt das Standardfoto wieder her', await card.get_by_text('Eigenes Foto entfernen').count()==0)
         ok('keine JS-Fehler', not errs, errs)

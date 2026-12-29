@@ -5194,12 +5194,27 @@ function OwnPhoto({ id, own, bump }) {
   );
 }
 // Gestaltungsregler für Kachel (Folie 1) und Spruch des Tages; alles wird pro Stück in p.tile gespeichert
-function DesignControls({ t, upd, defV }) {
+function DesignControls({ t, upd, defV, split }) {
   const ts = t.tscale != null ? t.tscale : 0.8, v = t.vpos != null ? t.vpos : defV;
+  const sl = (key, label, val, attr, min = 0, max = 1, step = 0.01) => <Field label={label}><input type="range" min={min} max={max} step={step} {...{ [attr]: true }} value={val} onChange={e => upd({ [key]: parseFloat(e.target.value) })} /></Field>;
+  const pct = (x) => ' · ' + Math.round(x * 100) + ' %';
+  const hs = t.hscale != null ? t.hscale : ts, ks = t.kscale != null ? t.kscale : ts, joined = t.link === 'gemeinsam';
   return (
     <div data-design>
-      <Field label={'Textgröße in den Kästen · ' + Math.round(ts * 100) + ' %'}><input type="range" min="0.5" max="1" step="0.05" data-tscale value={ts} onChange={e => upd({ tscale: parseFloat(e.target.value) })} /></Field>
-      <Field label="Position der Textkästen (oben / unten)"><input type="range" min="0" max="1" step="0.01" data-vpos value={v} onChange={e => upd({ vpos: parseFloat(e.target.value) })} /></Field>
+      {split ? <>
+        <div className="row wrap" style={{ margin: '6px 0' }}>
+          <span className="meta">Position</span>
+          {[['getrennt', 'Getrennt'], ['gemeinsam', 'Gemeinsam']].map(([k, l]) => <Tag key={k} on={(t.link || 'getrennt') === k} onClick={() => upd({ link: k })}>{l}</Tag>)}
+        </div>
+        {sl('hscale', 'Textgröße Hook' + pct(hs), hs, 'data-hscale', 0.5, 1, 0.05)}
+        {sl('kscale', 'Textgröße Kernsatz' + pct(ks), ks, 'data-kscale', 0.5, 1, 0.05)}
+        {joined
+          ? sl('vpos', 'Position Hook und Kernsatz (oben / unten)', v, 'data-vpos')
+          : <>{sl('hvpos', 'Position Hook (oben / unten)', t.hvpos != null ? t.hvpos : 0, 'data-hvpos')}{sl('kvpos', 'Position Kernsatz (oben / unten)', t.kvpos != null ? t.kvpos : 1, 'data-kvpos')}</>}
+      </> : <>
+        {sl('tscale', 'Textgröße in den Kästen' + pct(ts), ts, 'data-tscale', 0.5, 1, 0.05)}
+        {sl('vpos', 'Position der Textkästen (oben / unten)', v, 'data-vpos')}
+      </>}
       <div className="row wrap" style={{ margin: '6px 0' }}>
         <span className="meta">Seite</span>
         {[['links', 'Links'], ['rechts', 'Rechts']].map(([k, l]) => <Tag key={k} on={(t.side || 'links') === k} onClick={() => upd({ side: k })}>{l}</Tag>)}
@@ -5271,7 +5286,7 @@ function TileStudio({ p, set }) {
       </div>
       <OwnPhoto id={p.id} own={own} bump={bump} />
       <div className="meta" style={{ marginTop: 4 }}>{own ? 'Eigenes Foto' : (STILLS[still - 1] || {}).label}{!own && (STILLS[still - 1] || {}).warn ? ' · Text wird auf diesem Foto unruhig, Ausschnitt prüfen' : ''}</div>
-      <DesignControls t={t} upd={upd} defV={1} />
+      <DesignControls t={t} upd={upd} defV={1} split />
       <Field label="Bildausschnitt (hoch / runter)"><input type="range" min="0" max="1" step="0.01" value={off == null ? 0.2 : off} onChange={e => upd({ off: parseFloat(e.target.value) })} /></Field>
       <div style={lblStyle}>Folie 2</div>
       <div className="row wrap">{[['dunkel', 'Dunkel'], ['hell', 'Hell']].map(([v, l]) => <Tag key={v} on={t.theme === v} onClick={() => upd({ theme: v })}>{l}</Tag>)}</div>
